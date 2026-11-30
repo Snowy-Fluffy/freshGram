@@ -805,6 +805,7 @@
 "fresh_StashFilesLimit" = "Troppi file o file troppo grandi da mettere da parte.";
 "fresh_ClearMetadata" = "Rimuovi i metadati";
 "fresh_ClearMetadataFailed" = "Impossibile rimuovere i metadati di {name}.";
+"fresh_RandomizeFilename" = "Nome file casuale";
 "fresh_StashHint" = "Premi {shortcut} per mettere da parte questa bozza.";
 "fresh_KeepDeletedDays" = "Conserva messaggi eliminati e modifiche per";
 "fresh_DeleteSavedFiles" = "Elimina i file con i messaggi salvati";

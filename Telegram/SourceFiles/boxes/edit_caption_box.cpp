@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/utils/random_filename.h"
 #include "base/event_filter.h"
 #include "boxes/premium_limits_box.h"
 #include "boxes/premium_preview_box.h"
@@ -760,6 +761,22 @@ void EditCaptionBox::setupControls() {
 		anim::type::instant
 	)->entity();
 
+	_randomizeFilename = _controls->add(
+		object_ptr<Ui::SlideWrap<Ui::Checkbox>>(
+			this,
+			object_ptr<Ui::Checkbox>(
+				this,
+				tr::fresh_RandomizeFilename(tr::now),
+				AyuSettings::getInstance().sendRandomizeFilename(),
+				st::defaultBoxCheckbox),
+			st::editMediaCheckboxMargins)
+	)->toggleOn(
+		_previewRebuilds.events_starting_with({}) | rpl::map([=] {
+			return FreshFilename::CanRandomize(_preparedList, !_asFile);
+		}),
+		anim::type::instant
+	)->entity();
+
 	_controls->resizeToWidth(st::sendMediaPreviewSize);
 }
 
@@ -1380,6 +1397,11 @@ void EditCaptionBox::save() {
 			? (!_asFile)
 			: AlbumTypeCompressed(_albumType);
 		saveSendWaySettings();
+		if (_randomizeFilename
+			&& _randomizeFilename->checked()
+			&& FreshFilename::CanRandomize(_preparedList, compressed)) {
+			FreshFilename::Randomize(_preparedList);
+		}
 		_controller->session().api().editMedia(
 			std::move(_preparedList),
 			(compressed ? SendMediaType::Photo : SendMediaType::File),

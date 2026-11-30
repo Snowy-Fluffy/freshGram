@@ -88,6 +88,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ayu/ayu_settings.h"
 #include "ayu/features/translator/compose_translate.h"
+#include "ayu/utils/random_filename.h"
 #include "ayu/utils/strip_metadata.h"
 #include "base/unixtime.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -2002,6 +2003,15 @@ void SendFilesBox::setupSendWayControls() {
 		_st.files.checkbox,
 		_st.files.check);
 
+	const auto randomizeFirst = AyuSettings::getInstance(
+		).sendRandomizeFilename();
+	_randomizeFilename.create(
+		this,
+		tr::fresh_RandomizeFilename(tr::now),
+		randomizeFirst,
+		_st.files.checkbox,
+		_st.files.check);
+
 	_sendWay.changes(
 	) | rpl::on_next([=](SendFilesWay value) {
 		_groupFiles->setChecked(value.groupFiles());
@@ -2050,12 +2060,18 @@ void SendFilesBox::setupSendWayControls() {
 	rpl::combine(
 		_groupFiles->checkedValue(),
 		_sendImagesAsPhotos->checkedValue(),
-		_clearMetadata->checkedValue()
-	) | rpl::on_next([=](bool groupFiles, bool asDocuments, bool clear) {
+		_clearMetadata->checkedValue(),
+		_randomizeFilename->checkedValue()
+	) | rpl::on_next([=](
+			bool groupFiles,
+			bool asDocuments,
+			bool clear,
+			bool randomize) {
 		_wayRemember->setVisible(
 			(groupFiles != groupFilesFirst)
 				|| ((!asDocuments) != asPhotosFirst)
-				|| (clear != clearFirst));
+				|| (clear != clearFirst)
+				|| (randomize != randomizeFirst));
 		captionResized();
 	}, lifetime());
 
@@ -2095,6 +2111,9 @@ void SendFilesBox::updateSendWayControls() {
 		? tr::lng_send_as_documents(tr::now)
 		: tr::lng_send_as_documents_one(tr::now));
 	_clearMetadata->setVisible(hasClearableMetadata());
+	_randomizeFilename->setVisible(FreshFilename::CanRandomize(
+		_list,
+		_sendWay.current().sendImagesAsPhotos()));
 
 	_hintLabel->setVisible(
 		_show->session().settings().photoEditorHintShown()
@@ -2568,10 +2587,11 @@ void SendFilesBox::updateBoxSize() {
 		footerHeight += st::boxPhotoCaptionSkip + _caption->height();
 	}
 	footerHeight += _replyHeaderHeight.current();
-	const auto pairs = std::array<std::pair<RpWidget*, int>, 5>{ {
+	const auto pairs = std::array<std::pair<RpWidget*, int>, 6>{ {
 		{ _groupFiles.data(), st::boxPhotoCompressedSkip },
 		{ _sendImagesAsPhotos.data(), st::boxPhotoCompressedSkip },
 		{ _clearMetadata.data(), st::boxPhotoCompressedSkip },
+		{ _randomizeFilename.data(), st::boxPhotoCompressedSkip },
 		{ _wayRemember.data(), st::boxPhotoCompressedSkip },
 		{ _hintLabel.data(), st::editMediaLabelMargins.top() },
 	} };
@@ -2651,11 +2671,12 @@ void SendFilesBox::updateControlsGeometry() {
 			_translateButton->raise();
 		}
 	}
-	const auto pairs = std::array<std::pair<RpWidget*, int>, 5>{ {
+	const auto pairs = std::array<std::pair<RpWidget*, int>, 6>{ {
 		{ _hintLabel.data(), st::editMediaLabelMargins.top() },
 		{ _groupFiles.data(), st::boxPhotoCompressedSkip },
 		{ _sendImagesAsPhotos.data(), st::boxPhotoCompressedSkip },
 		{ _clearMetadata.data(), st::boxPhotoCompressedSkip },
+		{ _randomizeFilename.data(), st::boxPhotoCompressedSkip },
 		{ _wayRemember.data(), st::boxPhotoCompressedSkip },
 	} };
 	for (const auto &pair : ranges::views::reverse(pairs)) {
@@ -2730,6 +2751,10 @@ void SendFilesBox::saveSendWaySettings(bool rememberAll) {
 	if (rememberAll && !_clearMetadata->isHidden()) {
 		AyuSettings::getInstance().setSendClearMetadata(
 			_clearMetadata->checked());
+	}
+	if (rememberAll && !_randomizeFilename->isHidden()) {
+		AyuSettings::getInstance().setSendRandomizeFilename(
+			_randomizeFilename->checked());
 	}
 }
 
@@ -3087,6 +3112,10 @@ void SendFilesBox::send(
 		const auto animated = (_limits & SendFilesAllow::Gifs)
 			|| (_limits & SendFilesAllow::Videos);
 		Storage::ApplyModifications(_list, animated);
+		if (!_randomizeFilename->isHidden()
+			&& _randomizeFilename->checked()) {
+			FreshFilename::Randomize(_list);
+		}
 		saveSendWaySettings(_wayRemember && _wayRemember->checked());
 		options.invertCaption = _invertCaption;
 		options.price = hasPrice() ? _price.current() : 0;

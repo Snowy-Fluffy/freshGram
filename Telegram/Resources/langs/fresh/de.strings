@@ -797,6 +797,7 @@
 "fresh_StashFilesLimit" = "Zu viele oder zu große Dateien zum Ablegen.";
 "fresh_ClearMetadata" = "Metadaten entfernen";
 "fresh_ClearMetadataFailed" = "Die Metadaten von {name} konnten nicht entfernt werden.";
+"fresh_RandomizeFilename" = "Zufälliger Dateiname";
 "fresh_StashHint" = "Drücke {shortcut}, um diesen Entwurf abzulegen.";
 "fresh_KeepDeletedDays" = "Gelöschte Nachrichten und Bearbeitungen behalten für";
 "fresh_DeleteSavedFiles" = "Dateien mit gespeicherten Nachrichten löschen";

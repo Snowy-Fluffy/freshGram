@@ -789,6 +789,7 @@
 "fresh_StashFilesLimit" = "文件过多或过大，无法暂存。";
 "fresh_ClearMetadata" = "清除元数据";
 "fresh_ClearMetadataFailed" = "无法清除 {name} 的元数据。";
+"fresh_RandomizeFilename" = "随机文件名";
 "fresh_StashHint" = "按 {shortcut} 暂存此草稿。";
 "fresh_KeepDeletedDays" = "已删除消息和编辑记录保留时长";
 "fresh_DeleteSavedFiles" = "随已保存消息一起删除文件";

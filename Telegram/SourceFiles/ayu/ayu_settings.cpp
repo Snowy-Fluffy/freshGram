@@ -1481,6 +1481,12 @@ void AyuSettings::setSendClearMetadata(bool val) {
 	save();
 }
 
+void AyuSettings::setSendRandomizeFilename(bool val) {
+	if (_sendRandomizeFilename.current() == val) return;
+	_sendRandomizeFilename = val;
+	save();
+}
+
 void AyuSettings::setLockScreenAccent(uint32 val) {
 	if (_lockScreenAccent.current() == val) return;
 	_lockScreenAccent = val;
@@ -2095,6 +2101,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"lockScreenSubmitText", s._lockScreenSubmitText.current()},
 		{"lockScreenAccent", s._lockScreenAccent.current()},
 		{"sendClearMetadata", s._sendClearMetadata.current()},
+		{"sendRandomizeFilename", s._sendRandomizeFilename.current()},
 		{"lockOnSystemLock", s._lockOnSystemLock.current()},
 		{"lockOnMinimize", s._lockOnMinimize.current()},
 		{"hideFromCapture", s._hideFromCapture.current()},
@@ -2295,6 +2302,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._lockScreenSubmitText = j.value("lockScreenSubmitText", defaults._lockScreenSubmitText.current());
 	s._lockScreenAccent = j.value("lockScreenAccent", defaults._lockScreenAccent.current());
 	s._sendClearMetadata = j.value("sendClearMetadata", defaults._sendClearMetadata.current());
+	s._sendRandomizeFilename = j.value("sendRandomizeFilename", defaults._sendRandomizeFilename.current());
 	s._lockOnSystemLock = j.value("lockOnSystemLock", defaults._lockOnSystemLock.current());
 	s._lockOnMinimize = j.value("lockOnMinimize", defaults._lockOnMinimize.current());
 	s._hideFromCapture = j.value("hideFromCapture", defaults._hideFromCapture.current());

@@ -9671,6 +9671,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "fresh_StashFilesLimit" = "Too many or too large files to stash.";
 "fresh_ClearMetadata" = "Clear metadata";
 "fresh_ClearMetadataFailed" = "Couldn't clear the metadata of {name}.";
+"fresh_RandomizeFilename" = "Randomize filename";
 "fresh_StashHint" = "Press {shortcut} to stash this draft.";
 "fresh_KeepDeletedDays" = "Keep deleted messages and edits for";
 "fresh_DeleteSavedFiles" = "Delete files with saved messages";

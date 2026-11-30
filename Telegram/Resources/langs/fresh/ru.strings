@@ -831,6 +831,7 @@
 "fresh_StashFilesLimit" = "Слишком много или слишком большие файлы, чтобы их спрятать.";
 "fresh_ClearMetadata" = "Удалить метаданные";
 "fresh_ClearMetadataFailed" = "Не удалось удалить метаданные у {name}.";
+"fresh_RandomizeFilename" = "Случайное имя файла";
 "fresh_StashHint" = "Нажмите {shortcut}, чтобы спрятать этот черновик.";
 "fresh_KeepDeletedDays" = "Хранить удалённые сообщения и правки";
 "fresh_DeleteSavedFiles" = "Удалять файлы вместе с сохранёнными сообщениями";

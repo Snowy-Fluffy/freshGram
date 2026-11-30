@@ -805,6 +805,7 @@
 "fresh_StashFilesLimit" = "Trop de fichiers ou fichiers trop volumineux pour être mis de côté.";
 "fresh_ClearMetadata" = "Supprimer les métadonnées";
 "fresh_ClearMetadataFailed" = "Impossible de supprimer les métadonnées de {name}.";
+"fresh_RandomizeFilename" = "Nom de fichier aléatoire";
 "fresh_StashHint" = "Appuyez sur {shortcut} pour mettre ce brouillon de côté.";
 "fresh_KeepDeletedDays" = "Garder les messages supprimés et les modifications pendant";
 "fresh_DeleteSavedFiles" = "Supprimer les fichiers avec les messages enregistrés";
