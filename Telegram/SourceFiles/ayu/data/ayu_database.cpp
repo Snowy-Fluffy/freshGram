@@ -1080,6 +1080,7 @@ void initialize() {
 		return;
 	}
 	FreshStorage::MigrateLegacyNames();
+	AyuMessages::hideSavedMediaNames();
 	if (!FreshStorage::DatabaseMigrated()) {
 		LOG(("[freshGram] Database is unavailable, messages will not be saved in this session."));
 		return;

@@ -16,6 +16,8 @@ void SetKey(MTP::AuthKeyPtr key);
 [[nodiscard]] bool HasKey();
 // A key of 32 bytes for one purpose, made from the local key.
 [[nodiscard]] bool DeriveKey(const char *label, unsigned char *out, size_t size);
+// A file name that tells nothing without the local key, empty if there is none.
+[[nodiscard]] QString HiddenName(const QByteArray &name);
 
 [[nodiscard]] bool IsSealed(const QByteArray &bytes);
 [[nodiscard]] QByteArray Seal(const QByteArray &plain);

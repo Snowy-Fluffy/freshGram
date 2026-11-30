@@ -93,20 +93,54 @@ std::vector<std::unique_ptr<DocumentSaveTask>> DocumentSaveTasks;
 	return QStringLiteral("./tdata/fresh_media");
 }
 
-[[nodiscard]] QString SavedMediaPath(
+// The names used before they were hidden, they show the ids.
+[[nodiscard]] QString OpenNamePath(
 		ID userId,
 		ID dialogId,
 		int messageId) {
-	return QString("%1/%2_%3_%4.bin")
+	return u"%1/%2_%3_%4.bin"_q
 		.arg(SavedMediaDirectory())
 		.arg(userId)
 		.arg(dialogId)
 		.arg(messageId);
 }
 
+[[nodiscard]] QString SavedMediaPath(
+		ID userId,
+		ID dialogId,
+		int messageId) {
+	const auto account = FreshVault::HiddenName(QByteArray::number(userId));
+	const auto message = FreshVault::HiddenName(u"%1_%2_%3"_q
+		.arg(userId)
+		.arg(dialogId)
+		.arg(messageId)
+		.toLatin1());
+	if (account.isEmpty() || message.isEmpty()) {
+		return QString();
+	}
+	return u"%1/%2_%3.bin"_q.arg(SavedMediaDirectory(), account, message);
+}
+
 [[nodiscard]] QString TtlMediaPath(QString path) {
+	if (path.isEmpty()) {
+		return QString();
+	}
 	path.chop(4);
-	return path + QStringLiteral(".ttl");
+	return path + u".ttl"_q;
+}
+
+[[nodiscard]] QString HiddenPathFor(const QString &openName) {
+	static const auto pattern = QRegularExpression(
+		u"^(\\d+)_(-?\\d+)_(-?\\d+)\\.(bin|ttl)$"_q);
+	const auto match = pattern.match(openName);
+	if (!match.hasMatch()) {
+		return QString();
+	}
+	const auto path = SavedMediaPath(
+		match.captured(1).toLongLong(),
+		match.captured(2).toLongLong(),
+		match.captured(3).toInt());
+	return (match.captured(4) == u"ttl"_q) ? TtlMediaPath(path) : path;
 }
 
 [[nodiscard]] QString SavedMediaPath(not_null<HistoryItem*> item) {
@@ -462,7 +496,9 @@ void cacheDeletedMedia(not_null<HistoryItem*> item) {
 		return;
 	}
 	const auto media = item->media();
-	if (!media || !AyuSettings::getInstance().deletedMediaMaxSizeMb()) {
+	if (!media
+		|| !FreshVault::HasKey()
+		|| !AyuSettings::getInstance().deletedMediaMaxSizeMb()) {
 		return;
 	}
 	const auto origin = item->fullId();
@@ -680,7 +716,10 @@ void restoreSavedMedia(
 	if (message.mediaPath.empty() || message.mediaPath == "/") {
 		return;
 	}
-	PutMediaBytesIntoCache(item, QString::fromStdString(message.mediaPath));
+	const auto stored = QString::fromStdString(message.mediaPath);
+	const auto hidden = HiddenPathFor(QFileInfo(stored).fileName());
+	// WHY: rows saved before the names were hidden keep the old path.
+	PutMediaBytesIntoCache(item, QFile::exists(hidden) ? hidden : stored);
 }
 
 void saveTtlMedia(not_null<HistoryItem*> item) {
@@ -692,7 +731,7 @@ void saveTtlMedia(not_null<HistoryItem*> item) {
 		return;
 	}
 	const auto path = TtlMediaPath(SavedMediaPath(item));
-	if (QFile::exists(path)) {
+	if (path.isEmpty() || QFile::exists(path)) {
 		return;
 	}
 	QDir().mkpath(QFileInfo(path).absolutePath());
@@ -981,7 +1020,15 @@ void removeSavedFiles(const std::vector<SavedFileKey> &keys) {
 			key.userId,
 			key.dialogId,
 			int(key.messageId));
-		for (const auto &file : { path, TtlMediaPath(path) }) {
+		const auto open = OpenNamePath(
+			key.userId,
+			key.dialogId,
+			int(key.messageId));
+		for (const auto &file : {
+				path,
+				TtlMediaPath(path),
+				open,
+				TtlMediaPath(open) }) {
 			if (QFile::exists(file)) {
 				FreshVault::WipeFile(file);
 			}
@@ -1012,10 +1059,23 @@ void clearUserDatabase(ID userId) {
 
 void clearUserMedia(ID userId) {
 	const auto dir = QDir(SavedMediaDirectory());
-	for (const auto &name : dir.entryList(
-			QStringList() << (QString::number(userId) + "_*"),
-			QDir::Files)) {
+	auto masks = QStringList{ QString::number(userId) + u"_*"_q };
+	const auto account = FreshVault::HiddenName(QByteArray::number(userId));
+	if (!account.isEmpty()) {
+		masks.push_back(account + u"_*"_q);
+	}
+	for (const auto &name : dir.entryList(masks, QDir::Files)) {
 		FreshVault::WipeFile(dir.absoluteFilePath(name));
+	}
+}
+
+void hideSavedMediaNames() {
+	const auto dir = QDir(SavedMediaDirectory());
+	for (const auto &name : dir.entryList(QDir::Files)) {
+		const auto path = HiddenPathFor(name);
+		if (!path.isEmpty() && !QFile::rename(dir.filePath(name), path)) {
+			LOG(("freshGram: could not hide the name of a saved media."));
+		}
 	}
 }
 

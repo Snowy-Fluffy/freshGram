@@ -12,6 +12,7 @@
 #include <openssl/hmac.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <mutex>
@@ -60,6 +61,27 @@ bool DeriveKey(const char *label, unsigned char *out, size_t size) {
 		std::strlen(label),
 		out,
 		&length) != nullptr && length == 32;
+}
+
+QString HiddenName(const QByteArray &name) {
+	constexpr auto kNameSize = 16;
+	auto key = std::array<unsigned char, 32>();
+	auto hash = std::array<unsigned char, 32>();
+	auto length = 0U;
+	if (!DeriveKey("freshGram file names", key.data(), key.size())
+		|| !HMAC(
+			EVP_sha256(),
+			key.data(),
+			int(key.size()),
+			reinterpret_cast<const unsigned char*>(name.constData()),
+			name.size(),
+			hash.data(),
+			&length)) {
+		return QString();
+	}
+	return QString::fromLatin1(QByteArray(
+		reinterpret_cast<const char*>(hash.data()),
+		kNameSize).toHex());
 }
 
 bool IsSealed(const QByteArray &bytes) {
