@@ -37,7 +37,7 @@ void removeCustomIcon(const QString &name);
 
 [[nodiscard]] QString resolvedIconName(const QString &name);
 
-void loadAppIco();
+bool loadAppIco();
 QString appIcoPath();
 
 QImage loadPreview(const QString& name);

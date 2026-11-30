@@ -116,9 +116,9 @@ constexpr auto kIcoSizes = std::array{ 16, 24, 32, 48, 64, 128, 256 };
 		: ReadRaster(path, content);
 }
 
-bool WriteIco(const QImage &image, const QString &path) {
+[[nodiscard]] QByteArray IcoBytes(const QImage &image) {
 	if (image.isNull()) {
-		return false;
+		return {};
 	}
 	auto pngs = std::vector<QByteArray>();
 	for (const auto size : kIcoSizes) {
@@ -126,7 +126,7 @@ bool WriteIco(const QImage &image, const QString &path) {
 		auto buffer = QBuffer(&bytes);
 		buffer.open(QIODevice::WriteOnly);
 		if (!SquareIcon(image, size).save(&buffer, "PNG")) {
-			return false;
+			return {};
 		}
 		pngs.push_back(std::move(bytes));
 	}
@@ -157,13 +157,12 @@ bool WriteIco(const QImage &image, const QString &path) {
 			stream.writeRawData(png.constData(), png.size());
 		}
 	}
+	return result;
+}
 
-	auto file = QSaveFile(path);
-	if (!file.open(QIODevice::WriteOnly)) {
-		return false;
-	}
-	file.write(result);
-	return file.commit();
+[[nodiscard]] QByteArray ReadBytes(const QString &path) {
+	auto file = QFile(path);
+	return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 
 } // namespace
@@ -277,22 +276,27 @@ QString appIcoPath() {
 		+ u".ico"_q;
 }
 
-void loadAppIco() {
+bool loadAppIco() {
 	const auto &settings = AyuSettings::getInstance();
 	const auto name = resolvedIconName(settings.appIcon());
 	const auto iconPath = appIcoPath();
 
-	auto f = QFile(iconPath);
-	if (f.exists()) {
-		f.setPermissions(QFile::WriteOther);
-		f.remove();
+	const auto bytes = isCustomIcon(name)
+		? IcoBytes(QImage(customIconPath(name)))
+		: ReadBytes(qsl(":/gui/art/ayu/%1/app_icon.ico").arg(name));
+	if (bytes.isEmpty() || ReadBytes(iconPath) == bytes) {
+		return false;
 	}
-	f.close();
-	if (isCustomIcon(name)) {
-		WriteIco(QImage(customIconPath(name)), iconPath);
-	} else {
-		QFile::copy(qsl(":/gui/art/ayu/%1/app_icon.ico").arg(name), iconPath);
+
+	auto old = QFile(iconPath);
+	if (old.exists()) {
+		old.setPermissions(QFile::WriteOther);
+		old.remove();
 	}
+	auto file = QSaveFile(iconPath);
+	return file.open(QIODevice::WriteOnly)
+		&& (file.write(bytes) == bytes.size())
+		&& file.commit();
 }
 
 QImage CreateImage(const QString &requested, const QSize resultImageSize, const int padding = 0) {

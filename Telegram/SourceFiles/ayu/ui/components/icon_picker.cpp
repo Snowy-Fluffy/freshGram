@@ -62,7 +62,7 @@ const QVector<QString> builtInIcons{
 void applyIcon() {
 #ifdef Q_OS_WIN
 	AyuAssets::loadAppIco();
-	reloadAppIconFromTaskBar();
+	reloadAppIconFromTaskBar(true);
 #endif
 
 #if !defined Q_OS_WIN && !defined Q_OS_MAC
