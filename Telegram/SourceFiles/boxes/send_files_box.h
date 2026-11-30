@@ -240,6 +240,7 @@ private:
 	void initPreview();
 	[[nodiscard]] bool hasSendMenu(const MenuDetails &details) const;
 	[[nodiscard]] bool hasSpoilerOption() const;
+	[[nodiscard]] bool allWithSpoilers() const;
 	[[nodiscard]] bool checkWithWay(
 		Ui::SendFilesWay way,
 		bool silent = false) const;
@@ -250,7 +251,6 @@ private:
 	void addMenuButton();
 	void applyBlockChanges();
 	void toggleSpoilers(bool enabled);
-	void applySpoilerChoice();
 	void setSendLargePhotos(bool enabled);
 	void changePrice();
 

@@ -1164,11 +1164,15 @@ void SendFilesBox::toggleSpoilers(bool enabled) {
 	}
 }
 
-void SendFilesBox::applySpoilerChoice() {
-	if (!hasPrice()) {
-		toggleSpoilers(!_hideWithSpoiler->isHidden()
-			&& _hideWithSpoiler->checked());
-	}
+bool SendFilesBox::allWithSpoilers() const {
+	const auto isPhotoOrVideo = [](const Ui::PreparedFile &file) {
+		return file.type == Ui::PreparedFile::Type::Photo
+			|| file.type == Ui::PreparedFile::Type::Video;
+	};
+	return ranges::any_of(_list.files, isPhotoOrVideo)
+		&& ranges::all_of(_list.files, [&](const Ui::PreparedFile &file) {
+			return file.spoiler || !isPhotoOrVideo(file);
+		});
 }
 
 void SendFilesBox::setSendLargePhotos(bool enabled) {
@@ -1200,11 +1204,12 @@ bool SendFilesBox::hasPrice() const {
 void SendFilesBox::refreshPriceTag() {
 	const auto resetSpoilers = hasPrice() || _priceTag;
 	if (resetSpoilers) {
+		const auto restore = !hasPrice() && _hideWithSpoiler->checked();
 		for (auto &file : _list.files) {
-			file.spoiler = false;
+			file.spoiler = restore;
 		}
 		for (auto &block : _blocks) {
-			block.toggleSpoilers(hasPrice());
+			block.toggleSpoilers(hasPrice() || restore);
 		}
 	}
 	if (!hasPrice()) {
@@ -1532,7 +1537,9 @@ void SendFilesBox::pushBlock(int from, int till) {
 				return;
 			}
 			refreshAllAfterChanges(from, [&] {
+				const auto spoiler = _list.files[index].spoiler;
 				_list.files[index] = std::move(list.files.front());
+				_list.files[index].spoiler = spoiler;
 			});
 		};
 		const auto checkSlowmode = [=](const Ui::PreparedList &list) {
@@ -1764,6 +1771,26 @@ void SendFilesBox::pushBlock(int from, int till) {
 				},
 					&st::menuIconCaptionShow);
 		}
+		const auto canToggleSpoiler = !hasPrice()
+			&& _sendWay.current().sendImagesAsPhotos()
+			&& (file.type == Ui::PreparedFile::Type::Photo
+				|| file.type == Ui::PreparedFile::Type::Video);
+		if (canToggleSpoiler) {
+			const auto spoilered = file.spoiler;
+			const auto &icons = _st.tabbed.icons;
+			Menu::AddCheckedAction(
+				state->menu.get(),
+				tr::lng_context_spoiler_effect(tr::now),
+				[=] {
+					applyBlockChanges();
+					refreshAllAfterChanges(from, [&] {
+						auto &entry = _list.files[fileIndex];
+						entry.spoiler = !spoilered;
+					});
+				},
+				&icons.menuSpoiler,
+				spoilered);
+		}
 		const auto ttlUser = _toPeer->asUser();
 		const auto canSetTtl = !hasPrice()
 			&& (_sendType == Api::SendType::Normal)
@@ -1960,7 +1987,9 @@ void SendFilesBox::refreshControls(bool initial) {
 	refreshPriceTag();
 	refreshTitleText();
 	updateSendWayControls();
-	applySpoilerChoice();
+	if (hasSpoilerOption()) {
+		_hideWithSpoiler->setChecked(allWithSpoilers());
+	}
 	updateCaptionVisibility();
 }
 
@@ -1997,9 +2026,14 @@ void SendFilesBox::setupSendWayControls() {
 		_st.files.checkbox,
 		_st.files.check);
 
-	const auto spoilerFirst
-		= AyuSettings::getInstance().sendHideWithSpoiler()
-		|| ranges::any_of(_list.files, &Ui::PreparedFile::spoiler);
+	const auto spoilerSaved
+		= AyuSettings::getInstance().sendHideWithSpoiler();
+	if (spoilerSaved) {
+		for (auto &file : _list.files) {
+			file.spoiler = true;
+		}
+	}
+	const auto spoilerFirst = spoilerSaved || allWithSpoilers();
 	_hideWithSpoiler.create(
 		this,
 		tr::lng_context_spoiler_effect(tr::now),
@@ -2007,8 +2041,12 @@ void SendFilesBox::setupSendWayControls() {
 		_st.files.checkbox,
 		_st.files.check);
 	_hideWithSpoiler->checkedChanges(
-	) | rpl::on_next([=](bool) {
-		applySpoilerChoice();
+	) | rpl::on_next([=](bool checked) {
+		// WHY: the box also follows the per-file menu, so syncing it back
+		// to a mixed state must not overwrite the choice of each file.
+		if (checked != allWithSpoilers()) {
+			toggleSpoilers(checked);
+		}
 	}, lifetime());
 
 	_sendWay.changes(
@@ -2540,6 +2578,9 @@ void SendFilesBox::addPreparedAsyncFile(Ui::PreparedFile &&file) {
 void SendFilesBox::addFile(Ui::PreparedFile &&file) {
 	// canBeSentInSlowmode checks for non empty filesToProcess.
 	auto saved = base::take(_list.filesToProcess);
+	if (_hideWithSpoiler && _hideWithSpoiler->checked()) {
+		file.spoiler = true;
+	}
 	_list.files.push_back(std::move(file));
 	const auto lastOk = [&] {
 		auto way = _sendWay.current();
