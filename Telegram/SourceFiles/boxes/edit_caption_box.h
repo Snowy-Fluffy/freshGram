@@ -147,6 +147,7 @@ private:
 	base::unique_qptr<QObject> _emojiFilter;
 	Ui::Checkbox *_clearMetadata = nullptr;
 	Ui::Checkbox *_randomizeFilename = nullptr;
+	Ui::Checkbox *_hideWithSpoiler = nullptr;
 
 	const TextWithTags _initialText;
 	Ui::PreparedList _initialList;

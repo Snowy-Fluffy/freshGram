@@ -239,8 +239,7 @@ private:
 	void initSendWay();
 	void initPreview();
 	[[nodiscard]] bool hasSendMenu(const MenuDetails &details) const;
-	[[nodiscard]] bool hasSpoilerMenu() const;
-	[[nodiscard]] bool allWithSpoilers();
+	[[nodiscard]] bool hasSpoilerOption() const;
 	[[nodiscard]] bool checkWithWay(
 		Ui::SendFilesWay way,
 		bool silent = false) const;
@@ -251,6 +250,7 @@ private:
 	void addMenuButton();
 	void applyBlockChanges();
 	void toggleSpoilers(bool enabled);
+	void applySpoilerChoice();
 	void setSendLargePhotos(bool enabled);
 	void changePrice();
 
@@ -384,6 +384,7 @@ private:
 	object_ptr<Ui::Checkbox> _sendImagesAsPhotos = { nullptr };
 	object_ptr<Ui::Checkbox> _clearMetadata = { nullptr };
 	object_ptr<Ui::Checkbox> _randomizeFilename = { nullptr };
+	object_ptr<Ui::Checkbox> _hideWithSpoiler = { nullptr };
 	object_ptr<Ui::Checkbox> _wayRemember = { nullptr };
 	object_ptr<Ui::FlatLabel> _hintLabel = { nullptr };
 	rpl::variable<Ui::SendFilesWay> _sendWay = Ui::SendFilesWay();

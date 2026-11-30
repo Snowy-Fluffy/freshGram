@@ -413,14 +413,6 @@ void EditCaptionBox::prepare() {
 
 	const auto details = crl::guard(this, [=] {
 		auto result = SendMenu::Details();
-		const auto allWithSpoilers = ranges::all_of(
-			_preparedList.files,
-			&Ui::PreparedFile::spoiler);
-		result.spoiler = !_preparedList.hasSpoilerMenu(!_asFile)
-			? SendMenu::SpoilerState::None
-			: allWithSpoilers
-			? SendMenu::SpoilerState::Enabled
-			: SendMenu::SpoilerState::Possible;
 		const auto canMoveCaption = _preparedList.canMoveCaption(
 			false,
 			!_asFile
@@ -777,6 +769,32 @@ void EditCaptionBox::setupControls() {
 		anim::type::instant
 	)->entity();
 
+	_hideWithSpoiler = _controls->add(
+		object_ptr<Ui::SlideWrap<Ui::Checkbox>>(
+			this,
+			object_ptr<Ui::Checkbox>(
+				this,
+				tr::lng_context_spoiler_effect(tr::now),
+				hasSpoiler(),
+				st::defaultBoxCheckbox),
+			st::editMediaCheckboxMargins)
+	)->toggleOn(
+		_previewRebuilds.events_starting_with({}) | rpl::map([=] {
+			return !_asFile
+				&& (_isPhoto || _isVideo)
+				&& _preparedList.hasSpoilerMenu(!_asFile);
+		}),
+		anim::type::instant
+	)->entity();
+	_hideWithSpoiler->checkedChanges(
+	) | rpl::on_next([=](bool checked) {
+		_mediaEditManager.apply({ .type = checked
+			? SendMenu::ActionType::SpoilerOn
+			: SendMenu::ActionType::SpoilerOff
+		});
+		rebuildPreview();
+	}, _hideWithSpoiler->lifetime());
+
 	_controls->resizeToWidth(st::sendMediaPreviewSize);
 }
 
@@ -838,21 +856,6 @@ void EditCaptionBox::showMenu(QPoint globalPos, bool forceTopRight) {
 				},
 				&st::menuIconQualityHigh,
 				enabled);
-		}
-		if (_preparedList.hasSpoilerMenu(!_asFile)) {
-			const auto spoilered = hasSpoiler();
-			Menu::AddCheckedAction(
-				_previewMenu.get(),
-				tr::lng_context_spoiler_effect(tr::now),
-				[=] {
-					_mediaEditManager.apply({ .type = spoilered
-						? SendMenu::ActionType::SpoilerOff
-						: SendMenu::ActionType::SpoilerOn
-					});
-					rebuildPreview();
-				},
-				&st::menuIconSpoiler,
-				spoilered);
 		}
 		if (_isVideo && !_preparedList.files.empty()) {
 			_previewMenu->addAction(tr::lng_context_edit_cover(tr::now), [=] {
