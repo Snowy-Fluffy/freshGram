@@ -47,4 +47,5 @@ private:
 	QString _wasSelected;
 	std::unordered_map<QString, QImage> _cachedIcons;
 	base::unique_qptr<Ui::PopupMenu> _menu;
+
 };

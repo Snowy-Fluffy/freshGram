@@ -39,7 +39,7 @@ constexpr auto kIcoSizes = std::array{ 16, 24, 32, 48, 64, 128, 256 };
 	return cWorkingDir() + u"tdata/custom_icons/"_q;
 }
 
-// The id is a file name, so it must never reach outside the folder!!!
+// The id is a file name, so it must never reach outside the folder
 [[nodiscard]] bool IsValidCustomId(const QString &id) {
 	static const auto re = QRegularExpression(u"^[a-z0-9_-]{1,64}$"_q);
 	return re.match(id).hasMatch();
@@ -145,10 +145,10 @@ bool WriteIco(const QImage &image, const QString &path) {
 			stream
 				<< side
 				<< side
-				<< quint8(0) // colors in palette
-				<< quint8(0) // reserved
-				<< quint16(1) // color planes
-				<< quint16(32) // bits per pixel
+				<< quint8(0)
+				<< quint8(0)
+				<< quint16(1)
+				<< quint16(32)
 				<< quint32(png.size())
 				<< offset;
 			offset += quint32(png.size());
@@ -166,7 +166,7 @@ bool WriteIco(const QImage &image, const QString &path) {
 	return file.commit();
 }
 
-}
+} // namespace
 
 bool isCustomIcon(const QString &name) {
 	return name.startsWith(CustomPrefix());

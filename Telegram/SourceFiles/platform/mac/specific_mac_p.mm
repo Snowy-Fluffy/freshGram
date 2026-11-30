@@ -195,8 +195,6 @@ void SetApplicationIcon(const QIcon &icon) {
 
 	const auto iconName = AyuAssets::resolvedIconName(settings.appIcon());
 	if (AyuAssets::isCustomIcon(iconName)) {
-		// Uploaded icons are not in the bundle, so the Dock shows them
-		// only while the app is runnin
 		@autoreleasepool {
 			NSImage *icon = [[[NSImage alloc] initWithContentsOfFile:Q2NSString(
 				AyuAssets::customIconPath(iconName))] autorelease];

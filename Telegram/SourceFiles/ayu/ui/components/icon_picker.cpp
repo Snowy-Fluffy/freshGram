@@ -13,14 +13,15 @@
 #include "core/file_utilities.h"
 #include "lang/lang_keys.h"
 #include "main/main_domain.h"
-#include "styles/style_ayu_styles.h"
-#include "styles/style_basic.h"
-#include "styles/style_menu_icons.h"
-#include "styles/style_widgets.h"
 #include "ui/painter.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/popup_menu.h"
 #include "window/main_window.h"
+
+#include "styles/style_ayu_styles.h"
+#include "styles/style_basic.h"
+#include "styles/style_menu_icons.h"
+#include "styles/style_widgets.h"
 
 #include <QtGui/QContextMenuEvent>
 
