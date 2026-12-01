@@ -137,6 +137,12 @@ jobs:
           arch: ${{ matrix.arch }}
           toolset: ${{ matrix.toolset }}
 
+      # MSVC 14.52 rejects dav1d's stdatomic.h without this macro.
+      - name: Shim __has_include_next for dav1d
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: Set-Content "$env:RUNNER_TEMP\msvc-shim.h" '#define __has_include_next(x) 0'
+
       - name: Prepare libraries
         id: prepare
         continue-on-error: true
@@ -147,6 +153,7 @@ jobs:
           GIT_AUTHOR_EMAIL: github-actions@users.noreply.github.com
           GIT_COMMITTER_NAME: github-actions
           GIT_COMMITTER_EMAIL: github-actions@users.noreply.github.com
+          CL: ${{ matrix.arch == 'arm64' && format('/FI{0}\msvc-shim.h', runner.temp) || '' }}
         run: freshGram\Telegram\build\prepare\win.bat silent
 
       - name: Save libraries
