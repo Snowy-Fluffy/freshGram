@@ -247,7 +247,7 @@ usernamePadding: margins(24px, 2px, 24px, 10px);
 usernameSkip: 44px;
 
 editMediaLabelMargins: margins(0px, 11px, 0px, 0px);
-editMediaCheckboxMargins: margins(0px, 15px, 23px, 15px);
+editMediaCheckboxMargins: margins(0px, 10px, 23px, 6px);
 
 downloadPathSkip: 10px;
 
