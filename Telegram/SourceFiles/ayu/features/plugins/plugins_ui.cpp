@@ -262,9 +262,6 @@ struct Pages {
 		|| qint64(size.width()) * size.height() > kMaxPixels) {
 		return QImage();
 	}
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-	reader.setAllocationLimit(int(kMaxPixels * 4 / (1024 * 1024)) + 1);
-#endif // Qt >= 6.0
 	return reader.read();
 }
 
