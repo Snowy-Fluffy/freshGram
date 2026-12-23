@@ -39,7 +39,6 @@ include(cmake/lib_tgcalls.cmake)
 include(cmake/lib_whisper.cmake)
 include(cmake/lib_tesseract.cmake)
 include(cmake/lib_translate_local.cmake)
-include(cmake/lib_prisma.cmake)
 include(cmake/lib_fido2.cmake)
 include(cmake/lib_zxcvbn.cmake)
 include(cmake/lib_widget_renderer.cmake)
@@ -52,6 +51,7 @@ include(cmake/td_mtproto.cmake)
 include(cmake/td_scheme.cmake)
 include(cmake/td_tde2e.cmake)
 include(cmake/td_ui.cmake)
+nice_include(cmake/td_mac_touchbar.cmake)
 include(cmake/td_webauthn.cmake)
 include(plugins_host/app.cmake)
 include(cmake/telegram_apple_swift_runtime.cmake)
@@ -135,6 +135,7 @@ PRIVATE
     desktop-app::external_auto_updates
     desktop-app::external_openssl
     desktop-app::external_openal
+    desktop-app::external_opus
     desktop-app::external_tinyasr
     desktop-app::external_tinylid
     desktop-app::external_wallet_engine
@@ -469,6 +470,7 @@ set(ayugram_files
         ayu/data/message_schema.h
         ayu/data/message_types.h
 )
+nice_target_link_libraries(Telegram PRIVATE tdesktop::td_mac_touchbar)
 
 if (NOT DESKTOP_APP_DISABLE_SWIFT6)
     telegram_add_apple_swift_runtime(Telegram)
@@ -957,6 +959,8 @@ PRIVATE
     calls/calls_rate_call.h
     calls/calls_signal_bars.cpp
     calls/calls_signal_bars.h
+    calls/calls_top_bar_waves.cpp
+    calls/calls_top_bar_waves.h
     calls/calls_top_bar.cpp
     calls/calls_top_bar.h
     calls/calls_userpic.cpp
@@ -1045,6 +1049,8 @@ PRIVATE
     core/core_settings.h
     core/core_settings_proxy.cpp
     core/core_settings_proxy.h
+    core/core_syntax_highlighting.cpp
+    core/core_syntax_highlighting.h
     core/crash_report_window.cpp
     core/crash_report_window.h
     core/crash_reports.cpp
@@ -1377,6 +1383,8 @@ PRIVATE
     dialogs/dialogs_search_from_controllers.h
     dialogs/dialogs_search_tags.cpp
     dialogs/dialogs_search_tags.h
+    dialogs/dialogs_selection.cpp
+    dialogs/dialogs_selection.h
     dialogs/dialogs_search_posts.cpp
     dialogs/dialogs_search_posts.h
     dialogs/dialogs_top_bar_suggestion.cpp
@@ -1526,6 +1534,8 @@ PRIVATE
     history/view/controls/history_view_voice_live_text.h
     history/view/controls/history_view_voice_record_bar.cpp
     history/view/controls/history_view_voice_record_bar.h
+    history/view/controls/history_view_voice_record_cut.cpp
+    history/view/controls/history_view_voice_record_cut.h
     history/view/controls/history_view_voice_record_keys.cpp
     history/view/controls/history_view_voice_record_keys.h
     history/view/controls/history_view_webpage_processor.cpp
@@ -2058,6 +2068,8 @@ PRIVATE
     iv/editor/iv_editor_button_box.h
     iv/editor/iv_editor_session.cpp
     iv/editor/iv_editor_session.h
+    iv/editor/iv_editor_session_draft.cpp
+    iv/editor/iv_editor_session_draft.h
     iv/iv_delegate_impl.cpp
     iv/iv_delegate_impl.h
     iv/iv_instance.cpp
@@ -2146,6 +2158,8 @@ PRIVATE
     media/stories/media_stories_delegate.h
     media/stories/media_stories_header.cpp
     media/stories/media_stories_header.h
+    media/stories/media_stories_link.cpp
+    media/stories/media_stories_link.h
     media/stories/media_stories_music.cpp
     media/stories/media_stories_music.h
     media/stories/media_stories_post.cpp
@@ -2397,24 +2411,10 @@ PRIVATE
     platform/mac/widget_helper_mac.mm
     platform/mac/widget_helper_store_mac.mm
     platform/mac/window_title_mac.mm
-    platform/mac/touchbar/items/mac_formatter_item.h
-    platform/mac/touchbar/items/mac_formatter_item.mm
-    platform/mac/touchbar/items/mac_pinned_chats_item.h
-    platform/mac/touchbar/items/mac_pinned_chats_item.mm
-    platform/mac/touchbar/items/mac_scrubber_item.h
-    platform/mac/touchbar/items/mac_scrubber_item.mm
-    platform/mac/touchbar/mac_touchbar_audio.h
-    platform/mac/touchbar/mac_touchbar_audio.mm
-    platform/mac/touchbar/mac_touchbar_common.h
-    platform/mac/touchbar/mac_touchbar_common.mm
-    platform/mac/touchbar/mac_touchbar_controls.h
-    platform/mac/touchbar/mac_touchbar_controls.mm
-    platform/mac/touchbar/mac_touchbar_main.h
-    platform/mac/touchbar/mac_touchbar_main.mm
-    platform/mac/touchbar/mac_touchbar_manager.h
-    platform/mac/touchbar/mac_touchbar_manager.mm
-    platform/mac/touchbar/mac_touchbar_media_view.h
-    platform/mac/touchbar/mac_touchbar_media_view.mm
+    platform/mac/touchbar_host_mac.h
+    platform/mac/touchbar_host_mac.mm
+    platform/mac/touchbar_picker_host_mac.h
+    platform/mac/touchbar_picker_host_mac.mm
     platform/posix/widget_channel_posix.cpp
     platform/posix/widget_channel_posix.h
     platform/posix/widget_reaping_posix.cpp
@@ -2649,6 +2649,8 @@ PRIVATE
     storage/serialize_common.h
     storage/serialize_document.cpp
     storage/serialize_document.h
+    storage/serialize_draft_replies.cpp
+    storage/serialize_draft_replies.h
     storage/serialize_peer.cpp
     storage/serialize_peer.h
     storage/storage_account.cpp
@@ -2798,6 +2800,8 @@ PRIVATE
     test/test_scenario.cpp
     test/test_secrecy_scan.cpp
     test/test_secrecy_scan.h
+    test/test_session_end.cpp
+    test/test_session_end.h
     test/test_session_gate.cpp
     test/test_session_gate.h
     test/test_style.cpp
@@ -2961,10 +2965,18 @@ PRIVATE
     ui/chat/choose_theme_controller.h
     ui/chat/sponsored_message_bar.cpp
     ui/chat/sponsored_message_bar.h
+    ui/controls/action_bar.cpp
+    ui/controls/action_bar.h
     ui/controls/compose_ai_button_factory.cpp
     ui/controls/compose_ai_button_factory.h
     ui/controls/custom_emoji_toast_icon.cpp
     ui/controls/custom_emoji_toast_icon.h
+    ui/controls/declarative_animated_layout.cpp
+    ui/controls/declarative_animated_layout.h
+    ui/controls/declarative_layout.cpp
+    ui/controls/declarative_layout.h
+    ui/controls/declarative_view.cpp
+    ui/controls/declarative_view.h
     ui/controls/emoji_button_factory.cpp
     ui/controls/emoji_button_factory.h
     ui/controls/keys_legend.cpp
@@ -3255,6 +3267,8 @@ PRIVATE
     window/window_session_controller.h
     window/window_session_controller_bot_forum.cpp
     window/window_session_controller_contact.cpp
+    window/window_session_controller_forward.cpp
+    window/window_session_controller_forward.h
     window/window_session_controller_link_info.h
     window/window_setup_email.cpp
     window/window_setup_email.h

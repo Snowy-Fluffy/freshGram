@@ -67,7 +67,13 @@ private:
 		Qt::LayoutDirection direction);
 	void initNextLine();
 	void resolveLineGeometry(uint16 lineEnd);
+	[[nodiscard]] float64 deviceRatio() const;
 	void initParagraphBidi();
+	[[nodiscard]] LineShaper &prepareLineShaper(
+		std::optional<LineShaper> &fresh,
+		QString &lineText,
+		int lineStart,
+		int lineLength);
 	bool drawLine(
 		uint16 lineEnd,
 		Blocks::const_iterator blocksEnd);
@@ -161,6 +167,7 @@ private:
 	std::span<SpecialColor> _colors;
 	bool _pausedEmoji = false;
 	bool _pausedSpoiler = false;
+	bool _selectedKeepsProgress = false;
 	style::align _align = style::al_topleft;
 	QPen _originalPen;
 	QPen _originalPenSelected;
@@ -176,6 +183,7 @@ private:
 	int _yFrom = 0;
 	int _yTo = 0;
 	TextSelection _selection = { 0, 0 };
+	ProgressPens _progress;
 	bool _fullWidthSelection = true;
 	HighlightInfoRequest *_highlight = nullptr;
 	HighlightBatch *_batch = nullptr;
@@ -256,6 +264,7 @@ private:
 	bool _elisionMiddle = false;
 
 	const LinePostprocess *_linePostprocess = nullptr;
+	LayoutCache *_layoutCache = nullptr;
 
 };
 

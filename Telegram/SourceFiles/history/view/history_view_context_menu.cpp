@@ -40,7 +40,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/components/factchecks.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_channel.h"
-#include "data/data_chat.h"
 #include "data/data_document.h"
 #include "data/data_file_click_handler.h"
 #include "data/data_forum_topic.h"
@@ -85,7 +84,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_send.h"
 #include "menu/menu_timecode_action.h"
 #include "settings/sections/settings_premium.h"
-#include "spellcheck/spellcheck_types.h"
 #include "tgw/tgw_log_box.h"
 #include "tgw/tgw_selection.h"
 #include "ui/boxes/confirm_box.h"
@@ -1673,6 +1671,16 @@ void EditTagBox(
 	return result;
 }
 
+[[nodiscard]] const Data::SharedContact *LookupSharedContact(
+		not_null<Data::Session*> owner,
+		FullMsgId itemId) {
+	const auto item = owner->message(itemId);
+	const auto media = (item && item->computeUnavailableReason().isEmpty())
+		? item->media()
+		: nullptr;
+	return media ? media->sharedContact() : nullptr;
+}
+
 } // namespace
 
 void AddPostLinkAction(
@@ -1980,34 +1988,12 @@ void FillContextMenuItems(
 		const auto media = view->media();
 		const auto mediaHasTextForCopy = media && media->hasTextForCopy();
 		const auto itemMedia = view->data()->media();
-		if (const auto contact = itemMedia
-			? itemMedia->sharedContact()
-			: nullptr) {
-			if (view->data()->allowsForward()
-				&& !list->hasCopyRestriction(view->data())
-				&& !contact->vcard.isEmpty()) {
-				const auto share = [=] {
-					const auto item = owner->message(itemId);
-					const auto media = item
-						? item->media()
-						: nullptr;
-					const auto card = media
-						? media->sharedContact()
-						: nullptr;
-					if (card) {
-						PeerMenuShareContactBox(
-							list->controller(),
-							*card);
-					}
-				};
-				result->addAction(
-					tr::lng_info_share_contact(tr::now),
-					share);
-			}
-			const auto phone = contact->phoneNumber;
-			result->addAction(tr::lng_profile_copy_phone(tr::now), [=] {
-				QGuiApplication::clipboard()->setText(phone);
-			}, &st::menuIconCopy);
+		if (itemMedia && itemMedia->sharedContact()) {
+			AddContactActions(
+				result,
+				view->data(),
+				list->controller(),
+				!list->hasCopyRestriction(view->data()));
 		} else if (itemMedia && itemMedia->gift()) {
 			AddGiftMessageAction(result, view->data(), list->controller());
 		}
@@ -2044,7 +2030,9 @@ void FillContextMenuItems(
 				}, &st::menuIconCopy);
 			}
 
-			const auto translate = mediaHasTextForCopy
+			const auto translate = !item->computeUnavailableReason().isEmpty()
+				? tr::marked()
+				: mediaHasTextForCopy
 				? (HistoryView::TransribedText(item)
 					.append('\n')
 					.append(item->originalText()))
@@ -2055,7 +2043,8 @@ void FillContextMenuItems(
 				&& !translate.text.isEmpty()
 				&& !Ui::SkipTranslate(translate)) {
 				result->addAction(tr::lng_context_translate(tr::now), [=] {
-					if (const auto item = owner->message(itemId)) {
+					const auto item = owner->message(itemId);
+					if (item && item->computeUnavailableReason().isEmpty()) {
 						Ui::ShowTranslateBox(
 							list->controller(),
 							item->history()->peer,
@@ -2508,6 +2497,9 @@ void AddPollActions(
 		bool skipRetractVote,
 		bool skipViewStats) {
 	const auto itemId = item->fullId();
+	if (!item->computeUnavailableReason().isEmpty()) {
+		return;
+	}
 	{
 		constexpr auto kRadio = "\xf0\x9f\x94\x98";
 		const auto radio = QString::fromUtf8(kRadio);
@@ -2517,13 +2509,16 @@ void AddPollActions(
 		}
 		if (!Ui::SkipTranslate(text)) {
 			menu->addAction(tr::lng_context_translate(tr::now), [=] {
-				if (const auto item = poll->owner().message(itemId)) {
+				const auto item = poll->owner().message(itemId);
+				if (item && item->computeUnavailableReason().isEmpty()) {
 					Ui::ShowTranslateBox(
 						controller,
 						item->history()->peer,
 						MsgId(),
 						std::move(text),
-						item->forbidsForward());
+						(CopyRestrictionTypeFor(
+							item->history()->peer->migrateToOrMe(),
+							item) != CopyRestrictionType::None));
 				}
 			}, &st::menuIconTranslate);
 		}
@@ -2537,7 +2532,10 @@ void AddPollActions(
 	}
 	if (poll->canViewStats() && item->isRegular() && !skipViewStats) {
 		menu->addAction(tr::lng_polls_view_stats(tr::now), [=] {
-			ShowPollStatsBox(controller, itemId);
+			const auto item = poll->owner().message(itemId);
+			if (item && item->computeUnavailableReason().isEmpty()) {
+				ShowPollStatsBox(controller, itemId);
+			}
 		}, &st::menuIconStats);
 	}
 	if (poll->closed()) {
@@ -2566,6 +2564,31 @@ void AddPollActions(
 			}));
 		}, &st::menuIconRemove);
 	}
+}
+
+void AddContactActions(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<HistoryItem*> item,
+		not_null<Window::SessionController*> controller,
+		bool canShare) {
+	const auto owner = &item->history()->owner();
+	const auto itemId = item->fullId();
+	const auto contact = LookupSharedContact(owner, itemId);
+	if (!contact) {
+		return;
+	}
+	if (canShare && item->allowsForward() && !contact->vcard.isEmpty()) {
+		menu->addAction(tr::lng_info_share_contact(tr::now), [=] {
+			if (const auto card = LookupSharedContact(owner, itemId)) {
+				Window::PeerMenuShareContactBox(controller, *card);
+			}
+		});
+	}
+	menu->addAction(tr::lng_profile_copy_phone(tr::now), [=] {
+		if (const auto card = LookupSharedContact(owner, itemId)) {
+			QGuiApplication::clipboard()->setText(card->phoneNumber);
+		}
+	}, &st::menuIconCopy);
 }
 
 void AddSaveSoundForNotifications(

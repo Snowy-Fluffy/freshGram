@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "history/history_item_helpers.h"
 #include "history/view/controls/history_view_compose_media_edit_manager.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/layers/box_content.h"
@@ -113,8 +114,8 @@ private:
 
 	bool validateLength(const QString &text) const;
 	void applyChanges();
-	[[nodiscard]] bool clearMetadata();
-	void save();
+	[[nodiscard]] bool clearMetadata(int starsApproved);
+	void save(int starsApproved = 0);
 	void closeAfterSave();
 
 	bool fileFromClipboard(not_null<const QMimeData*> data);
@@ -155,6 +156,7 @@ private:
 
 	Ui::PreparedList _preparedList;
 	HistoryView::MediaEditManager _mediaEditManager;
+	SendPaymentHelper _sendPayment;
 
 	mtpRequestId _saveRequestId = 0;
 

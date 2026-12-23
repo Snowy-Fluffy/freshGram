@@ -41,6 +41,12 @@ void ClearPeerCloudDraft(
 	TimeId date);
 
 struct WebPageDraft {
+	enum class CloudLink : uchar {
+		None,
+		Pending,
+		Selected,
+	};
+
 	[[nodiscard]] static WebPageDraft FromItem(not_null<HistoryItem*> item);
 
 	WebPageId id = 0;
@@ -51,6 +57,7 @@ struct WebPageDraft {
 	bool manual : 1 = false;
 	bool removed : 1 = false;
 	bool previewChanged : 1 = false;
+	CloudLink cloudLink = CloudLink::None;
 
 	friend inline bool operator==(const WebPageDraft&, const WebPageDraft&)
 		= default;
@@ -81,6 +88,7 @@ struct Draft {
 	std::shared_ptr<const Iv::RichPage> richMessage;
 	TextWithEntities richMessageSummary;
 	mtpRequestId saveRequestId = 0;
+	bool aiApplied = false;
 
 	[[nodiscard]] bool hasRichMessage() const {
 		return (richMessage != nullptr);

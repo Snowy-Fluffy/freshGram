@@ -2997,7 +2997,10 @@ void HistoryItem::applySentMessage(const MTPDmessage &data) {
 	}
 	addToSharedMediaIndex();
 	setIsPinned(data.is_pinned());
-	addToMessagesIndex();
+	// Replacing media on an existing item does not extend loaded history.
+	if (!isLocalUpdateMedia()) {
+		addToMessagesIndex();
+	}
 	invalidateChatListEntry();
 	if (const auto period = data.vttl_period(); period && period->v > 0) {
 		applyTTL(data.vdate().v + period->v);
@@ -3184,8 +3187,6 @@ void HistoryItem::clearMediaAsExpired() {
 		return;
 	}
 	unarmMediaDestroy();
-	auto &owner = _history->owner();
-
 	const auto &settings = AyuSettings::getInstance();
 	if (settings.saveDeletedMessages()) {
 		if (!_deleted) {
@@ -3198,12 +3199,7 @@ void HistoryItem::clearMediaAsExpired() {
 
 	const auto wasServiceMessage = _isServiceMessage;
 	if (const auto document = media->document()) {
-		document->cancel();
-		if (const auto active = document->activeMediaView()) {
-			active->setBytes(QByteArray());
-		}
-		owner.cache().remove(document->cacheKey());
-		owner.cache().remove(document->goodThumbnailCacheKey());
+		document->clearLocalCache();
 
 		applyEditionToHistoryCleared();
 		_isServiceMessage = wasServiceMessage;
@@ -5028,6 +5024,8 @@ FullReplyTo HistoryItem::replyTo() const {
 			result.messageId = { replyToPeer, id };
 			result.quote = fields.quote;
 			result.quoteOffset = fields.quoteOffset;
+			result.todoItemId = fields.todoItemId;
+			result.pollOption = fields.pollOption;
 			result.richQuote = fields.richQuote;
 		}
 		if (const auto id = fields.storyId) {

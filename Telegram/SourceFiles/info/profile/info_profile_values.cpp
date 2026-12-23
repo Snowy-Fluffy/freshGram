@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_badge.h"
 #include "base/unixtime.h"
 #include "boxes/peers/edit_peer_permissions_box.h"
+#include "base/timer_rpl.h"
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
@@ -40,7 +41,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "ui/text/format_values.h" // Ui::FormatPhone
 #include "ui/text/text_utilities.h"
-#include "ui/wrap/slide_wrap.h"
+
+#include <QtCore/QDate>
 
 namespace Info {
 namespace Profile {
@@ -1018,9 +1020,14 @@ rpl::producer<QString> BirthdayValueText(
 		if (!value) {
 			return rpl::single(QString());
 		}
-		return BirthdayTodayShownValue(
-			value
-		) | rpl::map([=](bool today) {
+		return rpl::single() | rpl::then(
+			base::timer_each(60 * crl::time(1000))
+		) | rpl::map([] {
+			return QDate::currentDate();
+		}) | rpl::distinct_until_changed(
+		) | rpl::map([=] {
+			const auto today = !AyuSettings::getInstance().hideBirthdayNotifications()
+				&& Data::IsBirthdayToday(value);
 			auto text = Data::BirthdayText(value, fullMonth);
 			if (const auto age = Data::BirthdayAge(value)) {
 				text = (today
@@ -1041,7 +1048,7 @@ rpl::producer<QString> BirthdayValueText(
 					text);
 			}
 			return text;
-		});
+		}) | rpl::distinct_until_changed();
 	}) | rpl::flatten_latest();
 }
 

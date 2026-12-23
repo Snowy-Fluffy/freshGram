@@ -13,6 +13,9 @@
 #include <QtCore/QObject>
 
 namespace Ui {
+
+class RefreshTicker;
+
 namespace Animations {
 
 class Manager;
@@ -47,6 +50,7 @@ private:
 
 	[[nodiscard]] bool call(crl::time now) const;
 	void restart();
+	void skipBusyTime(crl::time lastUpdateTime, crl::time now);
 
 	void markStarted();
 	void markStopped();
@@ -222,6 +226,8 @@ private:
 	void start(not_null<Basic*> animation);
 	void stop(not_null<Basic*> animation);
 
+	void update(crl::time now);
+	void refreshed(crl::time now);
 	void schedule();
 	void updateQueued();
 	void stopTimer();
@@ -233,6 +239,8 @@ private:
 	bool _removedWhileUpdating = false;
 	bool _scheduled = false;
 	bool _forceImmediateUpdate = false;
+	bool _refreshTicking = false;
+	const std::unique_ptr<RefreshTicker> _refreshTicker;
 	std::vector<ActiveBasicPointer> _active;
 	std::vector<ActiveBasicPointer> _starting;
 	rpl::lifetime _lifetime;

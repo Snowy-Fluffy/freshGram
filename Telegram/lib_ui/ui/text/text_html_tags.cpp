@@ -844,11 +844,26 @@ void AppendEscaped(QString &result, QStringView text, bool preserveNewlines) {
 	return std::nullopt;
 }
 
+[[nodiscard]] bool IsEntityName(QStringView entity) {
+	return !entity.isEmpty()
+		&& std::all_of(
+			entity.begin(),
+			entity.end(),
+			[](QChar ch) {
+				return ((ch >= 'a') && (ch <= 'z'))
+					|| ((ch >= 'A') && (ch <= 'Z'))
+					|| ((ch >= '0') && (ch <= '9'));
+			});
+}
+
 [[nodiscard]] std::optional<QString> DecodeNamedEntity(
 		QStringView entity,
 		NamedEntityCache &cache) {
 	if (const auto common = DecodeCommonNamedEntity(entity)) {
 		return common;
+	} else if (!IsEntityName(entity)) {
+		// fromHtml() would parse anything else as markup and load resources.
+		return std::nullopt;
 	}
 	const auto key = entity.toString();
 	const auto cached = cache.constFind(key);
@@ -3643,7 +3658,9 @@ QString TextWithTagsToHtml(const TextWithTags &text) {
 		current = std::move(next);
 	}
 	SwitchTags(result, current, {});
-	return u"<html><body>"_q + result + u"</body></html>"_q;
+	return u"<html><head><meta charset=\"utf-8\"></head><body>"_q
+		+ result
+		+ u"</body></html>"_q;
 }
 
 QString TextForMimeDataToHtml(const TextForMimeData &text) {
@@ -3658,7 +3675,9 @@ QString TextForMimeDataToHtml(const TextForMimeData &text) {
 	auto result = QString();
 	result.reserve(text.rich.text.size() * 2);
 	AppendEscaped(result, text.rich.text, false);
-	return u"<html><body>"_q + result + u"</body></html>"_q;
+	return u"<html><head><meta charset=\"utf-8\"></head><body>"_q
+		+ result
+		+ u"</body></html>"_q;
 }
 
 std::optional<TextWithTags> TextWithTagsFromHtml(

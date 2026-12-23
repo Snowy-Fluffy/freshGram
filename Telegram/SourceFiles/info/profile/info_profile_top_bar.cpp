@@ -109,6 +109,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/color_contrast.h"
 #include "ui/empty_userpic.h"
 #include "ui/painter.h"
+#include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/top_background_gradient.h"
 #include "ui/ui_utility.h"
@@ -620,7 +621,11 @@ TopBar::TopBar(
 			_gifPausedChecker,
 			[=] { update(); });
 	} else if (!_savedMessages) {
-		updateVideoUserpic();
+		PowerSaving::OnValue(
+			PowerSaving::kChatUserpics
+		) | rpl::on_next([=] {
+			updateVideoUserpic();
+		}, lifetime());
 	}
 	rpl::merge(
 		windowActiveValue() | rpl::to_empty,
@@ -1059,7 +1064,8 @@ void TopBar::openBoostsSectionForStory(
 	if (_boostsStatus) {
 		_storyBoostsLoading = false;
 		controller->showSection(
-			Info::Boosts::MakeForStory(peer, *_boostsStatus));
+			Info::Boosts::Make(peer, *_boostsStatus),
+			Window::SectionShow().withStoryBoostsRequired());
 		return;
 	}
 	_boostsApi->request(
@@ -1067,7 +1073,8 @@ void TopBar::openBoostsSectionForStory(
 		[=](const QString &) {
 			_storyBoostsLoading = false;
 			controller->showSection(
-				Info::Boosts::MakeForStory(peer));
+				Info::Boosts::Make(peer),
+				Window::SectionShow().withStoryBoostsRequired());
 		},
 		[=] {
 			auto status = _boostsApi->boostStatus();
@@ -1076,11 +1083,11 @@ void TopBar::openBoostsSectionForStory(
 				_boostsStatus = std::move(status);
 			}
 			_storyBoostsLoading = false;
-			controller->showSection(complete
-				? Info::Boosts::MakeForStory(
-					peer,
-					*_boostsStatus)
-				: Info::Boosts::MakeForStory(peer));
+			controller->showSection(
+				complete
+					? Info::Boosts::Make(peer, *_boostsStatus)
+					: Info::Boosts::Make(peer),
+				Window::SectionShow().withStoryBoostsRequired());
 		},
 		lifetime());
 }

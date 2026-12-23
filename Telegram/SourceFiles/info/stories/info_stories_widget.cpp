@@ -24,7 +24,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_basic.h"
 #include "styles/style_info.h"
-#include "styles/style_layers.h"
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QScrollBar>
 
@@ -365,6 +364,7 @@ void Widget::setupBottomButton(int wasBottomHeight) {
 				postOrEdit();
 			}
 		} else if (type == QEvent::Wheel) {
+			QCoreApplication::sendEvent(scroll()->widget(), e.get());
 			scroll()->viewportEvent(e.get());
 		}
 	}, bottom->lifetime());

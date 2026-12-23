@@ -37,7 +37,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/language_box.h"
 #include "boxes/url_auth_box.h"
 #include "passport/passport_form_controller.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/vertical_list.h"
 #include "data/components/credits.h"
@@ -67,7 +66,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
-#include "main/main_session_settings.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
 #include "info/profile/info_profile_values.h"
@@ -594,9 +592,17 @@ std::optional<TimeId> VideoTimestampParam(
 
 bool OpenTonConnectQuery(
 		not_null<Window::SessionController*> controller,
-		const QString &query) {
+		const QString &query,
+		const QVariant &context) {
 	if (const auto link = Wallet::ParseTonConnectLink(query)) {
-		Wallet::OpenTonConnectLink(controller, *link);
+		const auto my = context.value<ClickHandlerContext>();
+		const auto show = my.botWebviewContext ? my.show : nullptr;
+		if (show
+			&& link->kind == Wallet::TonConnectLinkKind::Connect
+			&& !my.sessionWindow) {
+			return true;
+		}
+		Wallet::OpenTonConnectLink(controller, *link, show);
 	} else {
 		controller->showToast(tr::lng_wallet_send_link_invalid(tr::now));
 	}
@@ -645,7 +651,7 @@ bool ResolveUsernameOrPhone(
 		const auto query = Wallet::TonConnectStartParamQuery(
 			params.value(u"startapp"_q));
 		if (query) {
-			return OpenTonConnectQuery(controller, *query);
+			return OpenTonConnectQuery(controller, *query, context);
 		}
 	}
 
@@ -1822,7 +1828,7 @@ bool ResolveSendGrams(
 	const auto query = Wallet::TonConnectStartParamQuery(
 		params.value(u"startapp"_q));
 	if (query) {
-		return OpenTonConnectQuery(controller, *query);
+		return OpenTonConnectQuery(controller, *query, context);
 	}
 	Wallet::OpenSendGramsLink(
 		controller,
@@ -2394,7 +2400,7 @@ bool StartUrlRequiresActivate(const QString &url) {
 void ResolveAndShowUniqueGift(
 		std::shared_ptr<ChatHelpers::Show> show,
 		const QString &slug,
-		::Settings::CreditsEntryBoxStyleOverrides st) {
+		bool inMediaView) {
 	struct Request {
 		base::weak_ptr<Main::Session> weak;
 		QString slug;
@@ -2423,8 +2429,15 @@ void ResolveAndShowUniqueGift(
 		const auto &data = result.data();
 		session->data().processUsers(data.vusers());
 		session->data().processChats(data.vchats());
+		if (Core::App().passcodeLocked()) {
+			return;
+		}
 		if (const auto gift = Api::FromTL(session, data.vgift())) {
-			Core::App().hideMediaView();
+			if (!inMediaView) {
+				Core::App().hideMediaView();
+			} else if (!show->valid() || (&show->session() != session)) {
+				return;
+			}
 
 			using namespace ::Settings;
 			show->show(Box(
@@ -2432,7 +2445,9 @@ void ResolveAndShowUniqueGift(
 				show,
 				*gift,
 				StarGiftResaleInfo(),
-				st,
+				(inMediaView
+					? DarkCreditsEntryBoxStyle()
+					: CreditsEntryBoxStyleOverrides()),
 				nullptr));
 			show->activate();
 		} else if (fail) {
@@ -2444,12 +2459,6 @@ void ResolveAndShowUniqueGift(
 			show->showToast(u"Error: "_q + error.type());
 		}
 	}).send();
-}
-
-void ResolveAndShowUniqueGift(
-		std::shared_ptr<ChatHelpers::Show> show,
-		const QString &slug) {
-	ResolveAndShowUniqueGift(std::move(show), slug, {});
 }
 
 TimeId ParseVideoTimestamp(QStringView value) {

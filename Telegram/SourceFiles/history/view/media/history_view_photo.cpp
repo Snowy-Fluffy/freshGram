@@ -27,7 +27,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "media/streaming/media_streaming_document.h"
@@ -38,11 +37,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/ripple_animation.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/image/image.h"
-#include "ui/text/text_utilities.h"
-#include "ui/cached_round_corners.h"
 #include "ui/grouped_layout.h"
 #include "ui/painter.h"
-#include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 
@@ -198,7 +194,6 @@ struct Photo::Streamed {
 	::Media::Streaming::Instance instance;
 	::Media::Streaming::FrameRequest frozenRequest;
 	QImage frozenFrame;
-	std::array<QImage, 4> roundingCorners;
 	QImage roundingMask;
 };
 
@@ -771,11 +766,8 @@ bool Photo::paintUserpicFrame(
 		} else if (forum) {
 			const auto radius = int(std::min(size.width(), size.height())
 				* Ui::ForumUserpicRadiusMultiplier());
-			if (_streamed->roundingCorners[0].width() != radius * ratio) {
-				_streamed->roundingCorners = Images::CornersMask(radius);
-			}
 			request.rounding = Images::CornersMaskRef(
-				_streamed->roundingCorners);
+				Ui::CachedCornersMasks(radius));
 		} else {
 			if (_streamed->roundingMask.size() != request.outer) {
 				_streamed->roundingMask = Images::EllipseMask(size);
@@ -1217,6 +1209,10 @@ bool Photo::createStreamingObjects() {
 		history()->owner().streaming().sharedDocument(
 			_data,
 			_realParent->fullId())));
+	if (!_streamed->instance.valid()) {
+		stopAnimation();
+		return false;
+	}
 	_streamed->instance.player().updates(
 	) | rpl::on_next_error([=](Update &&update) {
 		handleStreamingUpdate(std::move(update));
@@ -1225,10 +1221,6 @@ bool Photo::createStreamingObjects() {
 	}, _streamed->instance.lifetime());
 	if (_streamed->instance.ready()) {
 		streamingReady(base::duplicate(_streamed->instance.info()));
-	}
-	if (!_streamed->instance.valid()) {
-		stopAnimation();
-		return false;
 	}
 	checkStreamedIsStarted();
 	return true;

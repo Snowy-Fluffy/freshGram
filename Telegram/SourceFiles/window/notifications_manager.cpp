@@ -21,7 +21,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/notify/data_notify_settings.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_changes.h"
-#include "data/data_channel.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_forum_topic.h"
@@ -43,8 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/audio/media_audio_track.h"
 #include "mtproto/mtproto_config.h"
 #include "platform/platform_notifications_manager.h"
-#include "platform/platform_specific.h"
-#include "ui/text/text_utilities.h"
+#include "storage/storage_account.h"
 #include "window/notifications_manager_default.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
@@ -211,6 +209,7 @@ void AppendToLocalDraft(
 			Data::WebPageDraft()));
 	} else {
 		existing->textWithTags = textWithTags;
+		existing->aiApplied = false;
 		existing->cursor = cursor;
 	}
 }
@@ -1567,6 +1566,7 @@ void Manager::notificationActivated(
 			AppendToLocalDraft(history, replyTo, draft);
 		};
 		if (typed && !shown) {
+			session->local().readDraftsWithCursors(history);
 			append();
 		}
 		const auto openSeparated = options.allowNewWindow

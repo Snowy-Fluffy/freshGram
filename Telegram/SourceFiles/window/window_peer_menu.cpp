@@ -81,7 +81,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h" // GetErrorForSending.
 #include "info/channel_statistics/boosts/info_boosts_widget.h"
-#include "info/channel_statistics/earn/earn_icons.h"
 #include "info/channel_statistics/earn/info_channel_earn_widget.h"
 #include "info/profile/info_profile_cover.h"
 #include "info/profile/info_profile_values.h"
@@ -308,7 +307,7 @@ public:
 		Dialogs::EntryState request,
 		const PeerMenuCallback &addAction,
 		Fn<void()> restartBot);
-	void fill();
+	void fill(Fn<void()> selectChat);
 
 private:
 	using Section = Dialogs::EntryState::Section;
@@ -322,7 +321,7 @@ private:
 	void fillWelcomeMessagesActions();
 	void fillArchiveActions();
 	void fillSavedSublistActions();
-	void fillContextMenuActions();
+	void fillContextMenuActions(Fn<void()> selectChat);
 	void fillSearchResultMenuActions();
 	void fillMonoforumPeerActions();
 
@@ -1182,13 +1181,13 @@ void Filler::addDirectMessages() {
 }
 
 void Filler::addExportChat() {
-	if (!_peer->canExportChatHistory()) {
+	if (!_peer->canExportChatHistory(_topic)) {
 		return;
 	}
 	const auto peer = _peer;
 	const auto navigation = _controller;
-	if (const auto topic = _thread->asTopic()) {
-		const auto topicRootId = topic->rootId();
+	if (_topic) {
+		const auto topicRootId = _topic->rootId();
 		_addAction(
 			tr::lng_profile_export_topic(tr::now),
 			[=] { PeerMenuExportTopic(navigation, peer, topicRootId); },
@@ -1888,7 +1887,7 @@ void Filler::addSendMoney() {
 	}
 }
 
-void Filler::fill() {
+void Filler::fill(Fn<void()> selectChat) {
 	if (_peer && FreshSecret::IsSecretPeer(_peer)) {
 		fillSecretActions();
 		return;
@@ -1905,7 +1904,9 @@ void Filler::fill() {
 	case Section::Scheduled: fillScheduledActions(); break;
 	case Section::WelcomeMessages: fillWelcomeMessagesActions(); break;
 	case Section::ContextMenu:
-	case Section::SubsectionTabsMenu: fillContextMenuActions(); break;
+	case Section::SubsectionTabsMenu:
+		fillContextMenuActions(std::move(selectChat));
+		break;
 	case Section::SearchResultMenu: fillSearchResultMenuActions(); break;
 	case Section::SavedSublist: fillMonoforumPeerActions(); break;
 	default: Unexpected("_request.section in Filler::fill.");
@@ -2072,6 +2073,7 @@ void Filler::fillChatsListActions() {
 	addNewMembers();
 	addBoostChat();
 	addVideoChat();
+	addExportChat();
 	_addAction(PeerMenuCallback::Args{ .isSeparator = true });
 	addReport();
 	AyuUi::AddDeleteOwnMessagesAction(_peer, nullptr, _controller, _addAction);
@@ -2105,7 +2107,7 @@ void Filler::addVideoChat() {
 	});
 }
 
-void Filler::fillContextMenuActions() {
+void Filler::fillContextMenuActions(Fn<void()> selectChat) {
 	const auto history = _request.key.history();
 	const auto channel = history ? history->peer->asChannel() : nullptr;
 	if (channel && !channel->amIn() && !history->inChatList()) {
@@ -2132,6 +2134,12 @@ void Filler::fillContextMenuActions() {
 	addBanFromChannel();
 	addClearHistory();
 	AyuUi::AddDeleteOwnMessagesAction(_peer, _topic, _controller, _addAction);
+	if (selectChat) {
+		_addAction(
+			tr::lng_dialogs_select(tr::now),
+			std::move(selectChat),
+			&st::menuIconSelect);
+	}
 	addDeleteChat();
 	addLeaveChat();
 	addDeleteTopic();
@@ -2229,6 +2237,9 @@ void Filler::fillRepliesActions() {
 	addBoostChat();
 	addCreatePoll();
 	addCreateTodoList();
+	if (_topic) {
+		addExportChat();
+	}
 	addToggleTopicClosed();
 	addDeleteTopic();
 }
@@ -2439,10 +2450,15 @@ void PeerMenuExportTopic(
 		not_null<Window::SessionNavigation*> navigation,
 		not_null<PeerData*> peer,
 		MsgId topicRootId) {
-	base::call_delayed(st::defaultPopupMenu.showDuration, [=] {
+	base::call_delayed(st::defaultPopupMenu.showDuration, navigation, [=] {
 		const auto topic = peer->forumTopicFor(topicRootId);
-		const auto topicTitle = topic ? topic->title() : QString();
-		Core::App().exportManager().startTopic(peer, topicRootId, topicTitle);
+		if (!topic || !peer->canExportChatHistory(topic)) {
+			return;
+		}
+		Core::App().exportManager().startTopic(
+			peer,
+			topicRootId,
+			topic->title());
 	});
 }
 
@@ -4544,8 +4560,14 @@ void FillDialogsEntryMenu(
 		not_null<SessionController*> controller,
 		Dialogs::EntryState request,
 		const PeerMenuCallback &callback,
-		Fn<void()> restartBot) {
-	Filler(controller, request, callback, std::move(restartBot)).fill();
+		Fn<void()> restartBot,
+		Fn<void()> selectChat) {
+	auto filler = Filler(
+		controller,
+		request,
+		callback,
+		std::move(restartBot));
+	filler.fill(std::move(selectChat));
 }
 
 bool FillVideoChatMenu(

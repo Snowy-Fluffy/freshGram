@@ -1016,9 +1016,8 @@ struct HistoryDocumentVoicePlayback {
 
 	std::unique_ptr<Ui::Paint::Blobs> blobs;
 	crl::time blobsLastUpdate = 0;
-
-	int transcribeUnit = -1;
-	TextSelection transcribeHighlight;
+	QRect blobsRect;
+	int waveformWidth = 0;
 };
 
 class HistoryDocumentVoice

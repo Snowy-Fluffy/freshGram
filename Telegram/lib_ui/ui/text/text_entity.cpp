@@ -450,8 +450,10 @@ base::flat_set<int32> CreateValidTopDomains() {
 	addOne(QString::fromLatin1("asia"));
 	addOne(QString::fromLatin1("biz"));
 	addOne(QString::fromLatin1("cat"));
+	addOne(QString::fromLatin1("ceo"));
 	addOne(QString::fromLatin1("com"));
 	addOne(QString::fromLatin1("coop"));
+	addOne(QString::fromLatin1("dev"));
 	addOne(QString::fromLatin1("info"));
 	addOne(QString::fromLatin1("int"));
 	addOne(QString::fromLatin1("jobs"));
@@ -462,6 +464,7 @@ base::flat_set<int32> CreateValidTopDomains() {
 	addOne(QString::fromLatin1("org"));
 	addOne(QString::fromLatin1("post"));
 	addOne(QString::fromLatin1("pro"));
+	addOne(QString::fromLatin1("run"));
 	addOne(QString::fromLatin1("tel"));
 	addOne(QString::fromLatin1("travel"));
 	addOne(QString::fromLatin1("xxx"));
@@ -1437,7 +1440,14 @@ QString SingleLine(const QString &text) {
 TextWithEntities SingleLine(const TextWithEntities &text) {
 	auto copy = text;
 	Trim(copy);
-	return { SingleLine(copy.text), std::move(copy.entities) };
+	const auto size = copy.text.size();
+	copy.text = SingleLine(copy.text);
+	if (const auto trimmed = size - copy.text.size()) {
+		for (auto &entity : copy.entities) {
+			entity.shiftLeft(trimmed);
+		}
+	}
+	return copy;
 }
 
 QString RemoveAccents(const QString &text) {
@@ -2226,10 +2236,13 @@ EntitiesInText ConvertTextTagsToEntities(const TextWithTags::Tags &tags) {
 	auto offset = 0;
 	auto state = State();
 	auto notClosedEntities = std::vector<int>();
+	auto closedBlock = -1;
+	auto closedUnderBlock = std::vector<int>();
 	const auto closeOne = [&] {
 		Expects(!notClosedEntities.empty());
 
-		auto &entity = result[notClosedEntities.back()];
+		const auto index = notClosedEntities.back();
+		auto &entity = result[index];
 		const auto type = entity.type();
 		entity = {
 			type,
@@ -2237,21 +2250,37 @@ EntitiesInText ConvertTextTagsToEntities(const TextWithTags::Tags &tags) {
 			offset - entity.offset(),
 			entity.data(),
 		};
-		if (ranges::contains(kInMaskTypesInline, type)
-			|| ranges::contains(kInMaskTypesBlock, type)) {
+		const auto block = ranges::contains(kInMaskTypesBlock, type);
+		if (closedBlock >= 0) {
+			closedUnderBlock.push_back(index);
+		} else if (block) {
+			closedBlock = index;
+		}
+		if (block || ranges::contains(kInMaskTypesInline, type)) {
 			state.remove(entity.type());
 		} else {
 			state.link = ParsedLinkTag();
 		}
 		notClosedEntities.pop_back();
 	};
-	const auto closeType = [&](EntityType type) {
+	const auto closeType = [&](EntityType type, bool keepDate = false) {
 		auto closeCount = 0;
 		const auto notClosedCount = notClosedEntities.size();
 		while (closeCount < notClosedCount) {
 			const auto index = notClosedCount - closeCount - 1;
 			if (result[notClosedEntities[index]].type() == type) {
+				const auto started = result[notClosedEntities[index]].offset();
 				for (auto i = 0; i != closeCount + 1; ++i) {
+					const auto &last = result[notClosedEntities.back()];
+					if (keepDate
+						&& (last.type() == EntityType::FormattedDate)
+						&& (last.offset() == started)) {
+						// Same start, so the date may enclose the style.
+						const auto from = notClosedEntities.begin() + index;
+						std::rotate(from, from + 1, notClosedEntities.end());
+						closeOne();
+						break;
+					}
 					closeOne();
 				}
 				break;
@@ -2263,6 +2292,52 @@ EntitiesInText ConvertTextTagsToEntities(const TextWithTags::Tags &tags) {
 		notClosedEntities.push_back(result.size());
 		result.push_back({ type, offset, -1, data });
 	};
+	const auto openingRank = [&](EntityType type) {
+		const auto i = ranges::find(kInMaskTypesInline, type);
+		return (i != kInMaskTypesInline.end())
+			? int(kInMaskTypesInline.end() - i)
+			: (type == EntityType::FormattedDate
+				|| type == EntityType::CustomEmoji)
+			? int(kInMaskTypesInline.size()) + 1
+			: 0;
+	};
+	const auto keepClosedBlock = [&](const State &nextState) {
+		if (closedBlock < 0) {
+			return;
+		}
+		const auto type = result[closedBlock].type();
+		const auto blockStart = result[closedBlock].offset();
+		const auto continues = nextState.has(type)
+			&& ((type == EntityType::Pre)
+				? (nextState.language == state.language)
+				: (nextState.collapsed == state.collapsed));
+		const auto unsplittable = [&](int index) {
+			const auto &entity = result[index];
+			return ranges::contains(kInMaskTypesBlock, entity.type())
+				|| EntityReplacesText(entity);
+		};
+		if (!continues || ranges::any_of(closedUnderBlock, unsplittable)) {
+			return;
+		}
+		notClosedEntities.push_back(closedBlock);
+		state.set(type);
+		for (const auto index : closedUnderBlock) {
+			auto piece = EntityInText(
+				result[index].type(),
+				blockStart,
+				offset - blockStart,
+				result[index].data());
+			result[index].updateTextEnd(blockStart);
+			const auto rank = openingRank(piece.type());
+			auto position = closedBlock + 1;
+			while (position < result.size()
+				&& result[position].offset() == blockStart
+				&& openingRank(result[position].type()) <= rank) {
+				++position;
+			}
+			result.insert(position, std::move(piece));
+		}
+	};
 
 	const auto stateChanged = [&](const State &nextState) {
 		return (nextState.link != state.link)
@@ -2271,6 +2346,8 @@ EntitiesInText ConvertTextTagsToEntities(const TextWithTags::Tags &tags) {
 					|| (nextState.link.type == EntityType::FormattedDate)));
 	};
 	const auto processState = [&](State nextState) {
+		closedBlock = -1;
+		closedUnderBlock.clear();
 		const auto linkChanged = stateChanged(nextState);
 		const auto closeLink = linkChanged && bool(state.link);
 		const auto closeCustomEmoji = closeLink
@@ -2280,7 +2357,7 @@ EntitiesInText ConvertTextTagsToEntities(const TextWithTags::Tags &tags) {
 		}
 		for (const auto type : kInMaskTypesInline) {
 			if (state.has(type) && !nextState.has(type)) {
-				closeType(type);
+				closeType(type, !linkChanged);
 			}
 		}
 		const auto closeCustomDate = closeLink
@@ -2296,8 +2373,13 @@ EntitiesInText ConvertTextTagsToEntities(const TextWithTags::Tags &tags) {
 				closeType(type);
 			}
 		}
+		keepClosedBlock(nextState);
 
-		const auto openLink = linkChanged && bool(nextState.link);
+		// A date with a format replaces its words, two would show it twice.
+		const auto canReopenLink = nextState.formattedDateMetadata.isEmpty()
+			|| (nextState.link.type != EntityType::FormattedDate);
+		const auto openLink = bool(nextState.link)
+			&& (linkChanged || (!state.link && canReopenLink));
 		const auto openCustomEmoji = openLink
 			&& (nextState.link.type == EntityType::CustomEmoji);
 		const auto openCustomDate = openLink
@@ -2372,8 +2454,11 @@ EntitiesInText ConvertTextTagsToEntities(const TextWithTags::Tags &tags) {
 				}
 			} else if (IsFormattedDateMetaTag(single)) {
 				result.formattedDateMetadata = FormattedDateMetaTagData(single);
-			} else if (const auto link = ParseLinkTag(single); link) {
-				result.link = link;
+			} else if (const auto link = ParseLinkTag(single)) {
+				if (result.link.type != EntityType::CustomEmoji
+					|| link.type == EntityType::CustomEmoji) {
+					result.link = link;
+				}
 			}
 		}
 		return result;

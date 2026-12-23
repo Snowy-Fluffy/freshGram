@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_search_from_controllers.h"
 
-#include "apiwrap.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_peer_values.h"

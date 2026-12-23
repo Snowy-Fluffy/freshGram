@@ -150,6 +150,36 @@ struct Renderer::HighlightBatch {
 	std::vector<LetterRect> *letters = nullptr;
 };
 
+struct LayoutCache::Line {
+	struct Key {
+		int localFrom = 0;
+		int textSize = 0;
+		int lineStart = 0;
+		int lineLength = 0;
+		int startBlock = 0;
+		int blocksSize = 0;
+
+		friend inline bool operator==(const Key &, const Key &) = default;
+	};
+
+	Key key;
+	std::optional<LineShaper> shaper;
+};
+
+LayoutCache::LayoutCache() = default;
+
+LayoutCache::~LayoutCache() = default;
+
+bool LayoutCache::empty() const {
+	return _lines.empty();
+}
+
+void LayoutCache::clear() {
+	_lines = std::vector<std::unique_ptr<Line>>();
+	_paragraphs = base::flat_map<int, std::shared_ptr<void>>();
+	_identity = Identity();
+}
+
 FixedRange Intersected(FixedRange a, FixedRange b) {
 	return {
 		.from = std::max(a.from, b.from),
@@ -186,6 +216,9 @@ Renderer::~Renderer() {
 
 void Renderer::draw(QPainter &p, const PaintContext &context) {
 	if (_t->isEmpty()) {
+		if (context.layoutCache) {
+			context.layoutCache->clear();
+		}
 		return;
 	}
 
@@ -195,9 +228,9 @@ void Renderer::draw(QPainter &p, const PaintContext &context) {
 	_palette = context.palette ? context.palette : &st::defaultTextPalette;
 	_colors = context.colors;
 	_originalPen = _p->pen();
-	_originalPenSelected = (_palette->selectFg->c.alphaF() == 0)
-		? _originalPen
-		: _palette->selectFg->p;
+	const auto keepPen = (_palette->selectFg->c.alphaF() == 0);
+	_originalPenSelected = keepPen ? _originalPen : _palette->selectFg->p;
+	_selectedKeepsProgress = keepPen && context.progress.current;
 
 	_x = _startLeft = context.position.x();
 	_y = _startTop = context.position.y();
@@ -222,6 +255,7 @@ void Renderer::draw(QPainter &p, const PaintContext &context) {
 	_breakEverywhere = _geometry.breakEverywhere;
 	_spoilerCache = context.spoiler;
 	_selection = context.selection;
+	_progress = context.progress;
 	_highlight = context.highlight;
 	_fullWidthSelection = context.fullWidthSelection;
 	_align = context.align;
@@ -236,6 +270,22 @@ void Renderer::draw(QPainter &p, const PaintContext &context) {
 	_quoteBlockquoteCache = context.blockquote;
 	_elisionMiddle = context.elisionMiddle && (context.elisionLines == 1);
 	_linePostprocess = context.linePostprocess;
+	if (context.layoutCache
+		&& (!_linePostprocess || !_linePostprocess->method)) {
+		const auto identity = LayoutCache::Identity{
+			.ratio = deviceRatio(),
+			.string = _t,
+			.font = _t->_st->font,
+			.layoutId = _t->_layoutId,
+			.availableWidth = context.availableWidth,
+			.rtl = style::RightToLeft(),
+		};
+		_layoutCache = context.layoutCache;
+		if (_layoutCache->_identity != identity) {
+			_layoutCache->clear();
+			_layoutCache->_identity = identity;
+		}
+	}
 	enumerate();
 }
 
@@ -680,9 +730,17 @@ void Renderer::initNextLine() {
 	_elidedLine = line.elided;
 }
 
-void Renderer::initParagraphBidi() {
+float64 Renderer::deviceRatio() const {
 	// A painter that failed to begin has no paint engine.
 	const auto engine = _p ? _p->paintEngine() : nullptr;
+	return engine
+		? engine->paintDevice()->devicePixelRatioF()
+		: _batch
+		? _batch->ratio
+		: 1.;
+}
+
+void Renderer::initParagraphBidi() {
 	_paragraph.resolve(
 		_t,
 		_paragraphStart,
@@ -690,11 +748,70 @@ void Renderer::initParagraphBidi() {
 		(_paragraphDirection == Qt::RightToLeft),
 		int(_paragraphStartBlock - begin(_t->_blocks)),
 		-1,
-		(engine
-			? engine->paintDevice()->devicePixelRatioF()
-			: _batch
-			? _batch->ratio
-			: 1.));
+		deviceRatio());
+}
+
+LineShaper &Renderer::prepareLineShaper(
+		std::optional<LineShaper> &fresh,
+		QString &lineText,
+		int lineStart,
+		int lineLength) {
+	auto target = &fresh;
+	if (_layoutCache && !_elidedLine) {
+		const auto key = LayoutCache::Line::Key{
+			.localFrom = _localFrom,
+			.textSize = int(lineText.size()),
+			.lineStart = lineStart,
+			.lineLength = lineLength,
+			.startBlock = _lineStartBlock,
+			.blocksSize = _blocksSize,
+		};
+		auto &lines = _layoutCache->_lines;
+		const auto index = _lineIndex - 1;
+		if (index >= int(lines.size())) {
+			lines.resize(index + 1);
+		}
+		auto &line = lines[index];
+		if (line && line->key == key) {
+			return *line->shaper;
+		} else if (!line) {
+			line = std::make_unique<LayoutCache::Line>();
+		}
+		line->key = key;
+		target = &line->shaper;
+		lineText.detach();
+
+		if (!_paragraph.ready()) {
+			auto &paragraphs = _layoutCache->_paragraphs;
+			const auto i = paragraphs.find(_paragraphStart);
+			if (i != end(paragraphs)) {
+				_paragraph.adopt(i->second);
+			} else {
+				initParagraphBidi();
+				if (auto shared = _paragraph.shared()) {
+					paragraphs.emplace(_paragraphStart, std::move(shared));
+				}
+			}
+		}
+	} else if (!_elidedLine) {
+		initParagraphBidi(); // if was not inited
+	}
+	auto &result = target->emplace(
+		_t,
+		_paragraph,
+		_localFrom,
+		lineText,
+		_lineStartBlock,
+		_blocksSize);
+	const auto firstItem = result.findItem(lineStart);
+	const auto lastItem = result.findItem(lineStart + lineLength - 1);
+	if (firstItem >= 0 && lastItem >= firstItem) {
+		result.shapeRange(
+			firstItem,
+			lastItem,
+			_lookupSymbol || _elisionMiddle);
+	}
+	return result;
 }
 
 // The caret at an edge of the line - which edge is which depends on the
@@ -931,34 +1048,18 @@ bool Renderer::drawLine(uint16 lineEnd, Blocks::const_iterator blocksEnd) {
 		return true;
 	}
 
-	if (!_elidedLine) {
-		initParagraphBidi(); // if was not inited
-	}
-
 	_f = _t->_st->font;
 	auto leftLineLengthLeft = _elisionMiddle
 		? (_lineWidth.toReal() - _f->elidew) / 2.
 		: -1;
 	auto rightLineLengthLeft = leftLineLengthLeft;
-	auto shaper = LineShaper(
-		_t,
-		_paragraph,
-		_localFrom,
-		lineText,
-		_lineStartBlock,
-		_blocksSize);
-
-	const auto firstItem = shaper.findItem(lineStart);
-	const auto lastItem = shaper.findItem(lineStart + lineLength - 1);
-	const auto nItems = (firstItem >= 0 && lastItem >= firstItem)
-		? (lastItem - firstItem + 1)
-		: 0;
+	auto fresh = std::optional<LineShaper>();
+	auto &shaper = prepareLineShaper(fresh, lineText, lineStart, lineLength);
+	const auto nItems = shaper.itemCount();
 	if (!nItems) {
 		fillSelectTillLineEnd(x);
 		return !_elidedLine;
 	}
-
-	shaper.shapeRange(firstItem, lastItem, _lookupSymbol || _elisionMiddle);
 	const auto visualOrder = shaper.visualOrder();
 
 	auto textY = _y + _lineAscent;
@@ -1034,7 +1135,7 @@ bool Renderer::drawLine(uint16 lineEnd, Blocks::const_iterator blocksEnd) {
 		const auto index = visualOrder[paintRightToMiddleElision
 			? (nItems - 1 - i)
 			: i];
-		const auto item = shaper.item(index);
+		auto item = shaper.item(index);
 		const auto blockIt = begin(_t->_blocks) + item.blockIndex;
 		const auto block = blockIt->get();
 		const auto isLastItem = (index == nItems - 1);
@@ -1125,13 +1226,6 @@ bool Renderer::drawLine(uint16 lineEnd, Blocks::const_iterator blocksEnd) {
 					}
 					x -= item.width;
 				}
-				const auto fillSelect = _background.selectActiveBlock
-					? FixedRange{ x, x + item.width }
-					: findSelectObjectRange(
-						item,
-						blockIt,
-						x,
-						_selection);
 				CustomEmoji *custom = nullptr;
 				if (_type == TextBlockType::CustomEmoji) {
 					custom = static_cast<const CustomEmojiBlock*>(block)->custom();
@@ -1145,6 +1239,16 @@ bool Renderer::drawLine(uint16 lineEnd, Blocks::const_iterator blocksEnd) {
 						x,
 						vertical)
 					: QRect();
+				if (custom) {
+					item.width = box.width();
+				}
+				const auto fillSelect = _background.selectActiveBlock
+					? FixedRange{ x, x + item.width }
+					: findSelectObjectRange(
+						item,
+						blockIt,
+						x,
+						_selection);
 				if (custom) {
 					if (marked) {
 						fillMarked(
@@ -1509,7 +1613,71 @@ bool Renderer::drawLine(uint16 lineEnd, Blocks::const_iterator blocksEnd) {
 				const auto position = QPointF(
 					x.toReal(),
 					(textY + baselineShift).toReal());
-				if (Q_UNLIKELY(hasSelected)) {
+				const auto outer = QRect(
+					QPoint(
+						x.toInt() - _lineHeight,
+						_y - _lineHeight),
+					QPoint(
+						(x + itemWidth).toInt() + _lineHeight,
+						_y + 2 * _lineHeight));
+				const auto drawWith = [&](const QPen &pen) {
+					_p->setPen(pen);
+					drawGlyphs(position);
+				};
+				const auto drawPart = [&](
+						int from,
+						int till,
+						const QPen &pen) {
+					if (from < till) {
+						_p->save();
+						_p->setClipRect(
+							QRect(from, outer.y(), till - from, outer.height()),
+							Qt::IntersectClip);
+						drawWith(pen);
+						_p->restore();
+					}
+				};
+				const auto drawNotSelected = [&] {
+					const auto &range = _progress.range;
+					const auto itemFrom = _localFrom + item.position + drawFrom;
+					const auto itemTill = _localFrom + item.position + drawTill;
+					const auto before = (itemFrom < range.from);
+					const auto after = (itemTill > range.to);
+					if (!_progress.current
+						|| _currentPen != &_originalPen
+						|| itemTill <= range.from) {
+						drawWith(*_currentPen);
+					} else if (itemFrom >= range.to) {
+						drawWith(*_progress.future);
+					} else if (!before && !after) {
+						drawWith(*_progress.current);
+					} else {
+						const auto current = findSelectTextRange(
+							item,
+							shaped,
+							drawFrom,
+							drawTill,
+							x,
+							itemWidth,
+							range);
+						const auto left = outer.x();
+						const auto right = outer.x() + outer.width();
+						const auto first = (rtl ? after : before)
+							? current.from.toInt()
+							: left;
+						const auto second = (rtl ? before : after)
+							? current.till.toInt()
+							: right;
+						const auto &said = *_currentPen;
+						const auto &future = *_progress.future;
+						drawPart(left, first, rtl ? future : said);
+						drawPart(first, second, *_progress.current);
+						drawPart(second, right, rtl ? said : future);
+					}
+				};
+				if (Q_UNLIKELY(hasSelected)
+					&& (!_selectedKeepsProgress
+						|| _currentPen != &_originalPen)) {
 					if (Q_UNLIKELY(hasNotSelected)) {
 						// The item is drawn twice, once clipped to the part
 						// that is selected and once to what is left of it.
@@ -1518,14 +1686,6 @@ bool Renderer::drawLine(uint16 lineEnd, Blocks::const_iterator blocksEnd) {
 						// of standing in for everything outside the selection,
 						// and save/restore puts the clip back as it was rather
 						// than rebuilding it from clipRegion().
-						const auto outer = QRect(
-							QPoint(
-								x.toInt() - _lineHeight,
-								_y - _lineHeight),
-							QPoint(
-								(x + itemWidth).toInt() + _lineHeight,
-								_y + 2 * _lineHeight));
-
 						_p->save();
 						_p->setClipRect(selectedRect, Qt::IntersectClip);
 						_p->setPen(*_currentPenSelected);
@@ -1536,16 +1696,14 @@ bool Renderer::drawLine(uint16 lineEnd, Blocks::const_iterator blocksEnd) {
 						_p->setClipRegion(
 							QRegion(outer) - selectedRect,
 							Qt::IntersectClip);
-						_p->setPen(*_currentPen);
-						drawGlyphs(position);
+						drawNotSelected();
 						_p->restore();
 					} else {
 						_p->setPen(*_currentPenSelected);
 						drawGlyphs(position);
 					}
 				} else {
-					_p->setPen(*_currentPen);
-					drawGlyphs(position);
+					drawNotSelected();
 				}
 				if (complexClipping) {
 					if (complexClippingEnabled) {

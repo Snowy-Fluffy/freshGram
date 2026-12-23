@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document_media.h"
 
 #include "core/application.h"
-#include "core/core_settings.h"
 #include "core/mime_type.h"
 #include "data/data_document.h"
 #include "data/data_document_resolver.h"
@@ -85,10 +84,8 @@ enum class FileType {
 	auto buffer = QBuffer(&data);
 	auto file = QFile(path);
 	auto device = data.isEmpty() ? static_cast<QIODevice*>(&file) : &buffer;
-	auto reader = QImageReader(device);
-	if (Images::IsSvgFormat(reader.format())) {
-		return QImage();
-	}
+	auto reader = QImageReader(device, Images::DetectFormat(device));
+	reader.setAutoDetectImageFormat(false);
 	const auto size = reader.size();
 	if (!reader.canRead()
 		|| (size.width() * size.height() > kReadAreaLimit)) {
@@ -541,6 +538,9 @@ void DocumentMedia::GenerateGoodThumbnail(
 			if (const auto active = document->activeMediaView()) {
 				active->setGoodThumbnail(result);
 			}
+			if (document->forbidsFileSave()) {
+				return;
+			}
 			document->owner().cache().put(
 				document->goodThumbnailCacheKey(),
 				Storage::Cache::Database::TaggedValue{
@@ -569,8 +569,8 @@ void DocumentMedia::ReadOrGenerateThumbnail(
 	const auto active = document->activeMediaView();
 	const auto got = [=](QByteArray value) {
 		if (value.isEmpty()) {
-			const auto bytes = active ? active->bytes() : QByteArray();
 			crl::on_main(guard, [=] {
+				const auto bytes = active ? active->bytes() : QByteArray();
 				GenerateGoodThumbnail(document, bytes);
 			});
 		} else if (active) {

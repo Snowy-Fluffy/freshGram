@@ -9,8 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <rpl/combine.h>
 #include "boxes/peers/add_participants_box.h"
-#include "data/data_channel.h"
-#include "data/data_chat.h"
 #include "data/data_user.h"
 #include "ayu/ui/fagram/fagram_design.h"
 #include "styles/style_ayu_styles.h"
@@ -24,14 +22,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_controller.h"
 #include "info/info_memento.h"
 #include "lang/lang_keys.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/search_field_controller.h"
-#include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_info.h"
