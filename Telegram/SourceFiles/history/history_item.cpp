@@ -120,7 +120,9 @@ template <typename T>
 [[nodiscard]] bool ShowTtlMediaAsExpired(
 		not_null<HistoryItem*> item,
 		const MTPMessageMedia &media) {
-	if (item->out() || item->hasUnreadMediaFlag()) {
+	if (AyuSettings::getInstance().saveDeletedMessages()) {
+		return false;
+	} else if (item->out() || item->hasUnreadMediaFlag()) {
 		return false;
 	}
 	return media.match([](const MTPDmessageMediaPhoto &data) {
@@ -623,7 +625,10 @@ HistoryItem::HistoryItem(
 		setServiceText({
 			tr::lng_message_empty(tr::now, tr::marked)
 		});
-	} else if (checked == MediaCheckResult::HasExpiredMediaTimeToLive) {
+	} else if ((checked == MediaCheckResult::HasExpiredMediaTimeToLive)
+		|| (checked == MediaCheckResult::Good
+			&& media
+			&& ShowTtlMediaAsExpired(this, *media))) {
 		if (const auto saved = AyuMessages::savedTtlMedia(history, id)) {
 			createComponents(data);
 			setMedia(*saved);
@@ -1959,6 +1964,10 @@ bool HistoryItem::isTtlCoveredMedia() const {
 	const auto media = _media.get();
 	if (!media || !media->ttlSeconds()) {
 		return false;
+	} else if (isBurnt()
+		&& !Has<HistoryServiceSelfDestruct>()
+		&& AyuSettings::getInstance().saveDeletedMessages()) {
+		return false;
 	} else if (media->photo()) {
 		return true;
 	} else if (const auto document = media->document()) {
@@ -2045,7 +2054,7 @@ bool HistoryItem::markContentsRead(bool fromThisClient) {
 		markReactionsRead();
 		result = true;
 	}
-	if (isUnreadMention() || isIncomingUnreadMedia() || (unsupportedTTL() && hasUnreadMediaFlag())) {
+	if (isUnreadMention() || isIncomingUnreadMedia()) {
 		markMediaAndMentionRead();
 		result = true;
 	}
@@ -2491,7 +2500,7 @@ void HistoryItem::clearMainView() {
 void HistoryItem::applyEdition(HistoryMessageEdition &&edition) {
 	if (_isServiceMessage) {
 		return;
-	} else if (isTtlCoveredMedia()
+	} else if ((_freshExpired || isTtlCoveredMedia())
 		&& edition.mtpReactions
 		&& !edition.useSameReactions) {
 		return;
@@ -3171,7 +3180,7 @@ void HistoryItem::contributeToSlowmode(TimeId realDate) {
 
 void HistoryItem::clearMediaAsExpired() {
 	const auto media = this->media();
-	if (!media || !media->ttlSeconds()) {
+	if (!media || !media->ttlSeconds() || isIncomingUnreadMedia()) {
 		return;
 	}
 	unarmMediaDestroy();
@@ -4531,7 +4540,7 @@ bool HistoryItem::isDeleted() const {
 
 bool HistoryItem::isBurnt() const {
 	return _freshExpired
-		|| (((media() && media()->ttlSeconds()) || unsupportedTTL()) && !hasUnreadMediaFlag());
+		|| (media() && media()->ttlSeconds() && !hasUnreadMediaFlag());
 }
 
 bool HistoryItem::wasDeletedAnimated() const {

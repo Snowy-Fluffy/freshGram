@@ -703,9 +703,6 @@ public:
 		return _ttlDestroyAt;
 	}
 
-	[[nodiscard]] int unsupportedTTL() const {
-		return _unsupportedTTL;
-	}
 	[[nodiscard]] const std::vector<char> &freshSavedMedia() const {
 		return _freshSavedMedia;
 	}
@@ -861,7 +858,6 @@ private:
 
 	bool _deleted = false;
 	bool _deletedAnimated = false;
-	int _unsupportedTTL = 0;
 	bool _freshExpired = false;
 	mutable signed char _freshEditedBadge = -1;
 	TimeId _freshDeletedAt = 0;

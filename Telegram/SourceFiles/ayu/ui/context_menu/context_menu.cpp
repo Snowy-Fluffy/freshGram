@@ -972,7 +972,6 @@ void AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 			const auto media = readItem->media();
 			if (media
 				&& media->ttlSeconds() <= 0
-				&& readItem->unsupportedTTL() <= 0
 				&& !readItem->out()) {
 				const auto ids = MTP_vector<MTPint>(1, MTP_int(readItem->id));
 				if (const auto channel = readItem->history()->peer->asChannel()) {
@@ -998,14 +997,11 @@ void AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 }
 
 void AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
-	// An unsupported disappearing message (a photo or a video that the
-	// desktop shows as a service text) has no media, only the TTL mark.
 	// The unread mark is not checked: it is cleared locally when the message
 	// is viewed, while the server may still not know about it. Once the
 	// server burns the message, it loses the TTL mark and the item is hidden.
 	const auto media = item->media();
-	const auto ttl = (media && media->ttlSeconds() > 0)
-		|| (item->unsupportedTTL() > 0);
+	const auto ttl = media && (media->ttlSeconds() > 0);
 	if (!ttl || item->out() || item->isDeleted()) {
 		return;
 	}
