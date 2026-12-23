@@ -161,6 +161,8 @@ public:
 	void setPatternEmojiId(std::optional<DocumentId> patternEmojiId);
 	void setLocalEmojiStatusId(EmojiStatusId emojiStatusId);
 
+	[[nodiscard]] rpl::producer<std::optional<QColor>> edgeColor() const;
+
 	rpl::producer<int> desiredHeightValue() const override;
 
 protected:

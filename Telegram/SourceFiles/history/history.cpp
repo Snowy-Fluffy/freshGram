@@ -28,7 +28,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/components/top_peers.h"
 #include "data/notify/data_notify_settings.h"
 #include "data/stickers/data_stickers.h"
-#include "ayu/features/compose_stash/compose_stash.h"
 #include "ayu/features/compose_stash/compose_stash_storage.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"

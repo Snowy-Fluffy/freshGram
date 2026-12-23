@@ -75,8 +75,9 @@ PillsRow::PillsRow(
 		music->setOverrideBg(color);
 	}, _lifetime);
 
-	ProfileMusicValue(
-		user
+	(showSavedMusic
+		? ProfileMusicValue(user)
+		: rpl::single((DocumentData*)nullptr) | rpl::type_erased
 	) | rpl::on_next([=](DocumentData *document) {
 		if (document) {
 			music->updateData({ Ui::Text::FormatSongNameFor(document) });

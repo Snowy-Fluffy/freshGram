@@ -63,7 +63,7 @@ void MaterialSwitch::setChecked(bool checked, anim::type animated) {
 }
 
 void MaterialSwitch::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	QPainter p(this);
 	paintRipple(p, 0, 0);
 
 	const auto switchWidth = 48.0;

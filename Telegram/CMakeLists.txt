@@ -211,11 +211,6 @@ set(ayugram_files
         ayu/ui/boxes/plugins_proxies_box.h
         ayu/ui/settings/plugins_settings.cpp
         ayu/ui/settings/plugins_settings.h
-        ayu/features/compose_stash/compose_stash.h
-        ayu/features/compose_stash/compose_stash_hint.cpp
-        ayu/features/compose_stash/compose_stash_hint.h
-        ayu/features/compose_stash/compose_stash_manager.cpp
-        ayu/features/compose_stash/compose_stash_manager.h
         ayu/features/compose_stash/compose_stash_storage.cpp
         ayu/features/compose_stash/compose_stash_storage.h
         ayu/features/fake_passcode/fake_passcode.h
@@ -473,9 +468,6 @@ set(ayugram_files
         ayu/data/message_rows.h
         ayu/data/message_schema.h
         ayu/data/message_types.h
-
-        info/profile/info_profile_music_button.cpp
-        info/profile/info_profile_music_button.h
 )
 
 if (NOT DESKTOP_APP_DISABLE_SWIFT6)
@@ -1448,10 +1440,6 @@ PRIVATE
     editor/scene/scene_item_reaction.h
     editor/scene/scene_item_sticker.cpp
     editor/scene/scene_item_sticker.h
-    editor/scene/scene_item_video.cpp
-    editor/scene/scene_item_video.h
-    editor/video/video_clip.cpp
-    editor/video/video_clip.h
     editor/video/video_editor.cpp
     editor/video/video_editor.h
     editor/video/video_editor_layer.cpp
@@ -3425,33 +3413,7 @@ if (WIN32)
         target_link_options(Telegram PRIVATE /SUBSYSTEM:WINDOWS,6.01)
     endif()
 
-    if (DESKTOP_APP_WIN7_BASELINE)
-        # ANGLE loads d3dcompiler_47.dll from modules folder next to exe.
-        if (build_win64)
-            set(d3d_modules_subdir x64)
-        else()
-            set(d3d_modules_subdir x86)
-        endif()
-        set(d3d_modules_dir $<TARGET_FILE_DIR:Telegram>/modules/${d3d_modules_subdir}/d3d)
-        add_custom_command(TARGET Telegram POST_BUILD
-        COMMAND
-            ${CMAKE_COMMAND} -E make_directory ${d3d_modules_dir}
-        COMMAND
-            ${CMAKE_COMMAND} -E copy_if_different
-            ${cmake_helpers_loc}/win_directx_helper/modules/${d3d_modules_subdir}/d3d/d3dcompiler_47.dll
-            ${d3d_modules_dir}/d3dcompiler_47.dll
-        COMMENT
-            "Copying d3dcompiler_47.dll for ANGLE."
-        VERBATIM
-        )
-    endif()
-
     target_link_options(Telegram PRIVATE /PDBPAGESIZE:8192)
-
-    if (DESKTOP_APP_WIN7_BASELINE)
-        # The loader reads the subsystem version as the minimal Windows.
-        target_link_options(Telegram PRIVATE /SUBSYSTEM:WINDOWS,6.01)
-    endif()
 elseif (APPLE)
     if (NOT DESKTOP_APP_USE_PACKAGED)
         target_link_libraries(Telegram PRIVATE desktop-app::external_iconv)

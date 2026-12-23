@@ -964,7 +964,7 @@ void TopBarWidget::paintStatus(
 			p.drawImage(left, top, _statusMarquee.frame(
 				QSize(availableWidth, height),
 				full,
-				[&](Painter &q, int x) {
+				[&](QPainter &q, int x) {
 					q.setPen(pen);
 					_titlePeerText.drawLeft(q, x, 0, full, full);
 				}));

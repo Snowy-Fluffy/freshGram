@@ -724,7 +724,7 @@ public:
 	}
 
 	void rightActionPaint(
-			Painter &p,
+			QPainter &p,
 			int x,
 			int y,
 			int outerWidth,

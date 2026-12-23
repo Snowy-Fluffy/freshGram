@@ -775,12 +775,15 @@ void PasscodeBox::save(bool force) {
 			return;
 		}
 
-		verification = _session->domain().local().verifyPasscode(
-			old.toUtf8());
+		auto &local = _session->domain().local();
+		auto derived = local.prepareOpen(old.toUtf8());
+		derived.run();
+		const auto unavailable = derived.failed();
+		verification = local.verifyPasscode(std::move(derived));
 		if (verification) {
 			cSetPasscodeBadTries(0);
 			if (_turningOff) pwd = conf = QString();
-		} else if (check == Storage::PasscodeCheck::Failed) {
+		} else if (unavailable) {
 			_oldError = tr::fresh_PasscodeKeyUnavailable(tr::now);
 			_oldPasscode->setFocus();
 			_oldPasscode->showError();

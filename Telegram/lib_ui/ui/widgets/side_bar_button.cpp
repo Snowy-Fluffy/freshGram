@@ -173,7 +173,7 @@ int SideBarButton::resizeGetHeight(int newWidth) {
 }
 
 void SideBarButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	const auto clip = e->rect();
 

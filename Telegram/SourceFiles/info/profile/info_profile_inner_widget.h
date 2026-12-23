@@ -118,6 +118,7 @@ private:
 	rpl::variable<int> _desiredHeight = 0;
 
 	rpl::variable<bool> _backToggles;
+	rpl::variable<std::optional<QColor>> _topBarColor;
 	rpl::event_stream<> _backClicks;
 	rpl::event_stream<int> _onlineCount;
 	rpl::event_stream<> _showFinished;

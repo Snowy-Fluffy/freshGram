@@ -165,13 +165,14 @@ void Transcribes::toggle(not_null<HistoryItem*> item) {
 	if (i != _map.end()
 		&& i->second.local
 		&& i->second.failed
-		&& !i->second.pending) {
+		&& !i->second.toolong) {
 		// Try the local recognition again, the error could be temporary.
 		_map.erase(i);
 		i = _map.end();
 	}
 	if (i == _map.end()) {
-		if (onDevice(item)) {
+		if (onDevice(item)
+			&& !FreshRecognition::LocalTranscriptionEnabled()) {
 			transcribeLocally(item);
 		} else {
 			load(item);
@@ -179,7 +180,11 @@ void Transcribes::toggle(not_null<HistoryItem*> item) {
 		_session->data().requestItemResize(item);
 	} else if (i->second.local
 		&& (i->second.pending || i->second.result.isEmpty())) {
+		const auto roundview = i->second.roundview;
 		forget(id);
+		if (roundview) {
+			_session->data().requestItemViewRefresh(item);
+		}
 		_session->data().requestItemResize(item);
 	} else if (!i->second.requestId) {
 		i->second.shown = !i->second.shown;
@@ -262,12 +267,11 @@ void Transcribes::loadLocal(not_null<HistoryItem*> item) {
 	entry.pending = true;
 	entry.local = true;
 	entry.result = QString();
-	if (const auto media = item->media()) {
-		if (const auto document = media->document()) {
-			if (document->isVideoMessage()) {
-				entry.roundview = true;
-				document->owner().requestItemViewRefresh(item);
-			}
+	if (const auto document = ItemDocument(item)) {
+		if (document->isVideoMessage()) {
+			entry.round = true;
+			entry.roundview = true;
+			document->owner().requestItemViewRefresh(item);
 		}
 	}
 	FreshRecognition::TranscribeLocally(item, [=](
@@ -301,12 +305,9 @@ void Transcribes::loadLocal(not_null<HistoryItem*> item) {
 			}
 		}
 		if (const auto item = _session->data().message(id)) {
-			if (const auto media = item->media()) {
-				if (const auto document = media->document()) {
-					if (document->isVideoMessage()) {
-						_session->data().requestItemViewRefresh(item);
-					}
-				}
+			const auto document = ItemDocument(item);
+			if (document && document->isVideoMessage()) {
+				_session->data().requestItemViewRefresh(item);
 			}
 			_session->data().requestItemResize(item);
 		}

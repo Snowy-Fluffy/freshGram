@@ -718,38 +718,6 @@ void CornerButtons::finishAnimations() {
 	updatePositions();
 }
 
-rpl::producer<> CornerButtons::stashClicks() const {
-	return _stashClicks.events();
-}
-
-void CornerButtons::setStashMenuFiller(
-		Fn<void(not_null<Ui::PopupMenu*>)> filler) {
-	_stashMenuFiller = std::move(filler);
-}
-
-void CornerButtons::showStashMenu() {
-	if (!_stashMenuFiller) {
-		return;
-	}
-	_stashMenu = base::make_unique_q<Ui::PopupMenu>(
-		_stash.widget.data(),
-		st::popupMenuWithIcons);
-	_stashMenuFiller(_stashMenu.get());
-	if (_stashMenu->empty()) {
-		_stashMenu = nullptr;
-		return;
-	}
-	const auto shadow = Ui::BoxShadow::ExtendFor(
-		st::popupMenuWithIcons.shadow);
-	_stashMenu->setForcedOrigin(Ui::PanelAnimation::Origin::BottomRight);
-	_stashMenu->popup(
-		_stash.widget->mapToGlobal(
-			st::historyStash.rippleAreaPosition
-				+ QPoint(
-					_stash.widget->width() - shadow.right(),
-					-shadow.bottom())));
-}
-
 Fn<void(bool found)> CornerButtons::doneJumpFrom(
 		FullMsgId targetId,
 		FullMsgId originId,

@@ -302,14 +302,6 @@ void TopControls::repliesRootDestroyed() {
 	applyHeightChangeWithTopMoved(was, height());
 }
 
-void TopControls::repliesRootDestroyed() {
-	_repliesRootDestroyed = true;
-	const auto was = height();
-	resetRepliesRootView();
-	updateLayout();
-	applyHeightChangeWithTopMoved(was, height());
-}
-
 void TopControls::updatePinnedViewer() {
 	if (_scroll->isHidden() || !_pinnedTracker) {
 		return;

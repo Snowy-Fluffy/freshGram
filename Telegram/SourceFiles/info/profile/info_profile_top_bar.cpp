@@ -2509,7 +2509,7 @@ void TopBar::updateStatusPosition(float64 progressCurrent) {
 				p.drawImage(0, 0, _statusMarquee.frame(
 					_statusScroll->size(),
 					tape.width(),
-					[=](Painter &q, int x) {
+					[=](QPainter &q, int x) {
 						q.drawImage(x, 0, _statusTape);
 					}));
 			}, _statusScroll->lifetime());
@@ -4332,6 +4332,10 @@ void TopBar::setupStatusWithRating() {
 		}, _status->lifetime());
 		rating->raise();
 	}
+}
+
+rpl::producer<std::optional<QColor>> TopBar::edgeColor() const {
+	return _edgeColor.value();
 }
 
 const style::FlatLabel &TopBar::statusStyle() const {

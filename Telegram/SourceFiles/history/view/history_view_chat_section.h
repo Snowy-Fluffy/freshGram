@@ -71,8 +71,6 @@ struct DrawToReplyRequest;
 struct HistoryHeldMessages;
 } // namespace Data
 
-class SendFilesBox;
-
 namespace Support {
 class Autocomplete;
 struct Contact;

@@ -419,13 +419,13 @@ void NotificationsCount::paintEvent(QPaintEvent *e) {
 		for (int i = 0; i != kMaxNotificationsCount; ++i) {
 			auto opacity = _sampleOpacities[i].value((i < count) ? 1. : 0.);
 			p.setOpacity(opacity);
-			p.drawPixmapLeft(sampleLeft, sampleTop, width(), _notificationSampleSmall);
+			Ui::DrawPixmapLeft(p, sampleLeft, sampleTop, width(), _notificationSampleSmall);
 			sampleTop += st::notificationSampleSize.height() + st::notificationsSampleMargin;
 		}
 		p.setOpacity(1.);
 	} else {
 		p.setOpacity(st::notificationSampleOpacity);
-		p.drawPixmapLeft(sampleLeft, sampleTop, width(), _notificationSampleSmall);
+		Ui::DrawPixmapLeft(p, sampleLeft, sampleTop, width(), _notificationSampleSmall);
 		p.setOpacity(1.);
 	}
 }

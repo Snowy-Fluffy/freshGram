@@ -345,10 +345,11 @@ public:
 	PluginMenuAction(
 		not_null<Ui::Menu::Menu*> menu,
 		const style::Menu &st,
-		not_null<QAction*> action,
+		const QString &text,
+		Fn<void()> callback,
 		std::string plugin,
 		std::string icon)
-	: Action(menu, st, action, nullptr, nullptr)
+	: Action(menu, st, text, std::move(callback), nullptr, nullptr)
 	, _st(st)
 	, _plugin(std::move(plugin))
 	, _icon(std::move(icon)) {
@@ -391,10 +392,8 @@ void AddPluginAction(
 					base::make_unique_q<PluginMenuAction>(
 						menu->menu(),
 						menu->st().menu,
-						Ui::Menu::CreateAction(
-							menu->menu().get(),
-							entry.text,
-							Fn<void()>(handler)),
+						entry.text,
+						handler,
 						entry.plugin,
 						entry.icon));
 			},

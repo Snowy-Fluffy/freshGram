@@ -535,6 +535,11 @@ bool PhotoData::hasVideoSmall() const {
 	return hasVideo() && _videoSizes->small.location.valid();
 }
 
+bool PhotoData::videoFailed(Data::PhotoSize size) const {
+	return _videoSizes
+		&& (videoFile(size).flags & Data::CloudFile::Flag::Failed);
+}
+
 void PhotoData::loadVideo(Data::PhotoSize size, Data::FileOrigin origin) {
 	if (!_videoSizes) {
 		return;

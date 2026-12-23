@@ -80,13 +80,6 @@ void ReadPhotoEditorMediaAsync(
 [[nodiscard]] Editor::AudioTrack ReadPhotoEditorAudio(
 	const QString &path,
 	const QByteArray &content);
-void ReadPhotoEditorMediaAsync(
-	const QString &path,
-	const QByteArray &content,
-	Fn<void(PhotoEditorMedia&&)> done);
-[[nodiscard]] Editor::AudioTrack ReadPhotoEditorAudio(
-	const QString &path,
-	const QByteArray &content);
 [[nodiscard]] bool ValidateEditMediaDragData(
 	not_null<const QMimeData*> data,
 	Ui::AlbumType albumType);

@@ -113,8 +113,5 @@ private:
 // Chat background paired with the PreparePaletteCallback palette.
 [[nodiscard]] Ui::ChatThemeBackground PrepareDefaultBackground(bool dark);
 
-// Chat background paired with the PreparePaletteCallback palette.
-[[nodiscard]] Ui::ChatThemeBackground PrepareDefaultBackground(bool dark);
-
 } // namespace Theme
 } // namespace Window

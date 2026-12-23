@@ -231,7 +231,7 @@ struct ServiceTimeMetrics {
 }
 
 void PaintServiceTime(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int left,
 		int top,
@@ -906,23 +906,6 @@ void Service::draw(QPainter &p, PaintContext context) const {
 				blockWidth,
 				block.height()));
 	}
-	if (gestureShift) {
-		p.translate(-gestureShift, 0);
-		if (context.reactionInfo && context.reactionInfo->effectPaint) {
-			context.reactionInfo->effectOffset += QPoint(gestureShift, 0);
-		}
-		const auto blockWidth = std::max(
-			onlyMedia ? 0 : std::min(maxWidth(), block.width()),
-			mediaDisplayed ? media->width() : 0);
-		paintSwipeReplyIcon(
-			p,
-			context,
-			QRect(
-				block.x() + (block.width() - blockWidth) / 2,
-				block.y(),
-				blockWidth,
-				block.height()));
-	}
 }
 
 PointState Service::pointState(QPoint point) const {
@@ -1236,7 +1219,8 @@ void EmptyPainter::paint(
 			rect);
 		p.setPen(st->msgServiceFg());
 		p.setFont(st::msgServiceFont->f);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			rect.left() + st::msgPadding.left(),
 			rect.top() + st::msgServicePadding.top(),
 			width,

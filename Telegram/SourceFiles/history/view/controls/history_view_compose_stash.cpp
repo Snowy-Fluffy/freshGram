@@ -102,7 +102,12 @@ StashManager::~StashManager() = default;
 
 Data::ComposeStash *StashManager::current() const {
 	const auto history = _data.history();
-	return history ? history->composeStash(_data.key()) : nullptr;
+	if (!history) {
+		return nullptr;
+	}
+	const auto key = _data.key();
+	history->restoreComposeStash(key);
+	return history->composeStash(key);
 }
 
 bool StashManager::applicable(const Data::ComposeStash &stash) const {
@@ -135,7 +140,7 @@ bool StashManager::exchange() {
 	const auto key = history ? _data.key() : Data::DraftKey::None();
 	if (!key || !_data.allowed()) {
 		return false;
-	} else if (const auto stashed = history->composeStash(key)) {
+	} else if (const auto stashed = current()) {
 		if (!checkApplicable(*stashed)) {
 			return false;
 		}
@@ -169,7 +174,7 @@ void StashManager::keepFiles(Ui::PreparedList &&files) {
 	const auto key = history ? _data.key() : Data::DraftKey::None();
 	if (!key) {
 		return;
-	} else if (const auto stash = history->composeStash(key)) {
+	} else if (const auto stash = current()) {
 		stash->files = std::move(files);
 	} else {
 		auto created = std::make_unique<Data::ComposeStash>();
@@ -188,7 +193,7 @@ void StashManager::remove() {
 void StashManager::sendStashed(Api::SendOptions options) {
 	const auto history = _data.history();
 	const auto key = history ? _data.key() : Data::DraftKey::None();
-	const auto stashed = key ? history->composeStash(key) : nullptr;
+	const auto stashed = key ? current() : nullptr;
 	if (!stashed || !_data.allowed() || !checkApplicable(*stashed)) {
 		return;
 	}
@@ -203,7 +208,7 @@ void StashManager::sendStashed(Api::SendOptions options) {
 	}
 	if (kept) {
 		if (auto unsent = _data.take()) {
-			if (const auto files = history->composeStash(key)) {
+			if (const auto files = current()) {
 				unsent->files = std::move(files->files);
 			}
 			history->setComposeStash(key, std::move(unsent));
@@ -227,6 +232,7 @@ void StashManager::takeFromBox(SendFilesStashed &&stashed) {
 	if (!key) {
 		return;
 	}
+	current();
 	auto previous = history->takeComposeStash(key);
 	auto result = std::make_unique<Data::ComposeStash>();
 	const auto length = int(stashed.caption.text.size());

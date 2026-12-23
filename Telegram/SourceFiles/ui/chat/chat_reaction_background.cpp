@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/chat_reaction_background.h"
 
+#include "ayu/ui/ayu_userpic.h"
 #include "ui/chat/chat_style.h"
 #include "ui/painter.h"
 
@@ -22,10 +23,12 @@ const ReactionBackgroundCache::Entry &LookupBackground(
 		ReactionBackgroundCache &cache,
 		const QColor &color,
 		int height,
+		float64 radius,
 		int ratio,
 		qreal opacity) {
 	for (const auto &entry : cache.entries) {
 		if (entry.height == height
+			&& entry.radius == radius
 			&& entry.ratio == ratio
 			&& entry.color == color
 			&& entry.opacity == opacity) {
@@ -38,6 +41,7 @@ const ReactionBackgroundCache::Entry &LookupBackground(
 	const auto size = QSize(2 * cap + 2, height);
 	entry.color = color;
 	entry.height = height;
+	entry.radius = radius;
 	entry.ratio = ratio;
 	entry.opacity = opacity;
 	entry.caps = QImage(size * ratio, QImage::Format_ARGB32_Premultiplied);
@@ -49,7 +53,7 @@ const ReactionBackgroundCache::Entry &LookupBackground(
 		p.setPen(Qt::NoPen);
 		p.setBrush(color);
 		p.setOpacity(opacity);
-		p.drawRoundedRect(QRect(QPoint(), size), height / 2., height / 2.);
+		p.drawRoundedRect(QRect(QPoint(), size), radius, radius);
 	}
 	entry.middle = entry.caps.pixelColor(cap * ratio, height * ratio / 2);
 	return entry;
@@ -63,6 +67,7 @@ void ChatStyle::paintReactionBackground(
 		const QColor &color) const {
 	const auto height = rect.height();
 	const auto cap = (height + 1) / 2;
+	const auto radius = AyuUserpic::ComputeRadiusF(height);
 	const auto ratio = p.device()->devicePixelRatioF();
 	const auto &matrix = p.deviceTransform();
 	const auto engine = p.paintEngine();
@@ -86,7 +91,7 @@ void ChatStyle::paintReactionBackground(
 		|| (p.hasClipping()
 			&& !p.clipPath().contains(
 				QRectF(rect).adjusted(-1., -1., 1., 1.)))) {
-		p.drawRoundedRect(rect, height / 2., height / 2.);
+		p.drawRoundedRect(rect, radius, radius);
 		return;
 	}
 	const auto opacity = p.opacity();
@@ -97,6 +102,7 @@ void ChatStyle::paintReactionBackground(
 		*_reactionBackground,
 		color,
 		height,
+		radius,
 		int(ratio),
 		opacity);
 	const auto left = QRect(rect.topLeft(), QSize(cap, height));

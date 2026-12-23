@@ -373,7 +373,7 @@ void ChatSearchIn::showMediaMenu() {
 	auto activeIndex = 0;
 	for (const auto value : kMediaFilters) {
 		if (value == _mediaCurrent) {
-			activeIndex = _menu->actions().size();
+			activeIndex = _menu->items().size();
 		}
 		auto action = base::make_unique_q<Action>(
 			_menu.get(),
@@ -385,7 +385,7 @@ void ChatSearchIn::showMediaMenu() {
 		});
 		_menu->addAction(std::move(action));
 	}
-	const auto count = int(_menu->actions().size());
+	const auto count = int(_menu->items().size());
 	const auto bottomLeft = (activeIndex * 2 >= count);
 	const auto single = st::dialogsSearchInHeight;
 	const auto in = mapToGlobal(_media.outer->pos()

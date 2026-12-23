@@ -31,7 +31,6 @@ enum class SendMediaType;
 class SendFilesBox;
 class MessageLinksParser;
 struct InlineBotQuery;
-class SendFilesBox;
 
 namespace MTP {
 class Error;

@@ -258,6 +258,8 @@ PRIVATE
     editor/scene/scene_item_shape.h
     editor/scene/scene_item_text.cpp
     editor/scene/scene_item_text.h
+    editor/scene/scene_item_video.cpp
+    editor/scene/scene_item_video.h
     editor/scene/scene_item_weather.cpp
     editor/scene/scene_item_weather.h
     editor/scene/scene_emoji_document.cpp
@@ -289,6 +291,8 @@ PRIVATE
 
     info/profile/info_profile_icon.cpp
     info/profile/info_profile_icon.h
+    info/profile/info_profile_music_button.cpp
+    info/profile/info_profile_music_button.h
     info/profile/info_profile_text.cpp
     info/profile/info_profile_text.h
     info/profile/info_profile_top_bar_action_button.cpp

@@ -23,7 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_top_bar.h"
 #include "info/profile/info_profile_values.h"
 #include "info/profile/info_profile_widget.h"
-#include "info/saved/info_saved_music_widget.h"
+#include "info/saved/info_saved_music_common.h"
 #include "info/stories/info_stories_albums.h"
 #include "info/stories/info_stories_widget.h"
 #include "info/info_controller.h"
@@ -310,7 +310,7 @@ void InnerWidget::createProfileTop() {
 		_top,
 		_controller,
 		_peer,
-		rpl::single(std::optional<QColor>()));
+		_topBarColor.value());
 
 	const auto skip = st::infoProfileSkip;
 	Ui::AddSkip(_top, skip);
@@ -557,10 +557,8 @@ base::weak_qptr<Ui::RpWidget> InnerWidget::createPinnedToTop(
 			.peer = _peer,
 			.backToggles = _backToggles.value(),
 			.showFinished = _showFinished.events(),
-			.showSavedMusic = [controller = _controller, peer = _peer] {
-				controller->showSection(Info::Saved::MakeMusic(peer));
-			},
 		});
+	_topBarColor = content->edgeColor();
 	content->backRequest(
 	) | rpl::start_to_stream(_backClicks, content->lifetime());
 	return base::make_weak(not_null<Ui::RpWidget*>{ content });

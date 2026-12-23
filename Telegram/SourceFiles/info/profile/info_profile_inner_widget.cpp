@@ -33,7 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_top_bar.h"
 #include "info/profile/info_profile_values.h"
 #include "info/profile/info_profile_widget.h"
-#include "info/saved/info_saved_music_widget.h"
+#include "info/saved/info_saved_music_common.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
 #include "info/info_wrap_widget.h"
@@ -192,7 +192,7 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 			result.data(),
 			_controller,
 			musicPeer,
-			rpl::single(std::optional<QColor>()));
+			_topBarColor.value());
 		if (const auto user = _peer->asUser()) {
 			AddUnofficialSecurityRiskWarning(result.data(), user);
 		}
@@ -552,10 +552,8 @@ base::weak_qptr<Ui::RpWidget> InnerWidget::createPinnedToTop(
 			.customStatus = (_savedMessages
 				? SavedChatsCountStatus(&_peer->session())
 				: rpl::producer<TextWithEntities>()),
-			.showSavedMusic = [controller = _controller, shown] {
-				controller->showSection(Info::Saved::MakeMusic(shown));
-			},
 		});
+	_topBarColor = content->edgeColor();
 	content->backRequest(
 	) | rpl::start_to_stream(_backClicks, content->lifetime());
 	content->setOnlineCount(_onlineCount.events());

@@ -140,6 +140,7 @@ public:
 
 	[[nodiscard]] bool hasVideo() const;
 	[[nodiscard]] bool hasVideoSmall() const;
+	[[nodiscard]] bool videoFailed(Data::PhotoSize size) const;
 	void loadVideo(Data::PhotoSize size, Data::FileOrigin origin);
 	[[nodiscard]] const ImageLocation &videoLocation(
 		Data::PhotoSize size) const;

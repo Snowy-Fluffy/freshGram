@@ -14,7 +14,6 @@ namespace Storage {
 class Domain;
 class PasscodeDerivation;
 enum class StartResult : uchar;
-struct PrecomputedPasscodeKey;
 } // namespace Storage
 
 namespace MTP {
@@ -62,6 +61,8 @@ public:
 	[[nodiscard]] bool tryPasscode(
 		const QByteArray &passcode,
 		Fn<void(bool correct)> done);
+	[[nodiscard]] Storage::StartResult startWith(
+		Storage::PasscodeDerivation derived);
 
 	void resetWithForgottenPasscode();
 	void finish();
@@ -110,8 +111,6 @@ public:
 	[[nodiscard]] int activeForStorage() const;
 
 private:
-	[[nodiscard]] Storage::StartResult startWith(
-		Storage::PasscodeDerivation derived);
 	void activateAfterStarting();
 	void closeAccountWindows(not_null<Main::Account*> account);
 

@@ -1033,7 +1033,7 @@ void AddBurnAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 					burnt->clearMediaAsExpired();
 				}).send();
 		},
-		&st::menuIconTTLAny);
+		&st::menuIconTTL);
 }
 
 void AddCreateFilterAction(not_null<Ui::PopupMenu*> menu,

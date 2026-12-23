@@ -18,6 +18,7 @@ struct ReactionBackgroundCache {
 	struct Entry {
 		QColor color;
 		int height = 0;
+		float64 radius = 0.;
 		int ratio = 0;
 		qreal opacity = 0.;
 		QImage caps;

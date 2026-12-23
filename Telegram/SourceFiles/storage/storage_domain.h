@@ -7,9 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/weak_ptr.h"
-#include "storage/details/storage_passcode_kdf.h"
-
 namespace MTP {
 class Config;
 class AuthKey;
@@ -20,6 +17,14 @@ namespace Main {
 class Account;
 class Domain;
 } // namespace Main
+
+namespace FreshFakePasscode {
+struct RebuildTask;
+} // namespace FreshFakePasscode
+
+namespace Storage::details {
+struct PasscodeKdf;
+} // namespace Storage::details
 
 namespace Storage {
 
@@ -54,6 +59,11 @@ public:
 	void run();
 	[[nodiscard]] bool empty() const;
 
+	// After run(): there was a wrap to derive for, but no key was made.
+	[[nodiscard]] bool failed() const;
+	[[nodiscard]] PasscodeDerivation withPasscode(
+		const QByteArray &passcode) const;
+
 private:
 	friend class Domain;
 
@@ -67,6 +77,7 @@ private:
 	std::unique_ptr<PasscodeWrap> _wrap;
 	QByteArray _passcode;
 	MTP::AuthKeyPtr _key;
+	std::unique_ptr<FreshFakePasscode::RebuildTask> _fakes;
 	bool _cleansed = false;
 
 };
@@ -90,6 +101,12 @@ enum class StartResult : uchar {
 	IncorrectPasscode,
 	IncorrectPasscodeLegacy,
 	KeyUnavailable,
+};
+
+enum class PasscodeCheck : uchar {
+	Correct,
+	Wrong,
+	Failed,
 };
 
 enum class SetPasscodeResult : uchar {
@@ -146,7 +163,13 @@ public:
 		const QByteArray &passcode) const;
 	[[nodiscard]] PasscodeDerivation prepareNewWrap(
 		const QByteArray &passcode) const;
+	[[nodiscard]] PasscodeDerivation prepareNewWrap(
+		const QByteArray &passcode,
+		const details::PasscodeKdf &kdf) const;
+	[[nodiscard]] details::PasscodeKdf passcodeKdf() const;
 	[[nodiscard]] bool checkPasscode(PasscodeDerivation derived) const;
+	[[nodiscard]] PasscodeCheck checkPasscodeResult(
+		PasscodeDerivation derived) const;
 	[[nodiscard]] std::optional<PasscodeVerification> verifyPasscode(
 		const QByteArray &passcode);
 	[[nodiscard]] std::optional<PasscodeVerification> verifyPasscode(

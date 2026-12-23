@@ -992,20 +992,6 @@ void SendFilesBox::prepare() {
 		stash();
 	}, lifetime());
 
-	Shortcuts::Requests(
-	) | rpl::filter([=] {
-		return _stashCallback
-			&& isVisible()
-			&& Ui::AppInFocus()
-			&& window()->isActiveWindow();
-	}) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
-		using Command = Shortcuts::Command;
-		request->check(Command::StashMessage, 2) && request->handle([=] {
-			stash();
-			return true;
-		});
-	}, lifetime());
-
 	setupDragArea();
 }
 

@@ -667,7 +667,6 @@ private:
 	std::unique_ptr<Controls::AiTooltipManager> _aiTooltipManager;
 	std::unique_ptr<Controls::StashHintManager> _stashHintManager;
 	std::unique_ptr<Controls::AiTooltipManager> _sendAsFileTooltipManager;
-	std::unique_ptr<Controls::StashHintManager> _stashHintManager;
 	std::unique_ptr<Ui::DropdownMenu> _attachBotsMenu;
 	std::shared_ptr<Ui::ChatStyle> _chatStyle;
 

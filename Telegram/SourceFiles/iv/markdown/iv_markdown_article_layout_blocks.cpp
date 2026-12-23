@@ -166,18 +166,6 @@ void EnumerateCodeBlockDisplayChars(const QString &text, Callback &&callback) {
 	}
 }
 
-template <typename Callback>
-void EnumerateCodeBlockDisplayChars(const QString &text, Callback &&callback) {
-	auto column = 0;
-	for (const auto ch : text) {
-		const auto width = (ch == QChar::Tabulation)
-			? (kCodeTabColumns - (column % kCodeTabColumns))
-			: 1;
-		callback(ch, width);
-		column = Ui::Text::IsNewline(ch) ? 0 : (column + width);
-	}
-}
-
 template <typename Builder, typename Consumer>
 auto WithCachedTextLeaf(
 		LayoutContext context,

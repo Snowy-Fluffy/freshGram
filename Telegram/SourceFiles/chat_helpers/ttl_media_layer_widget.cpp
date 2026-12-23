@@ -567,7 +567,9 @@ void ShowTTLMediaLayerWidget(
 				}
 				data->markMediaRead(document);
 			}
-			item->clearMediaAsExpired();
+			if (!item->keepsUnburnt()) {
+				item->clearMediaAsExpired();
+			}
 		}, stops);
 	}
 	auto preview = base::make_unique_q<PreviewWrap>(

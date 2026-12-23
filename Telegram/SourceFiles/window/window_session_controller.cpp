@@ -1815,22 +1815,6 @@ SessionController::SessionController(
 		}
 	}
 
-	// WHY: the window keeps a raw pointer to its root topic or sublist, and
-	// subscribing before its sections lets this close destroy their later
-	// subscriptions before they run, so it stays the only rooted close.
-	if (const auto root = window->id().thread) {
-		const auto topic = root->asTopic();
-		const auto sublist = root->asSublist();
-		if (topic || sublist) {
-			auto destroyed = topic
-				? topic->destroyed()
-				: sublist->destroyed();
-			std::move(destroyed) | rpl::on_next([=] {
-				Core::App().closeWindow(_window);
-			}, _lifetime);
-		}
-	}
-
 	_chatStyleTheme = _defaultChatTheme;
 	_chatStyle->apply(_defaultChatTheme.get());
 

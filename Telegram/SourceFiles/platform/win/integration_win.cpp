@@ -204,12 +204,6 @@ bool WindowsIntegration::processEvent(
 		Core::App().checkAutoLockIn(100);
 		break;
 
-	case WM_POWERBROADCAST:
-		if (wParam == PBT_APMSUSPEND) {
-			FreshLockTriggers::SystemLocked();
-		}
-		break;
-
 	case WM_WTSSESSION_CHANGE:
 		if (wParam == WTS_SESSION_LOGOFF
 			|| wParam == WTS_SESSION_LOCK) {
@@ -222,6 +216,7 @@ bool WindowsIntegration::processEvent(
 
 	case WM_POWERBROADCAST:
 		if (wParam == PBT_APMSUSPEND) {
+			FreshLockTriggers::SystemLocked();
 			if (_powerState != PowerState::SuspendNotified) {
 				Core::App().notifySystemSleep();
 			}

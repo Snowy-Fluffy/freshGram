@@ -100,16 +100,6 @@ int BubbleCornerRadius(BubbleCornerRounding corner) {
 	Unexpected("Corner in BubbleCornerRadius.");
 }
 
-int BubbleCornerRadius(BubbleCornerRounding corner) {
-	switch (corner) {
-	case BubbleCornerRounding::None:
-	case BubbleCornerRounding::Tail: return 0;
-	case BubbleCornerRounding::Small: return BubbleRadiusSmall();
-	case BubbleCornerRounding::Large: return BubbleRadiusLarge();
-	}
-	Unexpected("Corner in BubbleCornerRadius.");
-}
-
 int MsgFileThumbRadiusSmall() {
 	static auto cachedValue = -1;
 	static auto cachedRadius = st::msgFileThumbRadiusSmall;

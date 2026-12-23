@@ -19,10 +19,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_send_progress.h"
 #include "api/api_sending.h"
 #include "api/api_unread_things.h"
-#include "ayu/features/compose_stash/compose_stash_hint.h"
 #include "ayu/features/plugins/plugins_service.h"
 #include "ayu/features/plugins/plugins_ui.h"
-#include "ayu/features/compose_stash/compose_stash_manager.h"
 #include "ui/toast/toast.h"
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -74,7 +72,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/stickers/data_custom_emoji.h"
 #include "data/stickers/data_stickers.h"
 #include "data/data_changes.h"
-#include "ayu/features/compose_stash/compose_stash.h"
 #include "data/data_ai_compose_tones.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
@@ -1442,7 +1439,6 @@ HistoryWidget::HistoryWidget(
 	orderWidgets();
 	setupComposeStash();
 	setupShortcuts();
-	setupComposeStash();
 
 	_attachToggle->setAccessibleName(tr::lng_attach(tr::now));
 	_tabbedSelectorToggle->setAccessibleName(tr::lng_emoji_sticker_gif(tr::now));
@@ -2589,10 +2585,6 @@ void HistoryWidget::fieldChanged() {
 	}
 	const auto updateTyping = (_textUpdateEvents
 		& TextUpdateEvent::SendTyping);
-	if (_stashHintManager) {
-		const auto save = bool(_textUpdateEvents & TextUpdateEvent::SaveDraft);
-		_stashHintManager->trackChange(save && bool(updateTyping));
-	}
 
 	InvokeQueued(this, [=] {
 		updateInlineBotQuery();
@@ -3053,12 +3045,6 @@ void HistoryWidget::setupShortcuts() {
 				showRichEditor();
 				return true;
 			});
-		_stash->canExchange()
-			&& request->check(Command::StashMessage, 1)
-			&& request->handle([=] {
-				_stash->exchange();
-				return true;
-			});
 		_preview
 			&& (_previewDrawPreview
 				|| _preview->draft().removed
@@ -3152,14 +3138,6 @@ void HistoryWidget::setupComposeStash() {
 		.menuDetails = [=] { return sendMenuDetails(); },
 		.send = [=](Api::SendOptions options) { send(options, false); },
 	});
-	if (StashHintManager::ShouldShow()) {
-		_stashHintManager = std::make_unique<StashHintManager>(
-			StashHintDescriptor{
-				.toastParent = [=]() -> QWidget* { return _scroll.data(); },
-				.fieldText = [=] { return _field->getTextWithTags().text; },
-				.canUse = [=] { return canUseComposeStash(); },
-			});
-	}
 }
 
 bool HistoryWidget::canUseComposeStash() const {
@@ -9496,99 +9474,6 @@ void HistoryWidget::updateHistoryGeometry(
 				canWriteMessage(),
 				*timestamp);
 		}
-	}
-}
-
-bool HistoryWidget::holdListReveal() {
-	Expects(_list != nullptr);
-
-	auto hold = _listRevealHold.get();
-	if (hold && hold->releasePending) {
-		return true;
-	}
-	auto waitFor = base::flat_set<not_null<PeerData*>>();
-	auto stale = false;
-	for (const auto history : { _migrated, _history }) {
-		if (!history) {
-			continue;
-		}
-		for (const auto &block : history->blocks) {
-			for (const auto &view : block->messages) {
-				const auto item = view->data();
-				if (const auto peer = HistoryView::FirstRevealWaitPeer(item)) {
-					waitFor.emplace(peer);
-				} else if (item->hasHiddenLinks() && !item->hideLinks()) {
-					stale = true;
-				}
-			}
-		}
-	}
-	if (waitFor.empty() && (!stale || (hold && hold->refreshAwaited))) {
-		return false;
-	} else if (!hold) {
-		hold = _list->lifetime().make_state<ListRevealHold>();
-		hold->timer.setCallback([=] { scheduleListReveal(hold); });
-		_listRevealHold = hold;
-	}
-	const auto now = crl::now();
-	if (!waitFor.empty()) {
-		if (!hold->deadline) {
-			hold->deadline = now + HistoryView::kFirstRevealTimeout;
-		}
-		if (now < hold->deadline) {
-			for (const auto &peer : waitFor) {
-				if (hold->watched.emplace(peer).second) {
-					peer->barSettingsValue(
-					) | rpl::to_empty | rpl::on_next([=] {
-						scheduleListReveal(hold);
-					}, hold->lifetime);
-				}
-			}
-			if (!hold->timer.isActive()) {
-				hold->timer.callOnce(hold->deadline - now);
-			}
-			return true;
-		}
-	}
-	if (stale && !hold->refreshAwaited) {
-		scheduleListReveal(hold);
-		return true;
-	}
-	return false;
-}
-
-void HistoryWidget::scheduleListReveal(not_null<ListRevealHold*> hold) {
-	hold->releasePending = true;
-	const auto generation = ++hold->generation;
-
-	// WHY: PeerData::setBarSettings() notifies before it queues the
-	// hidden-links refresh, so only the second hop runs after it.
-	crl::on_main(hold, [=] {
-		if (hold->generation != generation) {
-			return;
-		}
-		crl::on_main(hold, [=] {
-			if (hold->generation == generation) {
-				finishListReveal(hold);
-			}
-		});
-	});
-}
-
-void HistoryWidget::finishListReveal(not_null<ListRevealHold*> hold) {
-	hold->releasePending = false;
-	hold->refreshAwaited = true;
-	if (_listRevealHold.get() == hold.get()
-		&& _list
-		&& _list->isHidden()
-		&& !_showAnimation) {
-		doneShow();
-	}
-}
-
-void HistoryWidget::resumeListReveal() {
-	if (_list && _list->isHidden() && !_showAnimation) {
-		doneShow();
 	}
 }
 

@@ -206,7 +206,7 @@ QImage addPadding(const QImage &original, int padding, int ratio) {
 	paddedImage.setDevicePixelRatio(ratio);
 	paddedImage.fill(Qt::transparent);
 
-	Painter painter(&paddedImage);
+	QPainter painter(&paddedImage);
 	painter.drawImage(padding, padding, original);
 	painter.end();
 
@@ -257,12 +257,12 @@ void paintWallpaper(
 }
 
 void paintUserpic(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int ratio,
 		bool privacy,
-		Fn<void(Painter&, int, int)> paint) {
+		Fn<void(QPainter&, int, int)> paint) {
 	if (!privacy || AyuFeatures::StreamerMode::spoilersActive()) {
 		paint(p, x, y);
 		return;
@@ -274,7 +274,7 @@ void paintUserpic(
 	userpic.setDevicePixelRatio(ratio);
 	userpic.fill(Qt::transparent);
 	{
-		auto q = Painter(&userpic);
+		auto q = QPainter(&userpic);
 		paint(q, 0, 0);
 	}
 	AyuFeatures::StreamerMode::spoilerImage(userpic);
@@ -446,7 +446,7 @@ void Make(
 		base::flat_map<not_null<PeerData*>, Ui::PeerUserpicView> userpics;
 		base::flat_map<MsgId, Ui::PeerUserpicView> hiddenSenderUserpics;
 
-		Painter p(&image);
+		QPainter p(&image);
 
 		// draw the messages
 		int y = 0;
@@ -476,7 +476,7 @@ void Make(
 
 				if (const auto from = message->displayFrom()) {
 					paintUserpic(p, picX, picY, ratio, privacy, [&](
-							Painter &q,
+							QPainter &q,
 							int left,
 							int top) {
 						Dialogs::Ui::PaintUserpic(
@@ -493,7 +493,7 @@ void Make(
 				} else if (const auto info = message->displayHiddenSenderInfo()) {
 					if (info->customUserpic.empty()) {
 						paintUserpic(p, picX, picY, ratio, privacy, [&](
-								Painter &q,
+								QPainter &q,
 								int left,
 								int top) {
 							info->emptyUserpic.paintCircle(
@@ -523,7 +523,7 @@ void Make(
 		newResult.setDevicePixelRatio(ratio);
 		newResult.fill(makeDefaultBackgroundColor());
 
-		Painter painter(&newResult);
+		QPainter painter(&newResult);
 		if (background == MessageShotSettings::Background::Wallpaper) {
 			paintWallpaper(
 				painter,

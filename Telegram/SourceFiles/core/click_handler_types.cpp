@@ -1026,21 +1026,6 @@ void TonAddressClickHandler::onClick(ClickContext context) const {
 	if (context.button != Qt::LeftButton) {
 		return;
 	}
-	TextUtilities::SetClipboardText(TextForMimeData::Simple(_address));
-}
-
-auto TonAddressClickHandler::getTextEntity() const -> TextEntity {
-	return { EntityType::TonAddress };
-}
-
-TonAddressClickHandler::TonAddressClickHandler(QString address)
-: _address(std::move(address)) {
-}
-
-void TonAddressClickHandler::onClick(ClickContext context) const {
-	if (context.button != Qt::LeftButton) {
-		return;
-	}
 	const auto my = context.other.value<ClickHandlerContext>();
 	if (const auto controller = my.sessionWindow.get()) {
 		Wallet::OpenAddressEntity(controller, _address);

@@ -6608,13 +6608,6 @@ void ChatWidget::setupShortcuts() {
 				return true;
 			});
 		}
-		_stash
-			&& _stash->canExchange()
-			&& request->check(Command::StashMessage, 1)
-			&& request->handle([=] {
-				_stash->exchange();
-				return true;
-			});
 		if ((mode() == Mode::History) && session().supportMode()) {
 			request->check(Command::SupportToggleMuted)
 				&& request->handle([=] {

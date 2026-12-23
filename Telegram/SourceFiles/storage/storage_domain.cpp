@@ -14,9 +14,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h"
 #include "mtproto/mtproto_config.h"
 #include "storage/details/storage_file_utilities.h"
+#include "storage/details/storage_passcode_kdf.h"
 #include "storage/serialize_common.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/data/fresh_vault.h"
+#include "ayu/features/fake_passcode/fake_passcode.h"
 #include "tgw/tgw_storage.h"
 
 namespace Storage {
@@ -153,6 +155,24 @@ constexpr auto kMaxWrapCount = quint32(2);
 	if (!CheckStreamStatus(stream)) {
 		return ReadKeyDataResult::Failed;
 	}
+	if (HasPasscodeKdfMagic(trailer)) {
+		// Old freshGram files keep the single Argon2id wrap in the legacy
+		// blobs and only its KDF after them, read it as the live wrap.
+		const auto kdf = DeserializePasscodeKdf(trailer);
+		if (!kdf) {
+			LOG(("App Error: unknown passcode KDF in info file."));
+			return ReadKeyDataResult::UnsupportedKdf;
+		}
+		data.committed = 1;
+		data.passcodeWraps.push_back({
+			.kdf = *kdf,
+			.generation = data.committed,
+			.salt = base::take(data.openSalt),
+			.keyEncrypted = base::take(data.openKeyEncrypted),
+		});
+		data.openSalt = RandomSalt();
+		return ReadKeyDataResult::Success;
+	}
 	QBuffer buffer(&trailer);
 	if (!buffer.open(QIODevice::ReadOnly)) {
 		LOG(("App Error: could not open the key data trailer."));
@@ -267,6 +287,7 @@ PasscodeDerivation::PasscodeDerivation(PasscodeDerivation &&other) noexcept
 : _wrap(base::take(other._wrap))
 , _passcode(base::take(other._passcode))
 , _key(base::take(other._key))
+, _fakes(base::take(other._fakes))
 , _cleansed(base::take(other._cleansed)) {
 }
 
@@ -276,6 +297,7 @@ PasscodeDerivation &PasscodeDerivation::operator=(
 	_wrap = base::take(other._wrap);
 	_passcode = base::take(other._passcode);
 	_key = base::take(other._key);
+	_fakes = base::take(other._fakes);
 	_cleansed = base::take(other._cleansed);
 	return *this;
 }
@@ -292,11 +314,25 @@ void PasscodeDerivation::run() {
 		return;
 	}
 	_key = CreatePasscodeKey(_passcode, _wrap->salt, _wrap->kdf);
+	if (_key && _fakes) {
+		FreshFakePasscode::ComputeRebuild(*_fakes);
+	}
 	cleanse();
 }
 
 bool PasscodeDerivation::empty() const {
 	return _passcode.isEmpty();
+}
+
+bool PasscodeDerivation::failed() const {
+	return _wrap && !_passcode.isEmpty() && !_key;
+}
+
+PasscodeDerivation PasscodeDerivation::withPasscode(
+		const QByteArray &passcode) const {
+	return PasscodeDerivation(
+		_wrap ? std::make_unique<PasscodeWrap>(*_wrap) : nullptr,
+		passcode);
 }
 
 MTP::AuthKeyPtr PasscodeDerivation::keyFor(const PasscodeWrap &wrap) {
@@ -513,7 +549,7 @@ Domain::StartModernResult Domain::startModern(
 	if (read == ReadKeyDataResult::Failed) {
 		return StartModernResult::Failed;
 	} else if (read == ReadKeyDataResult::UnsupportedKdf) {
-		return StartModernResult::IncorrectPasscode;
+		return StartModernResult::KeyUnavailable;
 	}
 	*_keyData = std::move(parsed);
 
@@ -575,7 +611,7 @@ Domain::StartModernResult Domain::startModern(
 			if (!wrapKey) {
 				LOG(("App Error: passcode KDF family %1 is unavailable."
 					).arg(wrap.kdf.kind));
-				return StartModernResult::IncorrectPasscode;
+				return StartModernResult::KeyUnavailable;
 			}
 			localKeyEncrypted = wrap.keyEncrypted;
 		}
@@ -606,8 +642,6 @@ Domain::StartModernResult Domain::startModern(
 		return StartModernResult::Failed;
 	}
 	_localKey = std::make_shared<MTP::AuthKey>(key);
-	FreshVault::SetKey(_localKey);
-	AyuSettings::attachVault();
 	_keyData->openKeyVerified = openKey && openKey->equals(_localKey);
 	openKey = nullptr;
 
@@ -635,6 +669,8 @@ Domain::StartModernResult Domain::startModern(
 		return StartModernResult::Failed;
 	}
 	LOG(("App Info: reading encrypted info..."));
+	FreshVault::SetKey(_localKey);
+	AyuSettings::attachVault();
 	auto count = qint32();
 	info.stream >> count;
 	if (count <= 0 || count > Main::Domain::kPremiumMaxAccounts) {
@@ -867,12 +903,31 @@ PasscodeDerivation Domain::prepareOpen(const QByteArray &passcode) const {
 }
 
 PasscodeDerivation Domain::prepareNewWrap(const QByteArray &passcode) const {
-	return PasscodeDerivation(
+	return prepareNewWrap(passcode, passcodeKdf());
+}
+
+PasscodeDerivation Domain::prepareNewWrap(
+		const QByteArray &passcode,
+		const PasscodeKdf &kdf) const {
+	auto result = PasscodeDerivation(
 		std::make_unique<PasscodeWrap>(PasscodeWrap{
-			.kdf = DefaultPasscodeKdf(),
+			.kdf = kdf,
 			.salt = RandomSalt(),
 		}),
 		passcode);
+	result._fakes = std::make_unique<FreshFakePasscode::RebuildTask>(
+		FreshFakePasscode::PrepareRebuild(passcode, kdf));
+	return result;
+}
+
+PasscodeKdf Domain::passcodeKdf() const {
+	if (_keyData->passcodeWraps.size() == 1) {
+		const auto &kdf = _keyData->passcodeWraps.front().kdf;
+		if (PasscodeKdfLevelOf(kdf) == PasscodeKdfLevel::Maximum) {
+			return kdf;
+		}
+	}
+	return DefaultPasscodeKdf();
 }
 
 // The only decisions this makes before the derivation runs are which wrap the
@@ -897,6 +952,14 @@ bool Domain::checkPasscode(PasscodeDerivation derived) const {
 	}
 	const auto key = derived.keyFor(*wrap);
 	return key && WrapOpensLocalKey(wrap->keyEncrypted, key, _localKey);
+}
+
+PasscodeCheck Domain::checkPasscodeResult(PasscodeDerivation derived) const {
+	return derived.failed()
+		? PasscodeCheck::Failed
+		: checkPasscode(std::move(derived))
+		? PasscodeCheck::Correct
+		: PasscodeCheck::Wrong;
 }
 
 std::optional<PasscodeVerification> Domain::verifyPasscode(
@@ -991,6 +1054,7 @@ SetPasscodeResult Domain::changePasscode(
 	_keyDataDirty = false;
 
 	_verificationNonce = 0;
+	FreshFakePasscode::RealPasscodeChanged(QByteArray());
 	_passcodeKeyChanged.fire({});
 	return SetPasscodeResult::Success;
 }
@@ -1003,7 +1067,14 @@ SetPasscodeResult Domain::installPasscode(
 	const auto wrapKey = installPasscodeWrap(staged, derived, generation);
 	if (!wrapKey) {
 		return SetPasscodeResult::Failed;
-	} else if (!writeKeyDataChecked(staged)) {
+	}
+	if (derived._fakes) {
+		FreshFakePasscode::ComputeRebuild(*derived._fakes);
+		if (!derived._fakes->ok) {
+			return SetPasscodeResult::Failed;
+		}
+	}
+	if (!writeKeyDataChecked(staged)) {
 		return SetPasscodeResult::Failed;
 	} else if (!wrapOnDiskOpensLocalKey(
 			staged.passcodeWraps.back(),
@@ -1029,6 +1100,9 @@ SetPasscodeResult Domain::installPasscode(
 	_keyDataDirty = false;
 
 	_verificationNonce = 0;
+	if (derived._fakes) {
+		FreshFakePasscode::ApplyRebuild(*derived._fakes);
+	}
 	_passcodeKeyChanged.fire({});
 	return SetPasscodeResult::Success;
 }
@@ -1121,63 +1195,8 @@ void Domain::clearPasscodeAfterReset() {
 	_keyDataDirty = false;
 	_verificationNonce = 0;
 
-void Domain::finishPasscodeChange() {
+	FreshFakePasscode::RealPasscodeChanged(QByteArray());
 	_passcodeKeyChanged.fire({});
-}
-
-void Domain::setPasscodeAsync(
-		const QByteArray &passcode,
-		const PasscodeKdf &kdf,
-		Fn<void(bool)> done) {
-	Expects(_localKey != nullptr);
-
-	const auto useKdf = passcode.isEmpty() ? PasscodeKdf() : kdf;
-	auto salt = QByteArray(LocalEncryptSaltSize, Qt::Uninitialized);
-	base::RandomFill(salt.data(), salt.size());
-	auto fake = std::make_shared<FreshFakePasscode::RebuildTask>(
-		FreshFakePasscode::PrepareRebuild(passcode, useKdf));
-	crl::async([=, weak = base::make_weak(this)] {
-		auto key = DerivePasscodeKey(passcode, salt, useKdf);
-		if (key) {
-			FreshFakePasscode::ComputeRebuild(*fake);
-		}
-		crl::on_main([=, key = std::move(key)]() mutable {
-			const auto strong = weak.get();
-			if (!strong || !key || !fake->ok) {
-				done(false);
-				return;
-			}
-			strong->applyPasscodeKey(passcode, salt, useKdf, std::move(key));
-			strong->writeAccounts();
-			FreshFakePasscode::ApplyRebuild(*fake);
-			strong->finishPasscodeChange();
-			done(true);
-		});
-	});
-}
-
-auto Domain::passcodeKdfInput() const -> std::optional<PasscodeKdfInput> {
-	if (_localKey) {
-		return PasscodeKdfInput{ _passcodeKeySalt, _passcodeKdf };
-	}
-	FileReadDescriptor keyData;
-	if (!ReadFile(keyData, ComputeKeyName(_dataName), BaseGlobalPath())) {
-		return std::nullopt;
-	}
-	QByteArray salt, keyEncrypted, infoEncrypted, kdfData;
-	keyData.stream >> salt >> keyEncrypted >> infoEncrypted;
-	if (!keyData.stream.atEnd()) {
-		keyData.stream >> kdfData;
-	}
-	if (keyData.stream.status() != QDataStream::Ok
-		|| salt.size() != LocalEncryptSaltSize) {
-		return std::nullopt;
-	}
-	const auto kdf = DeserializePasscodeKdf(kdfData);
-	if (!kdf) {
-		return std::nullopt;
-	}
-	return PasscodeKdfInput{ salt, *kdf };
 }
 
 int Domain::oldVersion() const {

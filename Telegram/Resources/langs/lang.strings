@@ -1991,6 +1991,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_media_type_songs" = "Audio files";
 "lng_media_type_files" = "Files";
 "lng_media_type_audios" = "Voice messages";
+"lng_media_type_rounds" = "Video messages";
 "lng_media_type_links" = "Shared links";
 "lng_media_type_polls" = "Polls";
 "lng_media_type_stories" = "Stories";
@@ -7739,6 +7740,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_translate_box_error" = "Translate failed.";
 "lng_translate_box_error_language_pack_not_installed" = "Translation requires a local language pack. Download it in System Settings.";
 
+"lng_translate_settings_subtitle" = "Translate Messages";
 "lng_translate_settings_show" = "Show Translate Button";
 "lng_translate_settings_use_platform_mac" = "Use Apple Translations";
 "lng_translate_settings_use_platform_mac_about" = "Translation on macOS won't work until you download local language packs in System Settings.";

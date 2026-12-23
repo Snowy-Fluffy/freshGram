@@ -42,7 +42,7 @@ namespace Window {
 class SessionController;
 } // namespace Window
 
-class Painter;
+class QPainter;
 
 class ProxiesBoxController {
 public:

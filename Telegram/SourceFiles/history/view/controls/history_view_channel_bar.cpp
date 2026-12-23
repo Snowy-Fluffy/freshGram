@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_chat_participants.h"
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
+#include "ayu/ayu_ui_settings.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
 #include "data/data_changes.h"
@@ -46,13 +47,17 @@ struct Feedback {
 [[nodiscard]] rpl::producer<QString> StateLabel(ChannelBarState state) {
 	switch (state) {
 	case ChannelBarState::AddToNews:
-		return tr::lng_channel_add_to_news(tr::upper);
+		return tr::lng_channel_add_to_news()
+			| rpl::map(AyuUiSettings::upperInTelegramDesign);
 	case ChannelBarState::AddToChats:
-		return tr::lng_channel_add_to_chats(tr::upper);
+		return tr::lng_channel_add_to_chats()
+			| rpl::map(AyuUiSettings::upperInTelegramDesign);
 	case ChannelBarState::AddedToNews:
-		return tr::lng_channel_added_to_news(tr::upper);
+		return tr::lng_channel_added_to_news()
+			| rpl::map(AyuUiSettings::upperInTelegramDesign);
 	case ChannelBarState::AddedToChats:
-		return tr::lng_channel_added_to_chats(tr::upper);
+		return tr::lng_channel_added_to_chats()
+			| rpl::map(AyuUiSettings::upperInTelegramDesign);
 	case ChannelBarState::None:
 		break;
 	}
@@ -523,11 +528,11 @@ void UpdateJoinBarButton(
 		return;
 	}
 	button->setChannelState(ChannelBarState::None);
-	button->setText(channel->isBroadcast()
-		? tr::lng_profile_join_channel(tr::now, tr::upper)
+	button->setText(AyuUiSettings::upperInTelegramDesign(channel->isBroadcast()
+		? tr::lng_profile_join_channel(tr::now)
 		: (channel->requestToJoin() && !channel->amCreator())
-		? tr::lng_profile_apply_to_join_group(tr::now, tr::upper)
-		: tr::lng_profile_join_group(tr::now, tr::upper));
+		? tr::lng_profile_apply_to_join_group(tr::now)
+		: tr::lng_profile_join_group(tr::now)));
 }
 
 void UpdateMuteBarButton(
@@ -539,9 +544,9 @@ void UpdateMuteBarButton(
 		return;
 	}
 	button->setChannelState(ChannelBarState::None);
-	button->setText(muted
-		? tr::lng_channel_unmute(tr::now, tr::upper)
-		: tr::lng_channel_mute(tr::now, tr::upper));
+	button->setText(AyuUiSettings::upperInTelegramDesign(muted
+		? tr::lng_channel_unmute(tr::now)
+		: tr::lng_channel_mute(tr::now)));
 }
 
 bool HandleChannelBarClick(
