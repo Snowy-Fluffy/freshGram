@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/markdown/iv_markdown_parse_finalize.h"
+
 #include "iv/markdown/iv_markdown_parse_validate.h"
 
 #include <algorithm>
@@ -16,33 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Iv::Markdown {
 namespace {
-
-void OffsetToPosition(
-		const std::vector<int> &lineStarts,
-		int offset,
-		int *line,
-		int *column) {
-	const auto clampedOffset = std::max(offset, 0);
-	auto resultLine = 1;
-	auto resultColumn = clampedOffset + 1;
-	if (!lineStarts.empty()) {
-		auto i = std::upper_bound(
-			lineStarts.begin(),
-			lineStarts.end(),
-			clampedOffset);
-		if (i != lineStarts.begin()) {
-			--i;
-			resultLine = static_cast<int>(i - lineStarts.begin()) + 1;
-			resultColumn = clampedOffset - *i + 1;
-		}
-	}
-	if (line) {
-		*line = resultLine;
-	}
-	if (column) {
-		*column = resultColumn;
-	}
-}
 
 [[nodiscard]] QString SourceSlice(
 		const QByteArray &source,
@@ -55,30 +29,6 @@ void OffsetToPosition(
 	const auto end = std::clamp(range.endOffset, start, sourceSize);
 	const auto slice = source.mid(start, end - start);
 	return QString::fromUtf8(slice.constData(), slice.size());
-}
-
-[[nodiscard]] SourceRange RangeForOffsets(
-		const std::vector<int> &lineStarts,
-		int sourceSize,
-		int startOffset,
-		int endOffset) {
-	auto startLine = 0;
-	auto startColumn = 0;
-	auto endLine = 0;
-	auto endColumn = 0;
-	OffsetToPosition(lineStarts, startOffset, &startLine, &startColumn);
-	OffsetToPosition(
-		lineStarts,
-		std::max(startOffset, endOffset - 1),
-		&endLine,
-		&endColumn);
-	return RangeFromLineColumns(
-		lineStarts,
-		sourceSize,
-		startLine,
-		startColumn,
-		endLine,
-		endColumn);
 }
 
 [[nodiscard]] QString PlainText(const MarkdownNode &node) {
@@ -817,26 +767,24 @@ void NormalizeDisplayMathBlocks(
 ParseResult ParseMarkdownForIv(ValidatedMarkdownSource source) {
 	const auto &limits = ParseLimitsForIv();
 	auto mask = std::vector<bool>(source.normalized.size(), false);
-	const auto parserOptions = CMARK_OPT_DEFAULT
-		| CMARK_OPT_SOURCEPOS
-		| CMARK_OPT_FOOTNOTES
-		| CMARK_OPT_STRIKETHROUGH_DOUBLE_TILDE;
+	const auto parserOptions = uint32_t(TMARKDOWN_OPT_DEFAULT
+		| TMARKDOWN_OPT_SOURCEPOS
+		| TMARKDOWN_OPT_FOOTNOTES
+		| TMARKDOWN_OPT_STRIKETHROUGH_DOUBLE_TILDE);
 	// The parse runs under a memory budget: without it a hostile source
 	// can transiently allocate gigabytes inside cmark before any of the
 	// post-parse limits below is ever consulted.
-	const auto budgeted = RunBudgetedCmarkParse(
-		source.normalized,
-		parserOptions);
+	const auto budgeted = RunBudgetedParse(source.normalized, parserOptions);
 	if (budgeted.overMemoryLimit) {
 		return Failure(
 			std::move(source.sourceName),
 			u"cmark-memory-limit"_q);
-	} else if (!budgeted.root) {
+	} else if (!budgeted.tree.count) {
 		return Failure(
 			std::move(source.sourceName),
 			u"cmark-parser-failed"_q);
 	}
-	auto root = NodePointer(budgeted.root);
+	const auto &tree = budgeted.tree;
 	auto document = EmptyDocument(std::move(source.sourceName));
 	document.sourceText = std::move(source.decoded);
 	auto scanBlocks = std::vector<MathScanBlock>();
@@ -849,7 +797,7 @@ ParseResult ParseMarkdownForIv(ValidatedMarkdownSource source) {
 		&document.stats,
 		&document.warnings,
 	};
-	if (!CollectScanMetadata(root.get(), &state, 0)) {
+	if (!CollectScanMetadata(tree, 0, &state, 0)) {
 		return Failure(std::move(document.sourceName), std::move(state.error));
 	}
 	if (!ExtractMathRegions(
@@ -863,11 +811,7 @@ ParseResult ParseMarkdownForIv(ValidatedMarkdownSource source) {
 			&error)) {
 		return Failure(std::move(document.sourceName), std::move(error));
 	}
-	if (!ConvertNode(
-			root.get(),
-			&state,
-			0,
-			&document.document)) {
+	if (!ConvertNode(tree, 0, &state, 0, &document.document)) {
 		return Failure(
 			std::move(document.sourceName),
 			state.error.isEmpty()

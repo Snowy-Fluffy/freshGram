@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_shortcuts.h"
 
+#include "base/qt/qt_possible_keys.h"
 #include "base/event_filter.h"
 #include "base/qt/qt_possible_keys.h"
 #include "core/application.h"
@@ -26,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/search_field_controller.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
@@ -106,6 +108,8 @@ struct Labeled {
 		{ C::ReadChat, tr::lng_shortcuts_read_chat() },
 		{ C::ArchiveChat, tr::lng_shortcuts_archive_chat() },
 		{ C::ShowScheduled, tr::lng_shortcuts_scheduled() },
+		{ C::ShowHighlightedMessageMenu,
+			tr::lng_shortcuts_highlighted_message_menu() },
 		{ C::ShowChatMenu, tr::lng_shortcuts_show_chat_menu() },
 		{ C::ShowChatPreview, tr::lng_shortcuts_show_chat_preview() },
 		separator,
@@ -134,27 +138,16 @@ struct Labeled {
 	};
 }
 
-[[nodiscard]] QString ToString(const QKeySequence &key) {
-	auto result = key.toString();
-#ifdef Q_OS_MAC
-	result = result.replace(u"Ctrl+"_q, QString() + QChar(0x2318));
-	result = result.replace(u"Meta+"_q, QString() + QChar(0x2303));
-	result = result.replace(u"Alt+"_q, QString() + QChar(0x2325));
-	result = result.replace(u"Shift+"_q, QString() + QChar(0x21E7));
-#endif // Q_OS_MAC
-	return result;
-}
-
 [[nodiscard]] QStringList KeyWords(const QKeySequence &key) {
 	if (key.isEmpty()) {
 		return {};
 	}
 	auto text = key.toString();
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	text.replace(u"Ctrl+"_q, u"Ctrl Cmd Command "_q);
 	text.replace(u"Meta+"_q, u"Meta Control "_q);
 	text.replace(u"Alt+"_q, u"Alt Opt Option "_q);
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 	return SearchWords(text);
 }
 
@@ -305,9 +298,9 @@ struct SetupShortcutsResult {
 						? TextWithEntities()
 						: removed
 						? Ui::Text::Wrapped(
-							TextWithEntities{ ToString(key) },
+							TextWithEntities{ Shortcuts::ToDisplayString(key) },
 							EntityType::StrikeOut)
-						: TextWithEntities{ ToString(key) });
+						: TextWithEntities{ Shortcuts::ToDisplayString(key) });
 					keys->setTextColorOverride((recording == raw)
 						? st::boxTextFgGood->c
 						: removed

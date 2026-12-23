@@ -16,24 +16,34 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "lang/lang_keys.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_document.h"
+#include "data/data_forum_topic.h"
+#include "data/data_peer_values.h"
+#include "data/data_saved_sublist.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
-#include "data/data_session.h"
-#include "data/data_chat.h"
-#include "data/data_channel.h"
-#include "data/data_forum_topic.h"
-#include "data/data_user.h"
-#include "data/data_peer_values.h"
-#include "data/data_document.h"
-#include "data/data_saved_sublist.h"
+#include "info/media/info_media_list_section.h"
+#include "info/media/info_media_widget.h"
+#include "info/info_controller.h"
+#include "lang/lang_keys.h"
+#include "layout/layout_selection.h"
+#include "main/main_app_config.h"
+#include "main/main_session.h"
 #include "storage/storage_facade.h"
 #include "storage/storage_shared_media.h"
+
+#include "styles/style_chat_helpers.h"
 #include "styles/style_overview.h"
 
 #include "ayu/ayu_settings.h"
 #include "ayu/utils/telegram_helpers.h"
 
+#include <QtGui/QPainter>
 
 namespace Info::Media {
 namespace {
@@ -41,6 +51,76 @@ namespace {
 constexpr auto kPreloadedScreensCount = 4;
 constexpr auto kPreloadedScreensCountFull
 	= kPreloadedScreensCount + 1 + kPreloadedScreensCount;
+
+[[nodiscard]] bool IsSquareCell(Type type) {
+	return (type == Type::Photo)
+		|| (type == Type::Video)
+		|| (type == Type::PhotoVideo);
+}
+
+class UnavailableItem final : public BaseLayout {
+public:
+	UnavailableItem(
+		not_null<Overview::Layout::Delegate*> delegate,
+		not_null<HistoryItem*> item,
+		Type type);
+
+	void initDimensions() override;
+	int32 resizeGetHeight(int32 width) override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		TextSelection selection,
+		const Overview::Layout::PaintContext *context) override;
+
+private:
+	const Type _type;
+
+};
+
+UnavailableItem::UnavailableItem(
+	not_null<Overview::Layout::Delegate*> delegate,
+	not_null<HistoryItem*> item,
+	Type type)
+: ItemBase(delegate, item)
+, _type(type) {
+}
+
+void UnavailableItem::initDimensions() {
+	if (IsSquareCell(_type)) {
+		_maxw = 2 * st::overviewPhotoMinSize;
+		_minh = _maxw;
+	} else if (_type == Type::GIF) {
+		_maxw = std::max(st::inlineMediaHeight, st::inlineResultsMinWidth);
+		_minh = st::inlineMediaHeight + st::inlineResultsSkip;
+	} else {
+		_minh = MinItemHeight(_type, 0);
+	}
+}
+
+int32 UnavailableItem::resizeGetHeight(int32 width) {
+	if (IsSquareCell(_type)) {
+		_width = std::min(width, _maxw);
+		_height = _width;
+	} else {
+		_width = width;
+		_height = _minh;
+	}
+	return _height;
+}
+
+void UnavailableItem::paint(
+		QPainter &p,
+		const QRect &clip,
+		TextSelection selection,
+		const Overview::Layout::PaintContext *context) {
+	const auto selected = (selection == FullSelection);
+	p.fillRect(0, 0, _width, _height, st::overviewPhotoBg);
+	if (selected) {
+		p.fillRect(0, 0, _width, _height, st::overviewPhotoSelectOverlay);
+	}
+	paintBottomRightCheckbox(p, selected, context);
+}
 
 } // namespace
 
@@ -449,7 +529,7 @@ SparseIdsMergedSlice::Key Provider::sliceKey(
 void Provider::itemRemoved(not_null<const HistoryItem*> item) {
 	const auto id = GetUniversalId(item);
 	const auto i = _layouts.find(id);
-	if (i == end(_layouts)) {
+	if (i == end(_layouts) || i->second.item->getItem() != item) {
 		return;
 	}
 	_layoutRemoved.fire(i->second.item.get());
@@ -500,11 +580,21 @@ std::unique_ptr<BaseLayout> Provider::createLayout(
 	if (!item) {
 		return nullptr;
 	}
+	return CreateLayout(delegate, item, type);
+}
 
+std::unique_ptr<BaseLayout> CreateLayout(
+		not_null<Overview::Layout::Delegate*> delegate,
+		not_null<HistoryItem*> item,
+		Type type,
+		bool globalSearch) {
 	if (isMessageHidden(item)) {
 		return nullptr;
 	}
-
+	if (type != Type::RoundFile
+		&& !item->computeUnavailableReason().isEmpty()) {
+		return std::make_unique<UnavailableItem>(delegate, item, type);
+	}
 	const auto getPhoto = [&]() -> PhotoData* {
 		if (const auto media = item->media()) {
 			return media->photo();
@@ -576,7 +666,12 @@ std::unique_ptr<BaseLayout> Provider::createLayout(
 		return nullptr;
 	case Type::RoundVoiceFile:
 		if (const auto file = getFile()) {
-			return std::make_unique<Voice>(delegate, item, file, songSt);
+			return std::make_unique<Voice>(
+				delegate,
+				item,
+				file,
+				songSt,
+				globalSearch);
 		}
 		return nullptr;
 	case Type::Link:
@@ -585,6 +680,13 @@ std::unique_ptr<BaseLayout> Provider::createLayout(
 		return nullptr;
 	}
 	Unexpected("Type in ListWidget::createLayout()");
+}
+
+bool LayoutAvailabilityChanged(not_null<const BaseLayout*> layout) {
+	const auto blank = dynamic_cast<const UnavailableItem*>(layout.get());
+	const auto unavailable
+		= !layout->getItem()->computeUnavailableReason().isEmpty();
+	return (blank != nullptr) != unavailable;
 }
 
 ListItemSelectionData Provider::computeSelectionData(

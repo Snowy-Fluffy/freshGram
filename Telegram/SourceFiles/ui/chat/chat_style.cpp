@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/chat_style.h"
 
+#include "ui/chat/chat_reaction_background.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/chat/chat_theme_readability.h"
 #include "ui/image/image_prepare.h" // ImageRoundRadius
@@ -15,6 +16,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/color_contrast.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
+#include "wallet/wallet_card_angle.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_style.h"
 #include "styles/style_dialogs.h"
@@ -752,6 +755,7 @@ void ChatStyle::assignPalette(not_null<const style::palette*> palette) {
 		style.msgShadowCornersSmall = {};
 		style.msgShadowCornersLarge = {};
 	}
+	_reactionBackground.reset();
 	_serviceBgCornersNormal = {};
 	_serviceBgCornersInverted = {};
 	_msgBotKbOverBgAddCornersSmall = {};
@@ -1021,6 +1025,13 @@ not_null<BackgroundEmojiData*> ChatStyle::backgroundEmojiData(
 		const std::shared_ptr<ColorCollectible> &collectible) const {
 	const auto id = collectible ? collectible->collectibleId : emojiId;
 	return &_backgroundEmojis[id];
+}
+
+not_null<Wallet::CardAngle*> ChatStyle::gramCardAngle() const {
+	if (!_gramCardAngle) {
+		_gramCardAngle = std::make_unique<Wallet::CardAngle>();
+	}
+	return _gramCardAngle.get();
 }
 
 not_null<Text::QuotePaintCache*> ChatStyle::coloredQuoteCache(
@@ -1641,7 +1652,7 @@ void FillComplexEllipse(
 		QPainter &p,
 		not_null<const ChatStyle*> st,
 		QRect rect) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st->msgSelectOverlay());
 	p.drawEllipse(rect);

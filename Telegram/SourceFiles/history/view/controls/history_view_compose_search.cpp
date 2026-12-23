@@ -15,10 +15,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_messages.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "dialogs/ui/dialogs_layout.h"
 #include "dialogs/dialogs_key.h"
 #include "dialogs/dialogs_search_from_controllers.h" // SearchFromBox
 #include "dialogs/dialogs_search_tags.h"
-#include "dialogs/ui/dialogs_layout.h"
 #include "history/view/history_view_context_menu.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -29,16 +29,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/widgets/multi_select.h"
 #include "ui/widgets/popup_menu.h"
-#include "ui/widgets/shadow.h"
 #include "ui/widgets/scroll_area.h"
-#include "ui/painter.h"
+#include "ui/widgets/shadow.h"
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_info.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 namespace {
@@ -96,7 +98,7 @@ public:
 
 	int customRowHeight() override;
 	void customRowPaint(
-		Painter &p,
+		QPainter &p,
 		crl::time now,
 		not_null<PeerListRow*> row,
 		bool selected) override;
@@ -159,7 +161,7 @@ int ListController::customRowHeight() {
 }
 
 void ListController::customRowPaint(
-		Painter &p,
+		QPainter &p,
 		crl::time now,
 		not_null<PeerListRow*> row,
 		bool selected) {
@@ -172,7 +174,6 @@ void ListController::customRowPaint(
 		.searchLowerText = QStringView(_query),
 		.width = outerWidth,
 		.selected = selected,
-		.paused = p.inactive(),
 		.search = true,
 	});
 }
@@ -554,7 +555,7 @@ void TopBar::refreshTags() {
 	}, _searchTags->lifetime());
 
 	parent->paintRequest() | rpl::on_next([=](const QRect &r) {
-		auto p = Painter(parent);
+		auto p = QPainter(parent);
 		p.fillRect(r, st::dialogsBg);
 		_searchTags->paint(p, position, crl::now(), false);
 	}, parent->lifetime());
@@ -804,7 +805,7 @@ bool BottomBar::handleKeyPress(not_null<QKeyEvent*> e) {
 			return true;
 		}
 	}
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	if (e->key() == Qt::Key_G) {
 		const auto modifiers = e->modifiers();
 		if (modifiers.testFlag(Qt::ControlModifier)) {

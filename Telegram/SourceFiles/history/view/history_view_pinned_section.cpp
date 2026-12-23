@@ -8,59 +8,61 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_pinned_section.h"
 #include "ayu/ayu_ui_settings.h"
 
-#include "history/view/history_view_chat_section.h"
-#include "history/view/history_view_top_bar_widget.h"
-#include "history/view/history_view_translate_bar.h"
-#include "history/view/history_view_list_widget.h"
-#include "history/view/controls/history_view_compose_search.h"
 #include "api/api_messages_search.h"
-#include "data/data_forum.h"
-#include "data/data_forum_topic.h"
-#include "data/data_saved_sublist.h"
-#include "data/data_chat_participant_status.h"
-#include "history/history.h"
-#include "history/history_item_components.h"
-#include "history/history_item.h"
-#include "history/history_view_swipe_back_session.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/widgets/elastic_scroll.h"
-#include "ui/widgets/shadow.h"
-#include "ui/widgets/buttons.h"
-#include "ui/layers/generic_box.h"
-#include "ui/item_text_options.h"
-#include "ui/chat/chat_style.h"
-#include "ui/toast/toast.h"
-#include "ui/text/format_values.h"
-#include "ui/text/text_utilities.h"
-#include "ui/ui_utility.h"
-#include "base/timer_rpl.h"
 #include "apiwrap.h"
-#include "window/window_adaptive.h"
-#include "window/window_controller.h"
-#include "window/window_session_controller.h"
-#include "window/window_peer_menu.h"
-#include "base/event_filter.h"
-#include "base/call_delayed.h"
 #include "base/qt/qt_key_modifiers.h"
+#include "base/call_delayed.h"
+#include "base/event_filter.h"
+#include "base/timer_rpl.h"
 #include "core/application.h"
 #include "core/file_utilities.h"
 #include "core/shortcuts.h"
-#include "main/main_session.h"
-#include "data/data_session.h"
-#include "data/data_user.h"
-#include "data/data_chat.h"
-#include "data/data_channel.h"
 #include "data/data_changes.h"
-#include "data/data_sparse_ids.h"
-#include "data/data_shared_media.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_chat_participant_status.h"
+#include "data/data_forum.h"
+#include "data/data_forum_topic.h"
 #include "data/data_peer_values.h"
-#include "storage/storage_account.h"
-#include "platform/platform_specific.h"
+#include "data/data_saved_sublist.h"
+#include "data/data_session.h"
+#include "data/data_shared_media.h"
+#include "data/data_sparse_ids.h"
+#include "data/data_user.h"
+#include "history/view/controls/history_view_compose_search.h"
+#include "history/view/history_view_chat_section.h"
+#include "history/view/history_view_list_widget.h"
+#include "history/view/history_view_top_bar_widget.h"
+#include "history/view/history_view_translate_bar.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/history_item_components.h"
+#include "history/history_view_swipe_back_session.h"
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "platform/platform_specific.h"
+#include "storage/storage_account.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/chat/chat_style.h"
+#include "ui/layers/generic_box.h"
+#include "ui/text/format_values.h"
+#include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/elastic_scroll.h"
+#include "ui/widgets/shadow.h"
+#include "ui/item_text_options.h"
+#include "ui/ui_utility.h"
+#include "window/window_adaptive.h"
+#include "window/window_controller.h"
+#include "window/window_peer_menu.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_window.h"
 
+#include <QtGui/QPainter>
 #include <QtCore/QMimeData>
 
 #include "ayu/features/message_shot/message_shot.h"
@@ -250,6 +252,7 @@ PinnedWidget::PinnedWidget(
 
 	_inner->scrollKeyEvents(
 	) | rpl::on_next([=](not_null<QKeyEvent*> e) {
+		Tgw::ListScroll::Input(_inner.data());
 		_scroll->keyPressEvent(e);
 	}, lifetime());
 
@@ -927,7 +930,7 @@ void PinnedWidget::listOpenDocument(
 }
 
 void PinnedWidget::listPaintEmpty(
-	Painter &p,
+	QPainter &p,
 	const Ui::ChatPaintContext &context) {
 }
 
@@ -946,6 +949,10 @@ History *PinnedWidget::listTranslateHistory() {
 
 void PinnedWidget::listAddTranslatedItems(
 	not_null<TranslateTracker*> tracker) {
+}
+
+PreviewDestination PinnedWidget::listSendDestination() {
+	return { _thread };
 }
 
 Ui::ElasticScroll *PinnedWidget::listScrollArea() const {

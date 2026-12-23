@@ -6,7 +6,7 @@
 //
 #include "ui/paint/blobs.h"
 
-#include "ui/painter.h"
+#include <QtGui/QPainter>
 
 namespace Ui::Paint {
 
@@ -38,6 +38,10 @@ void Blobs::init() {
 		blob.generateBlob();
 		_blobs.push_back(std::move(blob));
 	}
+}
+
+const RadialBlob &Blobs::at(int index) const {
+	return _blobs[index];
 }
 
 float Blobs::maxRadius() const {

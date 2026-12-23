@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "editor/scene/scene_item_canvas.h"
+
+#include "ui/painter.h"
+
 #include "styles/style_editor.h"
 
 #include <QGraphicsScene>
@@ -72,7 +75,7 @@ void ItemCanvas::preparePixmap() {
 	_pixmap.setDevicePixelRatio(style::DevicePixelRatio());
 	_pixmap.fill(Qt::transparent);
 
-	_p = std::make_unique<Painter>(&_pixmap);
+	_p = std::make_unique<QPainter>(&_pixmap);
 	_hq = std::make_unique<PainterHighQualityEnabler>(*_p);
 	_p->translate(-canvas.topLeft());
 	_p->setClipRect(drawableRect());

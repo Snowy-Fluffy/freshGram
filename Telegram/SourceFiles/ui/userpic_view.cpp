@@ -10,9 +10,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/debug_log.h"
 
 #include "ayu/features/streamer_mode/streamer_mode.h"
+#include "ui/image/image_prepare.h"
 #include "ui/empty_userpic.h"
 #include "ui/painter.h"
-#include "ui/image/image_prepare.h"
 
 #include <cmath>
 

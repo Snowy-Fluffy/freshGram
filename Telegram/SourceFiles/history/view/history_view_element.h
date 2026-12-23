@@ -7,16 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "history/view/history_view_object.h"
-#include "base/runtime_composer.h"
 #include "base/flags.h"
+#include "base/runtime_composer.h"
 #include "base/weak_ptr.h"
-#include "iv/iv_rich_page.h"
+#include "history/view/history_view_object.h"
 #include "ui/userpic_view.h"
 
-#include "ui/effects/animations.h"
-
-
+class QPainter;
 class History;
 class HistoryBlock;
 class HistoryItem;
@@ -26,6 +23,10 @@ struct PreparedServiceText;
 struct HistoryMessageReplyMarkup;
 class ReplyKeyboard;
 
+namespace Api {
+struct ReadMetricTag;
+} // namespace Api
+
 namespace Data {
 class Thread;
 struct Reaction;
@@ -34,6 +35,7 @@ struct ReactionId;
 
 namespace Iv {
 struct BuiltRichQuote;
+struct RichPageBlocksSlice;
 } // namespace Iv
 
 namespace Window {
@@ -71,6 +73,7 @@ enum class InfoDisplayType : char;
 struct StateRequest;
 struct TextState;
 struct MessageSelection;
+class GramReadLine;
 class Media;
 class Reply;
 struct HistoryMessageRichPage;
@@ -170,6 +173,13 @@ public:
 		Element *replacing) = 0;
 	virtual QString elementAuthorRank(not_null<const Element*> view) = 0;
 	virtual bool elementHideTopicButton(not_null<const Element*> view) = 0;
+	virtual GramReadLine *elementGramReadLine() = 0;
+	virtual Api::ReadMetricTag elementReadMetricTag(
+		not_null<HistoryItem*> item);
+
+	[[nodiscard]] virtual Fn<bool(QRect)> elementEmojiRepaint(
+		not_null<const Element*> view,
+		const QPainter &p) const;
 
 	virtual ~ElementDelegate() {
 	}
@@ -236,6 +246,7 @@ public:
 		Element *replacing) override;
 	QString elementAuthorRank(not_null<const Element*> view) override;
 	bool elementHideTopicButton(not_null<const Element*> view) override;
+	GramReadLine *elementGramReadLine() override;
 
 };
 
@@ -272,6 +283,13 @@ TextSelection UnshiftItemSelection(
 TextSelection ShiftItemSelection(
 	TextSelection selection,
 	const Ui::Text::String &byText);
+[[nodiscard]] std::pair<int64, int64> ApplyModificationsFrom(
+	int64 from,
+	int64 to,
+	const Ui::Text::String &text);
+[[nodiscard]] TextSelection ApplyModificationsFrom(
+	TextSelection result,
+	const Ui::Text::String &text);
 
 QString DateTooltipText(not_null<Element*> view);
 
@@ -284,7 +302,7 @@ struct UnreadBar : RuntimeComponent<UnreadBar, Element> {
 	static int marginTop();
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int y,
 		int w,
@@ -303,7 +321,7 @@ struct DateBadge : RuntimeComponent<DateBadge, Element> {
 
 	int height() const;
 	void paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int y,
 		int w,
@@ -321,14 +339,14 @@ struct ForumThreadBar : RuntimeComponent<ForumThreadBar, Element> {
 
 	int height() const;
 	void paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int y,
 		int w,
 		bool chatWide,
 		bool skipPatternLine) const;
 	static int PaintForGetWidth(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		not_null<Element*> itemView,
 		Ui::PeerUserpicView &userpicView,
@@ -343,7 +361,7 @@ struct ForumThreadBar : RuntimeComponent<ForumThreadBar, Element> {
 
 private:
 	static void Paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		not_null<Data::Thread*> thread,
 		const Ui::Text::String &text,
@@ -369,7 +387,7 @@ struct ServicePreMessage : RuntimeComponent<ServicePreMessage, Element> {
 	int resizeToWidth(int newWidth, ElementChatMode mode);
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect g,
 		ElementChatMode mode) const;
@@ -453,6 +471,7 @@ public:
 		MediaOverriden           = 0x0800,
 		HeavyCustomEmoji         = 0x1000,
 		SummaryShown             = 0x2000,
+		UnavailableReasonShown   = 0x4000,
 	};
 	using Flags = base::flags<Flag>;
 	friend inline constexpr auto is_flag_type(Flag) { return true; }
@@ -569,14 +588,14 @@ public:
 	[[nodiscard]] bool isInOneBunchWithPrevious() const;
 	void refreshForumThreadBar(Element *previous, bool enabled);
 
-	virtual void draw(Painter &p, const PaintContext &context) const = 0;
+	virtual void draw(QPainter &p, PaintContext context) const = 0;
 	[[nodiscard]] virtual PointState pointState(QPoint point) const = 0;
 	[[nodiscard]] virtual TextState textState(
 		QPoint point,
 		StateRequest request) const = 0;
 	virtual void updatePressed(QPoint point) = 0;
 	virtual void drawInfo(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int right,
 		int bottom,
@@ -665,7 +684,7 @@ public:
 	}
 	[[nodiscard]] virtual std::optional<QSize> rightActionSize() const;
 	virtual void drawRightAction(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int left,
 		int top,
@@ -681,7 +700,8 @@ public:
 	[[nodiscard]] virtual bool toggleSelectionByHandlerClick(
 		const ClickHandlerPtr &handler) const;
 	[[nodiscard]] virtual bool allowTextSelectionByHandler(
-		const ClickHandlerPtr &handler) const;
+		const ClickHandlerPtr &handler,
+		bool fromTouch) const;
 
 	[[nodiscard]] bool usesBubblePattern(const PaintContext &context) const;
 
@@ -689,7 +709,7 @@ public:
 		int top = 0;
 		int height = 0;
 	};
-	[[nodiscard]] virtual VerticalRepaintRange verticalRepaintRange() const;
+	[[nodiscard]] VerticalRepaintRange verticalRepaintRange() const;
 
 	[[nodiscard]] virtual bool isSignedAuthorElided() const;
 
@@ -701,7 +721,7 @@ public:
 	void checkHeavyPart();
 
 	void paintCustomHighlight(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int y,
 		int height,
@@ -724,17 +744,13 @@ public:
 	void nextInBlocksRemoved();
 
 	[[nodiscard]] virtual QRect effectIconGeometry() const;
+	[[nodiscard]] virtual QRect countGeometry() const = 0;
 	[[nodiscard]] virtual QRect innerGeometry() const = 0;
 	[[nodiscard]] virtual QPoint mediaTopLeft() const;
 
 	void customEmojiRepaint();
+	void prepareCustomEmojiPaint(const Ui::Text::String &text) const;
 	void prepareCustomEmojiPaint(
-		Painter &p,
-		const PaintContext &context,
-		const Ui::Text::String &text) const;
-	void prepareCustomEmojiPaint(
-		Painter &p,
-		const PaintContext &context,
 		const Reactions::InlineList &reactions) const;
 	void clearCustomEmojiRepaint() const;
 	void hideSpoilers();
@@ -754,7 +770,6 @@ public:
 		Data::ReactionId,
 		std::unique_ptr<Ui::ReactionFlyAnimation>>;
 
-	void animateUnreadEffect();
 	[[nodiscard]] virtual auto takeEffectAnimation()
 	-> std::unique_ptr<Ui::ReactionFlyAnimation>;
 
@@ -795,11 +810,11 @@ public:
 
 protected:
 	void paintHighlight(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int geometryHeight) const;
 	void paintSwipeReplyIcon(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect g) const;
 
@@ -814,6 +829,9 @@ protected:
 	[[nodiscard]] int richPageWidthFor(int textWidth) const;
 	[[nodiscard]] int textHeightFor(int textWidth) const;
 	[[nodiscard]] int textRealWidth() const { return _textRealWidth; }
+	[[nodiscard]] bool unavailableReasonShown() const {
+		return (_flags & Flag::UnavailableReasonShown) && !_text.isNull();
+	}
 	void validateText();
 	void invalidateTextSizeCache();
 	void validateTextSkipBlock(bool has, int width, int height);

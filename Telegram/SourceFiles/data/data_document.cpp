@@ -8,41 +8,41 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/secret/secret_bridge.h"
 #include "data/data_document.h"
 
-#include "data/data_document_resolver.h"
-#include "data/data_session.h"
-#include "data/data_streaming.h"
-#include "data/data_document_media.h"
-#include "data/data_reply_preview.h"
-#include "data/data_web_page.h"
-#include "lang/lang_keys.h"
-#include "inline_bots/inline_bot_layout_item.h"
-#include "main/main_session.h"
-#include "mainwidget.h"
+#include "base/base_file_utilities.h"
+#include "base/options.h"
+#include "boxes/abstract_box.h" // Ui::hideLayer().
+#include "core/application.h"
 #include "core/file_utilities.h"
 #include "core/mime_type.h"
 #include "data/stickers/data_stickers.h"
+#include "data/data_document_media.h"
+#include "data/data_document_resolver.h"
+#include "data/data_reply_preview.h"
+#include "data/data_session.h"
+#include "data/data_streaming.h"
+#include "data/data_web_page.h"
+#include "history/view/media/history_view_gif.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "inline_bots/inline_bot_layout_item.h"
+#include "lang/lang_keys.h"
+#include "lottie/lottie_animation.h"
+#include "main/main_session.h"
+#include "mainwidget.h"
+#include "mainwindow.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_instance.h"
-#include "media/streaming/media_streaming_loader_mtproto.h"
 #include "media/streaming/media_streaming_loader_local.h"
+#include "media/streaming/media_streaming_loader_mtproto.h"
 #include "platform/platform_file_utilities.h"
+#include "storage/file_download_mtproto.h"
+#include "storage/file_download_web.h"
 #include "storage/localstorage.h"
 #include "storage/storage_account.h"
 #include "storage/streamed_file_downloader.h"
-#include "storage/file_download_mtproto.h"
-#include "storage/file_download_web.h"
-#include "base/options.h"
-#include "history/history.h"
-#include "history/history_item.h"
-#include "history/view/media/history_view_gif.h"
 #include "test/test_transfer.h"
-#include "window/window_session_controller.h"
 #include "ui/boxes/confirm_box.h"
-#include "base/base_file_utilities.h"
-#include "mainwindow.h"
-#include "core/application.h"
-#include "lottie/lottie_animation.h"
-#include "boxes/abstract_box.h" // Ui::hideLayer().
+#include "window/window_session_controller.h"
 
 #include <QtCore/QBuffer>
 #include <QtCore/QMimeType>
@@ -108,6 +108,14 @@ void UpdateStickerSetIdentifier(
 			|| attributesQuality > transcodeMax * 1.5))
 		? transcodeMax
 		: attributesQuality;
+}
+
+[[nodiscard]] bool IsBidiControl(QChar ch) {
+	const auto code = ch.unicode();
+	return (code == 0x061C) // ALM, LRM/RLM, LRE..RLO with PDF, LRI..PDI.
+		|| (code == 0x200E || code == 0x200F)
+		|| (code >= 0x202A && code <= 0x202E)
+		|| (code >= 0x2066 && code <= 0x2069);
 }
 
 } // namespace
@@ -827,11 +835,6 @@ bool DocumentData::isPatternWallPaperSVG() const {
 	return isWallPaper() && hasMimeType(u"application/x-tgwallpattern"_q);
 }
 
-bool DocumentData::isSvgImage() const {
-	return hasMimeType(u"image/svg+xml"_q)
-		|| _filename.endsWith(u".svg"_q, Qt::CaseInsensitive);
-}
-
 bool DocumentData::isPremiumSticker() const {
 	if (!(_flags & Flag::PremiumSticker)) {
 		return false;
@@ -913,10 +916,6 @@ bool DocumentData::hasVideoThumbnail() const {
 
 bool DocumentData::videoThumbnailLoading() const {
 	return _videoThumbnail.loader != nullptr;
-}
-
-bool DocumentData::videoThumbnailFailed() const {
-	return (_videoThumbnail.flags & Data::CloudFile::Flag::Failed);
 }
 
 void DocumentData::loadVideoThumbnail(Data::FileOrigin origin) {
@@ -1181,18 +1180,10 @@ void DocumentData::setFileName(const QString &remoteFileName) {
 	// We don't want LTR/RTL mark/embedding/override/isolate chars
 	// in filenames, because they introduce a security issue, when
 	// an executable "Fil[x]gepj.exe" may look like "Filexe.jpeg".
-	QChar controls[] = {
-		QChar(0x200E), // LTR Mark
-		QChar(0x200F), // RTL Mark
-		QChar(0x202A), // LTR Embedding
-		QChar(0x202B), // RTL Embedding
-		QChar(0x202D), // LTR Override
-		QChar(0x202E), // RTL Override
-		QChar(0x2066), // LTR Isolate
-		QChar(0x2067), // RTL Isolate
-	};
-	for (const auto &ch : controls) {
-		_filename = std::move(_filename).replace(ch, "_");
+	for (auto &ch : _filename) {
+		if (IsBidiControl(ch)) {
+			ch = '_';
+		}
 	}
 	_nameType = Core::DetectNameType(_filename);
 }
@@ -1293,7 +1284,16 @@ void DocumentData::save(
 		return;
 	} else {
 		status = FileReady;
-		auto reader = owner().streaming().sharedReader(this, origin, true);
+		auto reader = std::shared_ptr<Media::Streaming::Reader>();
+		if (fromCloud != LoadFromLocalOnly
+			|| !isVideoMessage()
+			|| supportsStreaming()) {
+			auto &streaming = owner().streaming();
+			reader = streaming.takeFailedReader(this);
+			if (!reader) {
+				reader = streaming.sharedReader(this, origin, true);
+			}
+		}
 		if (reader) {
 			_loader = createStreamedDownloader(
 				std::move(reader),
@@ -1491,10 +1491,6 @@ QString DocumentData::filepath(bool check) const {
 	return (check && _location.name().isEmpty())
 		? QString()
 		: location(check).name();
-}
-
-bool DocumentData::saveFromData() {
-	return !filepath(true).isEmpty() || saveFromDataChecked();
 }
 
 bool DocumentData::saveFromDataSilent() {

@@ -61,7 +61,6 @@ select {
 	--title-fg: #000000;
 	--title-control-fg: rgba(0, 0, 0, 0.64);
 	--title-control-ripple: rgba(0, 0, 0, 0.064);
-	--footer-fg: rgba(0, 0, 0, 0.55);
 	--button-ripple: rgba(0, 0, 0, 0.14);
 	--menu-bg: #ffffff;
 	--menu-fg: #000000;
@@ -254,7 +253,6 @@ select {
 #footer {
 	display: none;
 	flex: 0 0 auto;
-	color: var(--footer-fg);
 	padding: var(--shell-pad-bottom)
 		var(--shell-pad-right)
 		var(--shell-pad-bottom)
@@ -264,17 +262,6 @@ select {
 #footer.visible {
 	display: flex;
 	flex-direction: column;
-}
-#disclosure {
-	display: none;
-	text-align: center;
-	font-size: 12px;
-	line-height: 16px;
-	padding: 0 4px;
-	word-break: break-word;
-}
-#disclosure.visible {
-	display: block;
 }
 #buttons-wrap {
 	display: none;

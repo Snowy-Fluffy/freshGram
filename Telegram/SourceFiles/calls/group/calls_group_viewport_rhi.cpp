@@ -9,15 +9,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
 
-#include "calls/group/calls_group_viewport_tile.h"
 #include "calls/group/calls_group_members_row.h"
-#include "webrtc/webrtc_video_track.h"
-#include "media/view/media_view_pip.h"
-#include "media/streaming/media_streaming_utility.h"
-#include "ui/rhi/rhi_shader.h"
-#include "ui/painter.h"
+#include "calls/group/calls_group_viewport_tile.h"
 #include "data/data_peer.h"
 #include "lang/lang_keys.h"
+#include "media/view/media_view_pip.h"
+#include "ui/rhi/rhi_shader.h"
+#include "ui/painter.h"
+#include "webrtc/webrtc_video_track.h"
+
 #include "styles/style_calls.h"
 #include "styles/style_media_view.h"
 
@@ -29,17 +29,16 @@ namespace {
 using namespace Ui::GL;
 
 constexpr auto kNoiseTextureSize = 256;
-constexpr auto kBlurTextureSizeFactor = 4.;
 constexpr auto kBlurOpacity = 0.65f;
 
 // The NDC Y flip stays at offset 12 in every block, see NdcFlipY().
 struct GroupFrameUniforms {
 	float viewport[2];
-	float _pad0;
-	float flipY;
+	float _pad0 = 0.;
+	float flipY = 0.;
 	float frameBg[4];
 	float shadow[4];
-	float paused;
+	float paused = 0.;
 	float _pad1[3];
 	float roundRect[4];
 	float radiusOutline[2];
@@ -50,15 +49,15 @@ struct GroupFrameUniforms {
 static_assert(sizeof(GroupFrameUniforms) == 128);
 
 struct BlurUniforms {
-	float texelOffset;
+	float texelOffset = 0.;
 	float _pad[3];
 };
 static_assert(sizeof(BlurUniforms) == 16);
 
 struct ImageUniforms {
 	float viewport[2];
-	float g_opacity;
-	float flipY;
+	float g_opacity = 0.;
+	float flipY = 0.;
 };
 static_assert(sizeof(ImageUniforms) == 16);
 
@@ -82,50 +81,6 @@ static_assert(sizeof(ImageUniforms) == 16);
 		-1.f,  1.f * flipY, 0.f, 0.f,
 		 1.f,  1.f * flipY, 1.f, 0.f,
 	} };
-}
-
-[[nodiscard]] bool UseExpandForCamera(QSize original, QSize viewport) {
-	using namespace ::Media::Streaming;
-	return DecideFrameResize(viewport, original).expanding;
-}
-
-[[nodiscard]] QSize NonEmpty(QSize size) {
-	return QSize(std::max(size.width(), 1), std::max(size.height(), 1));
-}
-
-[[nodiscard]] QSize CountBlurredSize(
-		QSize unscaled,
-		QSize outer,
-		float factor) {
-	factor *= kBlurTextureSizeFactor;
-	const auto area = outer / int(base::SafeRound(factor * cScale() / 100));
-	const auto scaled = unscaled.scaled(area, Qt::KeepAspectRatio);
-	return (scaled.width() > unscaled.width()
-		|| scaled.height() > unscaled.height())
-		? unscaled
-		: NonEmpty(scaled);
-}
-
-[[nodiscard]] QSize InterpolateScaledSize(
-		QSize unscaled,
-		QSize size,
-		float64 ratio) {
-	if (ratio == 0.) {
-		return NonEmpty(unscaled.scaled(size, Qt::KeepAspectRatio));
-	} else if (ratio == 1.) {
-		return NonEmpty(unscaled.scaled(
-			size,
-			Qt::KeepAspectRatioByExpanding));
-	}
-	const auto notExpanded = NonEmpty(unscaled.scaled(
-		size,
-		Qt::KeepAspectRatio));
-	const auto expanded = NonEmpty(unscaled.scaled(
-		size,
-		Qt::KeepAspectRatioByExpanding));
-	return QSize(
-		anim::interpolate(notExpanded.width(), expanded.width(), ratio),
-		anim::interpolate(notExpanded.height(), expanded.height(), ratio));
 }
 
 [[nodiscard]] std::array<std::array<float, 2>, 4> CountTexCoords(
@@ -1584,7 +1539,7 @@ void Viewport::RendererRhi::drawControls(
 
 	auto drawRasterOverlay = [&](
 			QRect rect,
-			Fn<void(Painter&)> method,
+			Fn<void(QPainter&)> method,
 			float opacity) {
 		paintUsingRaster(rect, std::move(method), opacity);
 	};
@@ -1602,7 +1557,7 @@ void Viewport::RendererRhi::drawControls(
 		const auto pauseIconTop = !_owner->wide()
 			? (y + (height - st::groupCallPaused.height()) / 2)
 			: (pausedSpace < 3 * st::semiboldFont->height)
-			? (pausedSpace / 3)
+			? (y + (pausedSpace / 3))
 			: std::min(
 				y + (height / 2) - pauseIconSkip,
 				(nameTop
@@ -1614,13 +1569,14 @@ void Viewport::RendererRhi::drawControls(
 			pauseIconTop,
 			st::groupCallPaused.width(),
 			st::groupCallPaused.height());
-		drawRasterOverlay(iconRect, [&](Painter &p) {
+		const auto paintIcon = [&](QPainter &p) {
 			st::groupCallPaused.paint(
 				p,
 				iconRect.x(),
 				iconRect.y(),
 				width);
-		}, float(paused));
+		};
+		drawRasterOverlay(iconRect, paintIcon, float(paused));
 
 		if (_owner->wide()) {
 			const auto pauseTextTop =
@@ -1638,21 +1594,22 @@ void Viewport::RendererRhi::drawControls(
 				pauseTextTop,
 				textWidth,
 				st::semiboldFont->height);
-			drawRasterOverlay(textRect, [&](Painter &p) {
+			const auto paintText = [&](QPainter &p) {
 				p.setPen(st::groupCallVideoTextFg);
 				p.setFont(st::semiboldFont);
 				p.drawText(
 					textRect,
 					pausedText,
 					style::al_top);
-			}, float(paused));
+			};
+			drawRasterOverlay(textRect, paintText, float(paused));
 		}
 	}
 
 	if (pinVisible) {
 		const auto pinInner = tile->pinInner();
 		const auto pinRect = pinInner.translated(x, y);
-		drawRasterOverlay(pinRect, [&](Painter &p) {
+		const auto paintPin = [&](QPainter &p) {
 			auto hq = PainterHighQualityEnabler(p);
 			VideoTile::PaintPinButton(
 				p,
@@ -1662,11 +1619,12 @@ void Viewport::RendererRhi::drawControls(
 				_owner->widget()->width(),
 				&_pinBackground,
 				&_pinIcon);
-		}, 1.f);
+		};
+		drawRasterOverlay(pinRect, paintPin, 1.f);
 
 		const auto backInner = tile->backInner();
 		const auto backRect = backInner.translated(x, y);
-		drawRasterOverlay(backRect, [&](Painter &p) {
+		const auto paintBack = [&](QPainter &p) {
 			auto hq = PainterHighQualityEnabler(p);
 			VideoTile::PaintBackButton(
 				p,
@@ -1674,7 +1632,8 @@ void Viewport::RendererRhi::drawControls(
 				backRect.y(),
 				_owner->widget()->width(),
 				&_pinBackground);
-		}, 1.f);
+		};
+		drawRasterOverlay(backRect, paintBack, 1.f);
 	}
 
 	if (nameVisible) {
@@ -1691,12 +1650,13 @@ void Viewport::RendererRhi::drawControls(
 			icon.width(),
 			icon.height());
 		if (!muteRect.isEmpty()) {
-			drawRasterOverlay(muteRect, [&](Painter &p) {
+			const auto paintMute = [&](QPainter &p) {
 				row->paintMuteIcon(
 					p,
 					muteRect,
 					MembersRowStyle::Video);
-			}, 1.f);
+			};
+			drawRasterOverlay(muteRect, paintMute, 1.f);
 		}
 
 		const auto hasWidth = width
@@ -1709,7 +1669,7 @@ void Viewport::RendererRhi::drawControls(
 			hasWidth,
 			st::semiboldFont->height);
 		if (!nameRect.isEmpty()) {
-			drawRasterOverlay(nameRect, [&](Painter &p) {
+			const auto paintName = [&](QPainter &p) {
 				p.setPen(st::groupCallVideoTextFg);
 				row->name().drawLeftElided(
 					p,
@@ -1717,14 +1677,15 @@ void Viewport::RendererRhi::drawControls(
 					nameRect.y(),
 					nameRect.width(),
 					nameRect.x() + nameRect.width());
-			}, 1.f);
+			};
+			drawRasterOverlay(nameRect, paintName, 1.f);
 		}
 	}
 }
 
 void Viewport::RendererRhi::paintUsingRaster(
 		QRect rect,
-		Fn<void(Painter&)> method,
+		Fn<void(QPainter&)> method,
 		float opacity) {
 	if (!_initialized) {
 		return;
@@ -1738,7 +1699,7 @@ void Viewport::RendererRhi::paintUsingRaster(
 	raster.setDevicePixelRatio(_factor);
 	raster.fill(Qt::transparent);
 	{
-		auto painter = Painter(&raster);
+		auto painter = QPainter(&raster);
 		painter.translate(-rect.topLeft());
 		method(painter);
 	}
@@ -1874,7 +1835,7 @@ void Viewport::RendererRhi::ensureButtonsImage() {
 	image.fill(Qt::transparent);
 	image.setDevicePixelRatio(_ifactor);
 	{
-		auto p = Painter(&image);
+		auto p = QPainter(&image);
 		auto hq = PainterHighQualityEnabler(p);
 
 		_pinOn = QRect(QPoint(), pinOnSize * _ifactor);

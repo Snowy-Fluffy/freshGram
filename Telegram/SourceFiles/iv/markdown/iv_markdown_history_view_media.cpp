@@ -7,12 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/markdown/iv_markdown_history_view_media.h"
 
-#include "iv/markdown/iv_markdown_article.h"
-#include "base/unixtime.h"
 #include "base/flat_set.h"
+#include "base/unixtime.h"
+#include "iv/markdown/iv_markdown_article.h"
 #include "iv/markdown/iv_markdown_media_block.h"
 #include "iv/markdown/iv_markdown_slideshow_chrome.h"
 
+#include <QtGui/QPainter>
 #include <QtCore/QDate>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
@@ -23,9 +24,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <unordered_set>
 
 #include "settings.h"
-#include "ui/effects/animations.h"
-#include "ui/image/image_location.h"
-#include "data/data_types.h"
+
+// History headers use rtl() from settings.h.
 #include "data/data_auto_download.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
@@ -34,24 +34,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
 #include "data/data_session.h"
-#include "history/history.h"
-#include "history/history_item.h"
+#include "data/data_types.h"
 #include "history/admin_log/history_admin_log_item.h"
-#include "history/history_location_manager.h"
-#include "history/view/history_view_cursor_state.h"
-#include "history/history_view_top_toast.h"
-#include "history/view/history_view_element.h"
-#include "history/view/history_view_message.h"
 #include "history/view/media/history_view_media.h"
 #include "history/view/media/history_view_media_grouped.h"
+#include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_element.h"
+#include "history/view/history_view_message.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/history_location_manager.h"
+#include "history/history_view_top_toast.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
-#include "ui/basic_click_handlers.h"
-#include "window/window_session_controller.h"
-
 #include "rpl/event_stream.h"
 #include "rpl/filter.h"
 #include "rpl/lifetime.h"
+#include "ui/effects/animations.h"
+#include "ui/image/image_location.h"
+#include "ui/basic_click_handlers.h"
+#include "window/window_session_controller.h"
 
 #include <utility>
 
@@ -295,7 +297,7 @@ public:
 	[[nodiscard]] int firstLineBaseline() const override;
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context) const override;
 
 	[[nodiscard]] ClickHandlerPtr linkAt(QPoint point) const override;
@@ -372,6 +374,7 @@ private:
 	int _requestedWidth = 0;
 	bool _supported = false;
 	MediaBlockHost *_registeredBridgeHost = nullptr;
+
 };
 
 IvHistoryViewBlock::IvHistoryViewBlock(
@@ -456,7 +459,7 @@ int IvHistoryViewBlock::firstLineBaseline() const {
 }
 
 void IvHistoryViewBlock::paint(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context) const {
 	if (!_media || _geometry.isEmpty() || !alive()) {
 		return;
@@ -796,7 +799,7 @@ public:
 	[[nodiscard]] int firstLineBaseline() const override;
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context) const override;
 
 	[[nodiscard]] ClickHandlerPtr linkAt(QPoint point) const override;
@@ -879,20 +882,20 @@ private:
 	[[nodiscard]] IvHistoryViewHit resolveHit(QPoint point) const;
 
 	void paintSlide(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context,
 		QRect visible,
 		not_null<HistoryView::Media*> media,
 		int shift) const;
 
 	void paintFrame(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context,
 		QRect visible,
 		const style::MarkdownGroupedMedia &st) const;
 
 	void paintRoundedFrame(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context,
 		QRect visible,
 		const style::MarkdownGroupedMedia &st,
@@ -1718,7 +1721,7 @@ bool IvHistoryViewSlideshowBlock::probeSupport() {
 }
 
 void IvHistoryViewSlideshowBlock::paintSlide(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context,
 		QRect visible,
 		not_null<HistoryView::Media*> media,
@@ -1733,7 +1736,7 @@ void IvHistoryViewSlideshowBlock::paintSlide(
 }
 
 void IvHistoryViewSlideshowBlock::paintFrame(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context,
 		QRect visible,
 		const style::MarkdownGroupedMedia &st) const {
@@ -1791,7 +1794,8 @@ void IvHistoryViewSlideshowBlock::paintFrame(
 	}
 
 	if (_slides.size() >= 2) {
-		if (!_previousRect.isEmpty()) {
+		if (!_previousRect.isEmpty()
+			&& !context.suppressInteractiveControls) {
 			const auto active = ClickHandler::showAsActive(_previousLink)
 				|| ClickHandler::showAsPressed(_previousLink);
 			PaintRoundButton(
@@ -1800,7 +1804,7 @@ void IvHistoryViewSlideshowBlock::paintFrame(
 				active ? st.navButtonBgOver : st.navButtonBg,
 				active ? st.navPreviousIconOver : st.navPreviousIcon);
 		}
-		if (!_nextRect.isEmpty()) {
+		if (!_nextRect.isEmpty() && !context.suppressInteractiveControls) {
 			const auto active = ClickHandler::showAsActive(_nextLink)
 				|| ClickHandler::showAsPressed(_nextLink);
 			PaintRoundButton(
@@ -1826,7 +1830,7 @@ void IvHistoryViewSlideshowBlock::paintFrame(
 }
 
 void IvHistoryViewSlideshowBlock::paintRoundedFrame(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context,
 		QRect visible,
 		const style::MarkdownGroupedMedia &st,
@@ -1838,13 +1842,11 @@ void IvHistoryViewSlideshowBlock::paintRoundedFrame(
 	}
 	_frameCache.setDevicePixelRatio(ratio);
 	_frameCache.fill(Qt::transparent);
-	auto q = Painter(&_frameCache);
+	auto q = QPainter(&_frameCache);
 	q.setFont(p.font());
 	q.setPen(p.pen());
 	q.setBrush(p.brush());
 	q.setRenderHints(p.renderHints());
-	q.setInactive(p.inactive());
-	q.setTextPalette(p.textPalette());
 	q.translate(-_geometry.topLeft());
 	q.setClipRect(visible);
 	paintFrame(q, context, visible, st);
@@ -1854,7 +1856,7 @@ void IvHistoryViewSlideshowBlock::paintRoundedFrame(
 }
 
 void IvHistoryViewSlideshowBlock::paint(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context) const {
 	const auto media = activeMedia();
 	if (!media || _geometry.isEmpty()) {

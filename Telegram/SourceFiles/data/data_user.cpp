@@ -9,10 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_credits.h"
 #include "api/api_global_privacy.h"
+#include "api/api_peer_photo.h"
 #include "api/api_sensitive_content.h"
 #include "api/api_share_themes.h"
 #include "api/api_statistics.h"
 #include "api/api_text_entities.h"
+#include "apiwrap.h"
 #include "base/timer_rpl.h"
 #include "core/application.h"
 #include "storage/localstorage.h"
@@ -23,22 +25,28 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/business/data_business_common.h"
 #include "data/business/data_business_info.h"
 #include "data/components/credits.h"
+#include "data/notify/data_notify_settings.h"
+#include "data/data_changes.h"
 #include "data/data_cloud_themes.h"
 #include "data/data_forum.h"
 #include "data/data_forum_icons.h"
-#include "data/data_saved_music.h"
-#include "data/data_session.h"
-#include "data/data_changes.h"
 #include "data/data_peer_bot_command.h"
 #include "data/data_photo.h"
+#include "data/data_saved_music.h"
+#include "data/data_session.h"
 #include "data/data_stories.h"
+#include "data/data_user_wallet_card.h"
 #include "data/data_wall_paper.h"
-#include "data/notify/data_notify_settings.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "api/api_peer_photo.h"
-#include "apiwrap.h"
 #include "lang/lang_keys.h"
+#include "main/main_app_config.h"
+#include "main/main_session.h"
+#include "storage/localstorage.h"
+#include "storage/storage_account.h"
+#include "storage/storage_user_photos.h"
+#include "wallet/wallet_own_card.h"
+#include "wallet/wallet_session.h"
 #include "window/notifications_manager.h"
 
 #include "ayu/ayu_settings.h"
@@ -137,6 +145,14 @@ void BotInfo::setInlineReturnTo(Dialogs::EntryState state) {
 
 Dialogs::EntryState BotInfo::inlineReturnTo() const {
 	return _inlineReturnThread ? _inlineReturnTo : Dialogs::EntryState();
+}
+
+rpl::producer<> BotInfo::profileWidgetDataChanges() const {
+	return _profileWidgetDataChanges.events();
+}
+
+void BotInfo::notifyProfileWidgetDataChanged() {
+	_profileWidgetDataChanges.fire({});
 }
 
 Data::LastseenStatus LastseenFromMTP(
@@ -243,16 +259,31 @@ void UserData::setPeerGiftsCount(int count) {
 	}
 }
 
-bool UserData::hasPrivateForwardName() const {
-	return !_privateForwardName.isEmpty();
+const std::optional<QString> &UserData::gramAddress() const {
+	return _gramAddress;
 }
 
-QString UserData::privateForwardName() const {
-	return _privateForwardName;
+void UserData::setGramAddress(QString address) {
+	_gramAddress = std::move(address);
 }
 
-void UserData::setPrivateForwardName(const QString &name) {
-	_privateForwardName = name;
+const Data::WalletCard *UserData::walletCard() const {
+	return _walletCard.get();
+}
+
+void UserData::setWalletCard(std::optional<Data::WalletCard> card) {
+	if ((!card && !_walletCard)
+		|| (card && _walletCard && *card == *_walletCard)) {
+		return;
+	}
+	if (!card) {
+		_walletCard = nullptr;
+	} else if (_walletCard) {
+		*_walletCard = std::move(*card);
+	} else {
+		_walletCard = std::make_unique<Data::WalletCard>(std::move(*card));
+	}
+	session().changes().peerUpdated(this, UpdateFlag::WalletCard);
 }
 
 bool UserData::hasActiveStories() const {
@@ -325,6 +356,44 @@ void UserData::setStarRefProgram(StarRefProgram program) {
 		session().changes().peerUpdated(
 			this,
 			Data::PeerUpdate::Flag::StarRefProgram);
+	}
+}
+
+const BotProfileWidget *UserData::botProfileWidget() const {
+	return botInfo ? botInfo->profileWidget.get() : nullptr;
+}
+
+void UserData::setBotProfileWidget(std::optional<BotProfileWidget> widget) {
+	const auto info = botInfo.get();
+	if (!info) {
+		return;
+	} else if (isInaccessible()) {
+		widget = std::nullopt;
+	}
+	auto &current = info->profileWidget;
+	const auto dataOnly = widget
+		&& current
+		&& widget->sameDefinition(*current);
+	if (dataOnly) {
+		widget->revision = current->revision;
+	} else if (widget) {
+		widget->revision = ++info->profileWidgetRevision;
+	}
+	if ((!widget && !current)
+		|| (widget && current && *widget == *current)) {
+		return;
+	}
+	if (!widget) {
+		current = nullptr;
+	} else if (current) {
+		*current = std::move(*widget);
+	} else {
+		current = std::make_unique<BotProfileWidget>(std::move(*widget));
+	}
+	if (dataOnly) {
+		info->notifyProfileWidgetDataChanged();
+	} else {
+		session().changes().peerUpdated(this, UpdateFlag::BotProfileWidget);
 	}
 }
 
@@ -520,6 +589,7 @@ void UserData::setBotInfo(const MTPBotInfo &info) {
 			botInfo.get(),
 			d.vmenu_button());
 		botInfo->inited = true;
+		botInfo->hasPreviewMedias = d.is_has_preview_medias();
 
 		const auto privacy = qs(d.vprivacy_policy_url().value_or_empty());
 		const auto privacyChanged = (botInfo->privacyPolicyUrl != privacy);
@@ -580,6 +650,7 @@ void UserData::setAccessHash(uint64 accessHash) {
 		_accessHash = 0;
 		_flags.add(Flag::Deleted);
 		invalidateEmptyUserpic();
+		setBotProfileWidget(std::nullopt);
 	} else {
 		_accessHash = accessHash;
 	}
@@ -607,6 +678,9 @@ void UserData::setFlags(UserDataFlags which) {
 		}
 	}
 	_flags.set((flags() & Flag::Self) | (which & ~Flag::Self));
+	if ((diff & Flag::Deleted) && isInaccessible()) {
+		setBotProfileWidget(std::nullopt);
+	}
 	if (diff & Flag::Forum) {
 		if (const auto history = this->owner().historyLoaded(this)) {
 			if (diff & Flag::Forum) {
@@ -764,10 +838,6 @@ Data::StarsRating UserData::starsRating() const {
 	return _starsRating;
 }
 
-bool UserData::canAddContact() const {
-	return canShareThisContact() && !isContact();
-}
-
 bool UserData::canShareThisContactFast() const {
 	return !_phone.isEmpty();
 }
@@ -840,6 +910,18 @@ bool UserData::isContact() const {
 	return (contactStatus() == ContactStatus::Contact);
 }
 
+bool UserData::isCloseFriend() const {
+	return (flags() & UserDataFlag::CloseFriend);
+}
+
+void UserData::setIsCloseFriend(bool is) {
+	if (is) {
+		addFlags(UserDataFlag::CloseFriend);
+	} else {
+		removeFlags(UserDataFlag::CloseFriend);
+	}
+}
+
 UserData::CallsStatus UserData::callsStatus() const {
 	return _callsStatus;
 }
@@ -907,7 +989,9 @@ void UserData::setNote(const TextWithEntities &note) {
 
 namespace Data {
 
-void ApplyUserUpdate(not_null<UserData*> user, const MTPDuserFull &update) {
+void ApplyUserUpdate(
+		not_null<UserData*> user,
+		const MTPDuserFull &update) {
 	const auto profilePhoto = update.vprofile_photo()
 		? user->owner().processPhoto(*update.vprofile_photo()).get()
 		: nullptr;
@@ -938,11 +1022,16 @@ void ApplyUserUpdate(not_null<UserData*> user, const MTPDuserFull &update) {
 		user->setBotInfo(*info);
 	} else {
 		user->setBotInfoVersion(-1);
+		if (const auto info = user->botInfo.get()) {
+			info->hasPreviewMedias = false;
+		}
 	}
 	if (const auto info = user->botInfo.get()) {
 		info->canManageEmojiStatus = update.is_bot_can_manage_emoji_status();
 		user->setStarRefProgram(
 			Data::ParseStarRefProgram(update.vstarref_program()));
+		user->setBotProfileWidget(
+			Data::ParseBotProfileWidget(update.vbot_profile_widget()));
 	}
 	if (const auto pinned = update.vpinned_msg_id()) {
 		SetTopPinnedMessageId(user, pinned->v);
@@ -1004,8 +1093,6 @@ void ApplyUserUpdate(not_null<UserData*> user, const MTPDuserFull &update) {
 		user->setThemeToken(QString());
 	}
 	user->setTranslationDisabled(update.is_translations_disabled());
-	user->setPrivateForwardName(
-		update.vprivate_forward_name().value_or_empty());
 
 	if (const auto info = user->botInfo.get()) {
 		const auto group = update.vbot_group_admin_rights()
@@ -1142,6 +1229,16 @@ void ApplyUserUpdate(not_null<UserData*> user, const MTPDuserFull &update) {
 		update.is_noforwards_my_enabled(),
 		update.is_noforwards_peer_enabled());
 
+	const auto card = update.vwallet_card();
+	auto parsed = card
+		? std::optional(ParseWalletCard(&user->session(), *card))
+		: std::nullopt;
+	if (user->isSelf()) {
+		user->session().wallet().ownCard().applyFullUserCard(std::move(parsed));
+	} else {
+		user->setWalletCard(std::move(parsed));
+	}
+
 	user->session().api().shareThemes().apply(user, update.vshare_theme());
 
 	user->fullUpdated();
@@ -1159,6 +1256,25 @@ StarRefProgram ParseStarRefProgram(const MTPStarRefProgram *program) {
 		data.vdaily_revenue_per_user());
 	result.endDate = data.vend_date().value_or_empty();
 	return result;
+}
+
+std::optional<BotProfileWidget> ParseBotProfileWidget(
+		const MTPBotProfileWidget *widget) {
+	if (!widget) {
+		return std::nullopt;
+	}
+	const auto &data = widget->data();
+	const auto chat = data.vchat_data();
+	const auto shared = data.vpublic_data();
+	const auto hash = data.vpublic_data_hash();
+	return BotProfileWidget{
+		.payload = data.vpayload().v,
+		.chatData = chat ? std::make_optional(chat->v) : std::nullopt,
+		.publicData = shared ? std::make_optional(shared->v) : std::nullopt,
+		.publicDataHash = hash ? std::make_optional(hash->v) : std::nullopt,
+		.canQuery = data.is_can_query(),
+		.backgroundQuery = data.is_background_query(),
+	};
 }
 
 Ui::BotVerifyDetails ParseBotVerifyDetails(const MTPBotVerification *info) {

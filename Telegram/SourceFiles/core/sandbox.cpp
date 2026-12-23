@@ -8,10 +8,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/sandbox.h"
 
 #include "base/platform/base_platform_info.h"
+#include "base/platform/base_platform_process.h"
 #include "platform/platform_specific.h"
 #include "mainwidget.h"
 #include "mainwindow.h"
 #include "storage/localstorage.h"
+#include "tgw/tgw_runtime.h"
 #include "window/notifications_manager.h"
 #include "window/window_controller.h"
 #include "core/crash_reports.h"
@@ -29,11 +31,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/qthelp_url.h"
 #include "base/qthelp_regex.h"
 #include "ui/ui_utility.h"
+#include "ui/window_palette.h"
 #include "ui/effects/animations.h"
+#include "ui/style/style_core_palette.h"
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 #include "platform/mac/global_menu_mac.h"
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 
 #include <QtCore/QLockFile>
 #include <QtGui/QSessionManager>
@@ -114,9 +118,9 @@ bool Sandbox::QuitOnStartRequested = false;
 Sandbox::Sandbox(int &argc, char **argv)
 : QApplication(argc, argv)
 , _mainThreadId(QThread::currentThreadId()) {
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	Platform::CreateGlobalMenu();
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 }
 
 int Sandbox::start() {
@@ -264,7 +268,7 @@ int Sandbox::stopRunningInstance() {
 void Sandbox::QuitWhenStarted() {
 	if (!QApplication::instance() || !Instance()._started) {
 		QuitOnStartRequested = true;
-	} else {
+	} else if (!Tgw::Runtime::IsExitPrevent(QuitWhenStarted)) {
 		// WHY: quit() on macOS since Qt 6.0 routes through [NSApp terminate:],
 		// and since Qt 6.7 even exit() emits aboutToQuit synchronously, which
 		// destroys windows mid-dispatch. So exit(0), deferred one loop tick.
@@ -332,8 +336,7 @@ void Sandbox::setupScreenScale() {
 
 	const auto screen = Sandbox::primaryScreen();
 	const auto dpi = screen->logicalDotsPerInch();
-	const auto basePair = screen->handle()->logicalBaseDpi();
-	const auto base = (basePair.first + basePair.second) * 0.45;
+	const auto base = style::BaseDpi() * 0.9;
 	const auto screenScaleExact = dpi / base;
 	const auto screenScale = int(base::SafeRound(screenScaleExact * 20)) * 5;
 	LOG(("Primary screen DPI: %1, Base: %2.").arg(dpi).arg(base));
@@ -352,17 +355,18 @@ void Sandbox::setupScreenScale() {
 }
 
 Sandbox::~Sandbox() {
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	Platform::DestroyGlobalMenu();
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 }
 
 bool Sandbox::event(QEvent *e) {
 	if (e->type() == QEvent::Quit) {
-		if (Quitting()) {
+		if (!Quitting()) {
+			Quit(QuitReason::QtQuitEvent);
+		} else if (!Tgw::Runtime::IsExitPrevent(QuitWhenStarted)) {
 			return QCoreApplication::event(e);
 		}
-		Quit(QuitReason::QtQuitEvent);
 		e->ignore();
 		return false;
 	} else if (e->type() == QEvent::Close) {
@@ -563,6 +567,11 @@ void Sandbox::readClients() {
 		return (i != _localClients.end()) ? &*i : nullptr;
 	};
 	QList<QUrl> startUrls;
+	struct Reply {
+		QLocalSocket *socket = nullptr;
+		bool activationRequired = false;
+	};
+	auto replies = std::vector<Reply>();
 	for (const auto socket : sockets) {
 		const auto client = findClient(socket);
 		if (!client) {
@@ -653,17 +662,33 @@ void Sandbox::readClients() {
 						|| StartUrlRequiresActivate(url.toString());
 				}
 			}
-			const auto processId = QApplication::applicationPid();
-			const auto windowId = activationRequired
-				? execExternal("show")
-				: 0;
-			const auto response = u"RES:%1_%2;"_q.arg(processId).arg(windowId).toLatin1();
-			socket->write(response.data(), response.size());
+			replies.push_back({ socket, activationRequired });
 		}
 	}
 	cRefStartUrls() << base::take(startUrls);
-	if (_application) {
-		_application->checkStartUrls();
+	const auto activated = _application
+		? _application->checkStartUrlsActivating()
+		: QPointer<QWidget>();
+	auto windowId = std::optional<uint64>();
+	const auto activate = [&] {
+		if (!windowId) {
+			if (const auto window = activated.data()) {
+				windowId = Platform::ActivationWindowId(window);
+				base::Platform::ActivateThisProcessWindow(window->winId());
+			} else {
+				windowId = execExternal("show");
+			}
+		}
+		return *windowId;
+	};
+	const auto processId = QApplication::applicationPid();
+	for (const auto &reply : replies) {
+		if (!findClient(reply.socket)) {
+			continue;
+		}
+		const auto id = reply.activationRequired ? activate() : 0;
+		const auto response = u"RES:%1_%2;"_q.arg(processId).arg(id).toLatin1();
+		reply.socket->write(response.data(), response.size());
 	}
 }
 
@@ -764,6 +789,10 @@ bool Sandbox::notify(QObject *receiver, QEvent *e) {
 	if (QThread::currentThreadId() != _mainThreadId) {
 		return QApplication::notify(receiver, e);
 	}
+	if (e->type() == QEvent::ApplicationDeactivate
+		&& Test::KeepPopupsOnDeactivate()) {
+		return true;
+	}
 
 	const auto wrap = createEventNestingLevel();
 	if (e->type() == QEvent::UpdateRequest) {
@@ -776,6 +805,16 @@ bool Sandbox::notify(QObject *receiver, QEvent *e) {
 		if (!weak) {
 			return true;
 		}
+	}
+	if (e->type() == QEvent::Paint
+		&& Ui::HasWindowPalettes()
+		&& receiver->isWidgetType()) {
+		// WHY: stock widgets read the one main palette at paint, so a window
+		// with its own palette gets it swapped into the main palette's slots
+		// for exactly the duration of each of its widgets' paint events.
+		const auto scope = style::main_palette::Override(
+			Ui::WindowPaletteFor(static_cast<QWidget*>(receiver)));
+		return QApplication::notify(receiver, e);
 	}
 	return QApplication::notify(receiver, e);
 }

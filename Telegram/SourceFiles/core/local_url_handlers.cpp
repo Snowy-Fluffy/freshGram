@@ -75,6 +75,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "iv/iv_instance.h"
+#include "wallet/wallet_panel.h"
+#include "wallet/wallet_ton_connect_link.h"
 #include "apiwrap.h"
 
 #include "styles/style_chat_helpers.h"
@@ -187,34 +189,6 @@ void PersonalChannelController::rowClicked(not_null<PeerListRow*> row) {
 auto PersonalChannelController::chosen() const
 -> rpl::producer<not_null<ChannelData*>> {
 	return _chosen.events();
-}
-
-Window::SessionController *ApplyAccountIndex(
-		not_null<Window::SessionController*> controller,
-		int accountIndex) {
-	if (accountIndex <= 0) {
-		return nullptr;
-	}
-	const auto list = Core::App().domain().orderedAccounts();
-	if (accountIndex > int(list.size())) {
-		return nullptr;
-	}
-	const auto account = list[accountIndex - 1];
-	if (account == &controller->session().account()) {
-		return controller;
-	} else if (const auto window = Core::App().windowFor({ account })) {
-		if (&window->account() != account) {
-			Core::App().domain().maybeActivate(account);
-			if (&window->account() != account) {
-				return nullptr;
-			}
-		}
-		const auto session = window->sessionController();
-		if (session) {
-			return session;
-		}
-	}
-	return nullptr;
 }
 
 void SavePersonalChannel(
@@ -609,6 +583,26 @@ bool SidebarRequested(const QMap<QString, QString> &params) {
 		&& value != u"0"_q;
 }
 
+std::optional<TimeId> VideoTimestampParam(
+		const QMap<QString, QString> &params) {
+	const auto value = params.value(u"t"_q);
+	if (value.isEmpty()) {
+		return std::nullopt;
+	}
+	return ParseVideoTimestamp(value);
+}
+
+bool OpenTonConnectQuery(
+		not_null<Window::SessionController*> controller,
+		const QString &query) {
+	if (const auto link = Wallet::ParseTonConnectLink(query)) {
+		Wallet::OpenTonConnectLink(controller, *link);
+	} else {
+		controller->showToast(tr::lng_wallet_send_link_invalid(tr::now));
+	}
+	return true;
+}
+
 bool ResolveContactToken(
 		Window::SessionController *controller,
 		const Match &match,
@@ -645,17 +639,22 @@ bool ResolveUsernameOrPhone(
 		match->captured(1),
 		qthelp::UrlParamNameTransform::ToLower);
 
-	if (params.contains(u"acc"_q)) {
-		const auto switched = ApplyAccountIndex(
-			controller,
-			params.value(u"acc"_q).toInt());
-		if (switched) {
-			controller = switched;
-		} else {
-			controller->showToast(u"Could not activate account %1."_q.arg(
-				params.value(u"acc"_q)));
-			return false;
+	if (!params.value(u"domain"_q).compare(
+			u"sendgrams"_q,
+			Qt::CaseInsensitive)) {
+		const auto query = Wallet::TonConnectStartParamQuery(
+			params.value(u"startapp"_q));
+		if (query) {
+			return OpenTonConnectQuery(controller, *query);
 		}
+	}
+
+	// Any parameter, like start or startapp, still goes to the bot.
+	if (params.size() == 1
+		&& Wallet::OpenWalletInsteadOfOldBot(
+			controller,
+			params.value(u"domain"_q))) {
+		return true;
 	}
 
 	const auto domainParam = params.value(u"domain"_q);
@@ -759,7 +758,6 @@ bool ResolveUsernameOrPhone(
 	const auto threadParam = params.value(u"thread"_q);
 	const auto threadId = topicId ? topicId : threadParam.toInt();
 	const auto gameParam = params.value(u"game"_q);
-	const auto videot = params.value(u"t"_q);
 	const auto pollOption = PollOptionFromLink(
 		params.value(u"option"_q));
 	if (params.contains(u"direct"_q)) {
@@ -786,9 +784,7 @@ bool ResolveUsernameOrPhone(
 		.giftCollectionId = giftCollectionId,
 		.sharedMediaTab = sharedMediaTab,
 		.sidebar = SidebarRequested(params),
-		.videoTimestamp = (!videot.isEmpty()
-			? ParseVideoTimestamp(videot)
-			: std::optional<TimeId>()),
+		.videoTimestamp = VideoTimestampParam(params),
 		.text = params.value(u"text"_q),
 		.repliesInfo = commentId
 			? Window::RepliesByLinkInfo{
@@ -867,6 +863,7 @@ bool ResolvePrivatePost(
 		.pollOption = pollOption,
 		.sharedMediaTab = ParseSharedMediaType(params.value(u"tab"_q)),
 		.sidebar = SidebarRequested(params),
+		.videoTimestamp = VideoTimestampParam(params),
 		.repliesInfo = commentId
 			? Window::RepliesByLinkInfo{
 				Window::CommentId{ commentId }
@@ -942,7 +939,9 @@ bool OpenMediaTimestamp(
 				context ? context->topicRootId() : MsgId(0),
 				context ? context->sublistPeerId() : PeerId(0),
 				false,
-				time));
+				time,
+				false,
+				true));
 		} else if (document->isSong() || document->isVoiceMessage()) {
 			session->local().setMediaLastPlaybackPosition(documentId, time);
 			Media::Player::instance()->play({ document, itemId });
@@ -971,15 +970,6 @@ bool ShowInviteLink(
 		.iconLottieSize = st::toastLottieIconSize,
 	});
 	return true;
-}
-
-bool OpenExternalLink(
-		Window::SessionController *controller,
-		const Match &match,
-		const QVariant &context) {
-	return Ui::Integration::Instance().handleUrlClick(
-		match->captured(1),
-		context);
 }
 
 bool CopyPeerId(
@@ -1819,6 +1809,28 @@ bool ResolveTonSettings(
 	return true;
 }
 
+bool ResolveSendGrams(
+		Window::SessionController *controller,
+		const Match &match,
+		const QVariant &context) {
+	if (!controller) {
+		return false;
+	}
+	const auto params = url_parse_params(
+		match->captured(1).mid(1),
+		qthelp::UrlParamNameTransform::ToLower);
+	const auto query = Wallet::TonConnectStartParamQuery(
+		params.value(u"startapp"_q));
+	if (query) {
+		return OpenTonConnectQuery(controller, *query);
+	}
+	Wallet::OpenSendGramsLink(
+		controller,
+		params.value(u"to"_q),
+		params.value(u"amount"_q));
+	return true;
+}
+
 bool ResolveOAuth(
 		Window::SessionController *controller,
 		const Match &match,
@@ -1845,8 +1857,12 @@ bool ResolveOAuth(
 
 bool TryRouterForLocalUrl(
 		Window::SessionController *controller,
-		const QString &command) {
-	return DeepLinks::Router::Instance().tryHandle(controller, command);
+		const QString &command,
+		const QVariant &context) {
+	return DeepLinks::Router::Instance().tryHandle(
+		controller,
+		command,
+		context.value<ClickHandlerContext>().preview);
 }
 
 const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
@@ -1968,6 +1984,10 @@ const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
 			ResolveTonSettings
 		},
 		{
+			u"^sendgrams/?(\\?.+)?(#|$)"_q,
+			ResolveSendGrams
+		},
+		{
 			u"^oauth/?\\?(.+)(#|$)"_q,
 			ResolveOAuth
 		},
@@ -2012,10 +2032,6 @@ const std::vector<LocalUrlHandler> &InternalUrlHandlers() {
 		{
 			u"^show_invite_link/?\\?link=([a-zA-Z0-9_\\+\\/\\=\\-]+)(&|$)"_q,
 			ShowInviteLink
-		},
-		{
-			u"^url:(.+)$"_q,
-			OpenExternalLink
 		},
 		{
 			u"^copy:(.+)$"_q,
@@ -2085,6 +2101,12 @@ QString TryConvertUrlToLocal(QString url) {
 	if (url.size() > 8192) {
 		url = url.mid(0, 8192);
 	}
+	if (url.startsWith(u"tc://"_q, Qt::CaseInsensitive)) {
+		const auto query = url.indexOf('?');
+		return u"tg://sendgrams?startapp="_q
+			+ Wallet::TonConnectStartParam(
+				(query < 0) ? QString() : url.mid(query + 1));
+	}
 
 	using namespace qthelp;
 	auto matchOptions = RegExOption::CaseInsensitive;
@@ -2095,16 +2117,24 @@ QString TryConvertUrlToLocal(QString url) {
 		const auto protocol = tonsiteMatch->captured(1);
 		return u"tonsite://"_q + url.mid(protocol.size());
 	}
-	auto subdomainMatch = regex_match(u"^(https?://)?([a-zA-Z0-9\\_]+)\\.t\\.me(/\\d+)?/?(\\?.+)?"_q, url, matchOptions);
+	auto subdomainMatch = regex_match(u"^(https?://)?([a-zA-Z0-9\\_]+)\\.t\\.me"_q, url, matchOptions);
 	if (subdomainMatch) {
 		const auto name = subdomainMatch->captured(2);
 		if (name.size() > 1 && name != "www") {
+			const auto protocol = subdomainMatch->captured(1);
+			auto tail = url.mid(
+				protocol.size() + name.size() + u".t.me"_q.size());
+			const auto fragment = tail.indexOf('#');
+			if (fragment >= 0) {
+				tail.truncate(fragment);
+			}
+			if (!tail.isEmpty()
+				&& !tail.startsWith('/')
+				&& !tail.startsWith('?')) {
+				return url;
+			}
 			const auto result = TryConvertUrlToLocal(
-				subdomainMatch->captured(1)
-				+ "t.me/"
-				+ name
-				+ subdomainMatch->captured(3)
-				+ subdomainMatch->captured(4));
+				protocol + "t.me/" + name + tail);
 			return (result.startsWith("tg://resolve?domain=")
 					|| IsGetPremiumLocalUrl(result))
 				? result
@@ -2188,6 +2218,10 @@ QString TryConvertUrlToLocal(QString url) {
 		} else if (const auto callMatch = regex_match(u"^call/([a-zA-Z0-9\\.\\_\\-]+)(\\?|$)"_q, query, matchOptions)) {
 			const auto slug = callMatch->captured(1);
 			return u"tg://call?slug="_q + slug;
+		} else if (const auto sendGramsMatch = regex_match(u"^sendgrams/?(\\?(.*))?$"_q, query, matchOptions)) {
+			const auto params = sendGramsMatch->captured(2);
+			return u"tg://sendgrams"_q
+				+ (params.isEmpty() ? QString() : '?' + params);
 		} else if (const auto newbotMatch = regex_match(u"^newbot/([a-zA-Z0-9\\.\\_]+)(/([a-zA-Z0-9\\.\\_]*))?(/?\\?(.+))?$"_q, query, matchOptions)) {
 			const auto manager = newbotMatch->captured(1);
 			const auto username = newbotMatch->captured(3);
@@ -2200,6 +2234,8 @@ QString TryConvertUrlToLocal(QString url) {
 				result += '&' + params;
 			}
 			return result;
+		} else if (const auto botInviteMatch = regex_match(u"^botinvite/([a-zA-Z0-9\\.\\_]+)/?(\\?|#|$)"_q, query, matchOptions)) {
+			return u"tg://botinvite?username="_q + url_encode(botInviteMatch->captured(1));
 		} else if (const auto privateMatch = regex_match(u"^"
 			"c/(\\-?\\d+)"
 			"("
@@ -2386,6 +2422,7 @@ void ResolveAndShowUniqueGift(
 
 		const auto &data = result.data();
 		session->data().processUsers(data.vusers());
+		session->data().processChats(data.vchats());
 		if (const auto gift = Api::FromTL(session, data.vgift())) {
 			Core::App().hideMediaView();
 
@@ -2395,7 +2432,8 @@ void ResolveAndShowUniqueGift(
 				show,
 				*gift,
 				StarGiftResaleInfo(),
-				st));
+				st,
+				nullptr));
 			show->activate();
 		} else if (fail) {
 			fail(u"RESPONSE_PARSE_FAILED"_q);
@@ -2417,11 +2455,20 @@ void ResolveAndShowUniqueGift(
 TimeId ParseVideoTimestamp(QStringView value) {
 	const auto kExp = u"^(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+)s)?$"_q;
 	const auto m = QRegularExpression(kExp).match(value);
-	return m.hasMatch()
-		? (m.capturedView(1).toInt() * 3600
-			+ m.capturedView(2).toInt() * 60
-			+ m.capturedView(3).toInt())
-		: value.toInt();
+	if (!m.hasMatch()) {
+		return value.toInt();
+	}
+	auto total = int64(0);
+	for (auto i = 1; i != 4; ++i) {
+		const auto component = m.capturedView(i);
+		auto ok = true;
+		const auto parsed = component.isEmpty() ? 0 : component.toInt(&ok);
+		if (!ok) {
+			return 0;
+		}
+		total = total * 60 + parsed;
+	}
+	return (total > std::numeric_limits<TimeId>::max()) ? 0 : TimeId(total);
 }
 
 } // namespace Core

@@ -13,16 +13,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/components/recent_peers.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
+#include "data/data_compose_stash.h"
 #include "data/data_histories.h"
-#include "data/data_user.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
+#include "data/data_user.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_unread_things.h"
 #include "main/main_session.h"
 #include "storage/storage_facade.h"
 #include "storage/storage_shared_media.h"
+#include "tgw/tgw_storage.h"
 #include "window/notifications_manager.h"
 
 namespace Data {
@@ -89,6 +91,9 @@ void SavedMessages::clear() {
 				MsgId(),
 				peer->id));
 			_owningHistory->setForwardDraft(MsgId(), peer->id, {});
+			_owningHistory->setComposeStash(
+				Data::DraftKey::Local(MsgId(), peer->id),
+				nullptr);
 
 			const auto raw = sublist.get();
 			changes.sublistRemoved(raw);
@@ -518,6 +523,7 @@ void SavedMessages::apply(const MTPDupdateSavedDialogPinned &update) {
 }
 
 void SavedMessages::applySublistDeleted(not_null<PeerData*> sublistPeer) {
+	Tgw::ClearSublistStorage(this, sublistPeer->id);
 	const auto i = _sublists.find(sublistPeer);
 	if (i == end(_sublists)) {
 		return;

@@ -7,41 +7,42 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/add_contact_box.h"
 
-#include "lang/lang_keys.h"
-#include "base/call_delayed.h"
-#include "base/random.h"
-#include "ui/boxes/confirm_box.h"
-#include "boxes/abstract_box.h"
-#include "boxes/premium_limits_box.h"
-#include "boxes/peers/add_participants_box.h"
-#include "boxes/peers/edit_peer_common.h"
-#include "boxes/peers/edit_participant_box.h"
-#include "core/application.h"
-#include "core/core_settings.h"
-#include "chat_helpers/emoji_suggestions_widget.h"
-#include "countries/countries_instance.h" // Countries::ExtractPhoneCode.
-#include "history/history_item_reply_markup.h"
-#include "window/window_session_controller.h"
-#include "menu/menu_ttl.h"
-#include "ui/controls/userpic_button.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/toast/toast.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/fields/special_fields.h"
-#include "ui/widgets/popup_menu.h"
-#include "ui/text/format_values.h"
-#include "ui/text/text_utilities.h"
-#include "ui/painter.h"
-#include "data/data_channel.h"
-#include "data/data_chat.h"
-#include "data/data_user.h"
-#include "data/data_session.h"
-#include "data/data_changes.h"
-#include "apiwrap.h"
 #include "api/api_invite_links.h"
 #include "api/api_peer_photo.h"
 #include "api/api_self_destruct.h"
+#include "apiwrap.h"
+#include "base/call_delayed.h"
+#include "base/random.h"
+#include "boxes/peers/add_participants_box.h"
+#include "boxes/peers/edit_participant_box.h"
+#include "boxes/peers/edit_peer_common.h"
+#include "boxes/abstract_box.h"
+#include "boxes/premium_limits_box.h"
+#include "chat_helpers/emoji_suggestions_widget.h"
+#include "core/application.h"
+#include "core/core_settings.h"
+#include "countries/countries_instance.h" // Countries::ExtractPhoneCode.
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "history/history_item_reply_markup.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "menu/menu_ttl.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/controls/userpic_button.h"
+#include "ui/text/format_values.h"
+#include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/fields/special_fields.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/painter.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_add_contact_box.h"
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
@@ -1148,7 +1149,7 @@ void SetupChannelBox::keyPressEvent(QKeyEvent *e) {
 }
 
 void SetupChannelBox::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	p.fillRect(e->rect(), st::boxBg);
 	p.setPen(st::newGroupAboutFg);
@@ -1188,7 +1189,8 @@ void SetupChannelBox::paintEvent(QPaintEvent *e) {
 	if (!_channel->isMegagroup() || !_link->isHidden()) {
 		p.setPen(st::boxTextFg);
 		p.setFont(st::newGroupLinkFont);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st::boxPadding.left()
 				+ st::newGroupPadding.left()
 				+ st::defaultInputField.textMargins.left(),
@@ -1221,11 +1223,21 @@ void SetupChannelBox::paintEvent(QPaintEvent *e) {
 		if (!_errorText.isEmpty()) {
 			p.setPen(st::boxTextFgError);
 			p.setFont(st::boxTextFont);
-			p.drawTextRight(st::boxPadding.right(), top, width(), _errorText);
+			Ui::DrawTextRight(
+				p,
+				st::boxPadding.right(),
+				top,
+				width(),
+				_errorText);
 		} else if (!_goodText.isEmpty()) {
 			p.setPen(st::boxTextFgGood);
 			p.setFont(st::boxTextFont);
-			p.drawTextRight(st::boxPadding.right(), top, width(), _goodText);
+			Ui::DrawTextRight(
+				p,
+				st::boxPadding.right(),
+				top,
+				width(),
+				_goodText);
 		}
 	}
 }

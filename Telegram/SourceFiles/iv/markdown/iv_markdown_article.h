@@ -7,13 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/flat_map.h"
 #include "iv/markdown/iv_markdown_button_row.h"
 #include "iv/markdown/iv_markdown_common.h"
 #include "iv/markdown/iv_markdown_media_block.h"
 #include "iv/markdown/iv_markdown_prepare.h"
 #include "iv/iv_rich_page.h"
-
-#include "base/flat_map.h"
 #include "spellcheck/spellcheck_highlight_syntax.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/unsupported_notice.h"
@@ -22,7 +21,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/style/style_core_types.h"
 #include "ui/text/text.h"
 #include "ui/click_handler.h"
-#include "ui/painter.h"
 
 #include <QtGui/QColor>
 
@@ -30,6 +28,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <optional>
 #include <span>
 #include <vector>
+
+class QPainter;
 
 namespace style {
 struct Markdown;
@@ -229,6 +229,7 @@ struct MarkdownArticlePaintContext final : Ui::ChatPaintContext {
 	int hiddenSegmentIndex = -1;
 	bool debugBlockGeometry = false;
 	bool bubbleGradient = false;
+	bool suppressInteractiveControls = false;
 	RichButtonLoading buttonLoading;
 	RichButtonLoadingCoverage buttonLoadingCoverage;
 	double mediaPixelScale = 1.;
@@ -262,6 +263,7 @@ struct MarkdownArticleHitTestResult {
 	MarkdownArticleButtonRowHit buttonRow;
 	std::optional<QPoint> inlineButton;
 	QString customTooltip;
+	QString buttonUrl;
 	int forcedOffset = -1;
 	bool direct = false;
 	bool codeHeaderCopy = false;
@@ -438,6 +440,7 @@ public:
 		int current);
 	[[nodiscard]] auto searchSources() const
 	-> std::vector<MarkdownArticleSearchSource>;
+	[[nodiscard]] rpl::producer<> searchSourcesChanges() const;
 	void updatePreparedLeaf(
 		const PreparedEditLeafSource &source,
 		const MarkdownArticleContent &prepared);
@@ -463,7 +466,7 @@ public:
 	[[nodiscard]] auto countRevealLinesGeometry(int width)
 	-> std::vector<MarkdownArticleRevealLine>;
 	void setVisibleTopBottom(int visibleTop, int visibleBottom);
-	void paint(Painter &p, const MarkdownArticlePaintContext &context) const;
+	void paint(QPainter &p, const MarkdownArticlePaintContext &context) const;
 	[[nodiscard]] MarkdownArticleHitTestResult hitTest(
 		QPoint point,
 		Ui::Text::StateRequest::Flags flags) const;

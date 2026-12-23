@@ -12,12 +12,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_poll.h"
 #include "history/history_item.h"
 #include "spellcheck/spellcheck_types.h" // LanguageId.
-#include "ui/empty_userpic.h"
+#include "ui/chat/message_bubble.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/chat/message_bubble.h"
+#include "ui/empty_userpic.h"
 
 #include <memory>
+
+class QPainter;
 
 struct WebPageData;
 struct TodoListItem;
@@ -182,7 +184,7 @@ public:
 
 	[[nodiscard]] const Ui::Text::String &nameText() const;
 	[[nodiscard]] bool paintCustomUserpic(
-		Painter &p,
+		QPainter &p,
 		Ui::PeerUserpicView &view,
 		int x,
 		int y,
@@ -578,7 +580,7 @@ public:
 		const style::BotKeyboardButton *_st;
 
 		void paintButton(
-			Painter &p,
+			QPainter &p,
 			const Ui::ChatStyle *st,
 			int outerWidth,
 			const ReplyKeyboard::Button &button,
@@ -603,7 +605,7 @@ public:
 	int naturalHeight() const;
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatStyle *st,
 		Ui::BubbleRounding rounding,
 		int outerWidth,
@@ -632,6 +634,7 @@ private:
 		~Button();
 
 		Ui::Text::String text = { 1 };
+		Ui::Text::String textWithoutIcon = { 1 };
 		QRect rect;
 		int characters = 0;
 		float64 howMuchOver = 0.;
@@ -889,6 +892,54 @@ struct HistoryServicePaymentRefund
 	uint64 amount = 0;
 };
 
+struct HistoryServiceGramTransfer
+: RuntimeComponent<HistoryServiceGramTransfer, HistoryItem> {
+	[[nodiscard]] QString commentText() const;
+
+	int64 amount = 0;
+	QString peerAddress;
+	QString transactionId;
+	QString comment;
+	QString onrampProvider;
+	QString failReason;
+	bool commentEncrypted = false;
+};
+
+struct HistoryServiceTonConnectRequest
+: RuntimeComponent<HistoryServiceTonConnectRequest, HistoryItem> {
+	uint64 sessionId = 0;
+	QString topic;
+	QString dappName;
+	TextWithEntities notificationText;
+	rpl::lifetime lifetime;
+	TimeId expires = 0;
+	bool accepted = false;
+	bool declined = false;
+};
+
+struct HistoryServiceGiftOnchainOffer
+: RuntimeComponent<HistoryServiceGiftOnchainOffer, HistoryItem> {
+	ClickHandlerPtr originalOfferLink;
+	std::shared_ptr<Data::UniqueGift> gift;
+	QString address;
+	uint64 offerId = 0;
+	int64 amount = 0;
+	std::optional<int64> buyerRefund;
+	std::optional<int64> fine;
+	TimeId expiresAt = 0;
+	int feeBps = 0;
+	int limitedCount = 0;
+	int limitedLeft = 0;
+	bool accepted : 1 = false;
+	bool declined : 1 = false;
+	bool cancelled : 1 = false;
+	bool expired : 1 = false;
+	bool settled : 1 = false;
+	bool buyer : 1 = false;
+	bool cancelling : 1 = false;
+	bool withdrawing : 1 = false;
+};
+
 enum class HistorySelfDestructType {
 	Photo,
 	Video,
@@ -965,6 +1016,9 @@ struct HistoryDocumentVoicePlayback {
 
 	std::unique_ptr<Ui::Paint::Blobs> blobs;
 	crl::time blobsLastUpdate = 0;
+
+	int transcribeUnit = -1;
+	TextSelection transcribeHighlight;
 };
 
 class HistoryDocumentVoice

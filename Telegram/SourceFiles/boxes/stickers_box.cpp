@@ -37,9 +37,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/shadow.h"
 #include "ui/cached_round_corners.h"
 #include "ui/painter.h"
-#include "ui/ui_utility.h"
 #include "ui/rect.h"
+#include "ui/ui_utility.h"
 #include "ui/unread_badge_paint.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
@@ -244,9 +245,9 @@ private:
 		bool installedSet);
 
 	bool shiftingAnimationCallback(crl::time now);
-	void paintRow(Painter &p, not_null<Row*> row, int index);
-	void paintRowThumbnail(Painter &p, not_null<Row*> row, int left);
-	void paintFakeButton(Painter &p, not_null<Row*> row, int index);
+	void paintRow(QPainter &p, not_null<Row*> row, int index);
+	void paintRowThumbnail(QPainter &p, not_null<Row*> row, int left);
+	void paintFakeButton(QPainter &p, not_null<Row*> row, int index);
 	void clear();
 	void updateCursor();
 	void setActionSel(int actionSel);
@@ -375,7 +376,7 @@ void StickersBox::CounterWidget::setCounter(int counter) {
 }
 
 void StickersBox::CounterWidget::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	if (!_text.isEmpty()) {
 		const auto unreadRight = rtl() ? 0 : width();
@@ -809,7 +810,7 @@ void StickersBox::loadMoreArchived() {
 void StickersBox::paintEvent(QPaintEvent *e) {
 	BoxContent::paintEvent(e);
 
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	if (_slideAnimation) {
 		_slideAnimation->paintFrame(p, 0, topSkip(), width());
@@ -1319,7 +1320,7 @@ void StickersBox::Inner::setInnerFocus() {
 }
 
 void StickersBox::Inner::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	p.fillRect(clip, st::boxBg);
@@ -1435,7 +1436,7 @@ QRect StickersBox::Inner::relativeButtonRect(
 }
 
 void StickersBox::Inner::paintRow(
-		Painter &p,
+		QPainter &p,
 		not_null<Row*> row,
 		int index) {
 	const auto yShift = int(base::SafeRound(row->yShift.current()));
@@ -1515,7 +1516,13 @@ void StickersBox::Inner::paintRow(
 
 	p.setFont(st::contactsNameStyle.font);
 	p.setPen(_st.nameFg);
-	p.drawTextLeft(nameLeft, nameTop, width(), row->title, row->titleWidth);
+	Ui::DrawTextLeft(
+		p,
+		nameLeft,
+		nameTop,
+		width(),
+		row->title,
+		row->titleWidth);
 
 	if (row->isUnread()) {
 		p.setPen(Qt::NoPen);
@@ -1540,7 +1547,7 @@ void StickersBox::Inner::paintRow(
 
 	p.setFont(st::contactsStatusFont);
 	p.setPen(_st.statusFg);
-	p.drawTextLeft(statusLeft, statusTop, width(), statusText);
+	Ui::DrawTextLeft(p, statusLeft, statusTop, width(), statusText);
 
 	p.setOpacity(1);
 	if (yShift) {
@@ -1549,7 +1556,7 @@ void StickersBox::Inner::paintRow(
 }
 
 void StickersBox::Inner::paintRowThumbnail(
-		Painter &p,
+		QPainter &p,
 		not_null<Row*> row,
 		int left) {
 	const auto origin = Data::FileOriginStickerSet(
@@ -1600,7 +1607,8 @@ void StickersBox::Inner::paintRowThumbnail(
 				},
 				paused ? 0 : crl::now()));
 	} else if (thumb) {
-		p.drawPixmapLeft(
+		Ui::DrawPixmapLeft(
+			p,
 			x,
 			y,
 			width(),
@@ -1700,7 +1708,7 @@ void StickersBox::Inner::updateRowThumbnail(not_null<Row*> row) {
 }
 
 void StickersBox::Inner::paintFakeButton(
-		Painter &p,
+		QPainter &p,
 		not_null<Row*> row,
 		int index) {
 	const auto removeButton = (_isInstalledTab && !row->removed);
@@ -1723,7 +1731,8 @@ void StickersBox::Inner::paintFakeButton(
 		}
 		p.setFont(st.style.font);
 		p.setPen(st.textFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			rect.x() - (st.width / 2),
 			rect.y() + st.textTop,
 			width(),
@@ -1769,7 +1778,8 @@ void StickersBox::Inner::paintFakeButton(
 			}
 			p.setFont(st.style.font);
 			p.setPen(selected ? st.textFgOver : st.textFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				rect.x() - (st.width / 2),
 				rect.y() + st.textTop,
 				width(),
@@ -2470,8 +2480,8 @@ void StickersBox::Inner::rebuild(bool masks) {
 			: stickers.setsOrder().empty();
 		_megagroupSubTitle->setText(usingFeatured
 			? (_megagroupSetEmoji
-				? tr::lng_stickers_group_from_featured(tr::now)
-				: tr::lng_emoji_group_from_featured(tr::now))
+				? tr::lng_emoji_group_from_featured(tr::now)
+				: tr::lng_stickers_group_from_featured(tr::now))
 			: _megagroupSetEmoji
 			? tr::lng_emoji_group_from_your(tr::now)
 			: tr::lng_stickers_group_from_your(tr::now));

@@ -443,6 +443,7 @@ public:
 	const Peer &peer(PeerId peerId) const;
 	const User &user(UserId userId) const;
 
+	QByteArray peerName(PeerId peerId) const;
 	QByteArray wrapPeerName(PeerId peerId) const;
 	QByteArray wrapUserName(UserId userId) const;
 	QByteArray wrapUserNames(const std::vector<UserId> &data) const;
@@ -480,11 +481,13 @@ auto PeersMap::user(UserId userId) const -> const User & {
 	return empty;
 }
 
-QByteArray PeersMap::wrapPeerName(PeerId peerId) const {
+QByteArray PeersMap::peerName(PeerId peerId) const {
 	const auto result = peer(peerId).name();
-	return result.isEmpty()
-		? QByteArray("Deleted")
-		: SerializeString(result);
+	return result.isEmpty() ? QByteArray("Deleted") : result;
+}
+
+QByteArray PeersMap::wrapPeerName(PeerId peerId) const {
+	return SerializeString(peerName(peerId));
 }
 
 QByteArray PeersMap::wrapUserName(UserId userId) const {
@@ -4027,7 +4030,7 @@ auto HtmlWriter::Wrap::pushMessage(
 			"when you added it in the attachment menu."_q
 			: data.fromRequest
 			? "You allowed this bot to message you in his web-app."_q
-			: data.app.isEmpty()
+			: data.appId
 			? ("You allowed this bot to message you when you opened "
 				+ SerializeString(data.app))
 			: ("You allowed this bot to message you when you logged in on "
@@ -4241,6 +4244,15 @@ auto HtmlWriter::Wrap::pushMessage(
 			+ QString::number(data.amount).toUtf8()
 			+ " Telegram Stars.";
 	}, [&](const ActionStarGift &data) {
+		if (data.offer) {
+			const auto other = message.out ? dialog.peerId : message.fromId;
+			const auto expires = data.offerExpireAt;
+			return SerializeString(GiftOfferText(
+				data,
+				message.out,
+				peers.peerName(other),
+				FormatDateText(expires) + " at " + FormatTimeText(expires)));
+		}
 		return serviceFrom
 			+ " sent you a gift of "
 			+ QByteArray::number(data.stars)
@@ -4399,8 +4411,65 @@ auto HtmlWriter::Wrap::pushMessage(
 		return serviceFrom
 			+ " created a bot "
 			+ peers.wrapUserName(data.botId);
+	}, [&](const ActionGramTransfer &data) {
+		const auto amount = FormatGramsAmount(data.amount);
+		const auto address = data.peerAddress.isEmpty()
+			? QByteArray()
+			: (" (" + SerializeString(data.peerAddress) + ")");
+		// td_export can't see PeerData::isNotificationsUser(), same ids.
+		const auto hidden = (dialog.peerId == peerFromUser(333000))
+			|| (dialog.peerId == peerFromUser(777000));
+		const auto sender = hidden ? QByteArray("Someone") : serviceFrom;
+		auto result = message.out
+			? ("You sent "
+				+ amount
+				+ " to "
+				+ peers.wrapPeerName(dialog.peerId)
+				+ address)
+			: !data.onrampProviderName.isEmpty()
+			? ("You topped up "
+				+ amount
+				+ " via "
+				+ SerializeString(data.onrampProviderName)
+				+ address)
+			: (sender + address + " sent you " + amount);
+		if (!data.transactionId.isEmpty()) {
+			result += ", transaction "
+				+ SerializeString(data.transactionId);
+		}
+		if (data.commentEncrypted) {
+			result += ", with an ";
+			result += pushTag("span", {
+				{ "class", "gram_transfer_encrypted_comment" },
+				{ "data-encrypted-comment", data.comment },
+				{ "inline", QByteArray() },
+			});
+			result += "encrypted comment";
+			result += popTag();
+		} else if (!data.comment.isEmpty()) {
+			result += ", with comment: &laquo;"
+				+ SerializeString(data.comment)
+				+ "&raquo;";
+		}
+		return result;
+	}, [&](const ActionWalletTonConnectRequest &data) {
+		const auto topic = data.topic.isEmpty()
+			? QByteArray()
+			: (" &laquo;" + SerializeString(data.topic) + "&raquo;");
+		return data.accepted
+			? ("You approved a TON Connect request" + topic + ".")
+			: data.declined
+			? ("You declined a TON Connect request" + topic + ".")
+			: ("You received a TON Connect request" + topic + ".");
 	}, [&](const ActionNoPaidMessagesTokenUsed &data) {
 		return serviceFrom + " started a chat via a free messages link";
+	}, [&](const ActionBotInvite &data) {
+		return (dialog.type == DialogType::Bot)
+			? (peers.wrapUserName(data.inviterId)
+				+ " invited you to this bot")
+			: (serviceFrom
+				+ " was invited by "
+				+ peers.wrapUserName(data.inviterId));
 	}, [](v::null_t) { return QByteArray(); });
 
 	if (!serviceText.isEmpty()) {
@@ -5644,7 +5713,9 @@ QByteArray HtmlWriter::Wrap::composeStart() {
 }
 
 HtmlWriter::Wrap::~Wrap() {
-	(void)close();
+	if (const auto closed = close(); !closed) {
+		LOG(("Export Error: Failed to close '%1'.").arg(closed.path));
+	}
 }
 
 HtmlWriter::HtmlWriter() = default;
@@ -6406,9 +6477,11 @@ Result HtmlWriter::writeDialogSlice(const Data::MessagesSlice &data) {
 				return result;
 			} else if (const auto next = switchToNextChatFile(newIndex)) {
 				Assert(saved.has_value() || _lastMessageInfo != nullptr);
-				_lastMessageIdsPerFile.push_back(saved
-					? saved->id
-					: _lastMessageInfo->id);
+				const auto id = saved ? saved->id : _lastMessageInfo->id;
+				_lastMessageIdsPerFile.push_back(
+					_lastMessageIdsPerFile.empty()
+						? id
+						: std::max(id, _lastMessageIdsPerFile.back()));
 				block = QByteArray();
 				_lastMessageInfo = nullptr;
 				previous = nullptr;
@@ -6663,9 +6736,7 @@ Result HtmlWriter::writeSections() {
 }
 
 QByteArray HtmlWriter::wrapMessageLink(int messageId, QByteArray text) {
-	const auto it = ranges::find_if(_lastMessageIdsPerFile, [&](int maxMessageId) {
-		return messageId <= maxMessageId;
-	});
+	const auto it = ranges::lower_bound(_lastMessageIdsPerFile, messageId);
 	if (it == end(_lastMessageIdsPerFile)) {
 		return "<a href=\"#go_to_message"
 			+ Data::NumberToString(messageId)

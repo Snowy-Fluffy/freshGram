@@ -7,27 +7,31 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "chat_helpers/field_characters_count_manager.h"
+#include "chat_helpers/rich_paste_toast.h"
+#include "data/data_report.h"
+#include "history/view/controls/history_view_bot_menu_button.h"
 #include "history/view/controls/history_view_compose_media_edit_manager.h"
 #include "history/view/history_view_corner_buttons.h"
+#include "history/history.h"
 #include "history/history_drag_area.h"
 #include "history/history_item_helpers.h"
 #include "history/history_view_highlight_manager.h"
 #include "history/history_view_top_toast.h"
-#include "history/history.h"
-#include "chat_helpers/field_characters_count_manager.h"
-#include "chat_helpers/rich_paste_toast.h"
-#include "data/data_report.h"
-#include "window/section_widget.h"
-#include "window/window_session_controller.h"
-#include "history/view/controls/history_view_bot_menu_button.h"
+#include "mtproto/sender.h"
+#include "tgw/tgw_scroll.h"
 #include "ui/effects/message_sending_history.h"
 #include "ui/widgets/fields/input_field.h"
-#include "mtproto/sender.h"
+#include "window/section_widget.h"
+#include "window/window_session_controller.h"
+
+class QPainter;
 
 enum class SendMediaType;
 class SendFilesBox;
 class MessageLinksParser;
 struct InlineBotQuery;
+class SendFilesBox;
 
 namespace MTP {
 class Error;
@@ -43,6 +47,7 @@ class PhotoMedia;
 struct DrawToReplyRequest;
 struct SendError;
 struct ComposeStash;
+struct LocalDraftAddition;
 } // namespace Data
 
 namespace SendMenu {
@@ -127,6 +132,7 @@ class TopBarWidget;
 class PaysStatus;
 class ContactStatus;
 class BusinessBotStatus;
+class ChannelBarButton;
 class Element;
 class PinnedTracker;
 class TranslateBar;
@@ -147,10 +153,11 @@ class WebpageProcessor;
 class CharactersLimitLabel;
 class PhotoEditSpoilerManager;
 class ComposeAiButton;
-class StashHintManager;
-class StashManager;
+class ComposeAiRewrite;
 class ComposeTooltipManager;
 class RichDraftPreview;
+class StashManager;
+class StashHintManager;
 using AiTooltipManager = ComposeTooltipManager;
 struct VoiceToSend;
 } // namespace HistoryView::Controls
@@ -183,13 +190,14 @@ public:
 	void windowShown();
 	[[nodiscard]] bool markingMessagesRead() const;
 	[[nodiscard]] bool markingContentsRead() const;
+	[[nodiscard]] bool countingReads() const;
 	bool skipItemRepaint();
 	void checkActivation();
 
 	void leaveToChildEvent(QEvent *e, QWidget *child) override;
 
 	bool isItemCompletelyHidden(HistoryItem *item) const;
-	void updateTopBarSelection();
+	void updateTopBarSelection(bool keepFocus = false);
 	void updateTopBarChooseForReport();
 	bool handleDrawToReplyRequest(Data::DrawToReplyRequest request);
 
@@ -206,6 +214,7 @@ public:
 	void delayedShowAt(MsgId showAtMsgId, const Window::SectionShow &params);
 
 	bool updateReplaceMediaButton();
+	void startMediaReplace();
 	void updateFieldPlaceholder();
 
 	bool confirmSendingFiles(const QStringList &files);
@@ -273,7 +282,7 @@ public:
 	void sendBotCommand(const Bot::SendCommandRequest &request);
 	void hideSingleUseKeyboard(FullMsgId replyToId);
 	bool insertBotCommand(const QString &cmd);
-	void insertTextAtCursor(const QString &text);
+	bool insertTextAtCursor(const QString &text);
 
 	bool eventFilter(QObject *obj, QEvent *e) override;
 
@@ -389,7 +398,7 @@ private:
 	};
 	struct ScrollChange {
 		ScrollChangeType type;
-		int value;
+		int value = 0;
 	};
 	struct ChooseMessagesForReport {
 		Data::ReportInput reportInput;
@@ -412,6 +421,7 @@ private:
 	bool cornerButtonsUnreadMayBeShown() override;
 	bool cornerButtonsHas(HistoryView::CornerButtonType type) override;
 
+	[[nodiscard]] bool historyShown() const;
 	[[nodiscard]] bool checkSendPayment(
 		int messagesCount,
 		Api::SendOptions options,
@@ -472,7 +482,8 @@ private:
 		TextWithTags textWithTags,
 		bool useWebPageDraft,
 		Api::SendOptions options,
-		Fn<void()> done);
+		Fn<void()> done,
+		bool fromField = false);
 	void sendRichDraft(
 		std::shared_ptr<const Iv::RichPage> page,
 		Api::SendOptions options);
@@ -484,7 +495,8 @@ private:
 		TextWithEntities text,
 		Api::SendOptions options,
 		Fn<void()> done);
-	void send(Api::SendOptions options);
+	void send(Api::SendOptions options, bool withAiStyle = true);
+	[[nodiscard]] bool interceptSendWithAiStyle(Api::SendOptions options);
 	void sendWithModifiers(Qt::KeyboardModifiers modifiers);
 	void sendScheduled(Api::SendOptions initialOptions);
 	[[nodiscard]] SendMenu::Details sendButtonMenuDetails() const;
@@ -498,7 +510,6 @@ private:
 	void setMembersShowAreaActive(bool active);
 	void handleHistoryChange(not_null<const History*> history);
 	void showAboutTopPromotion();
-	void hideFieldIfVisible();
 	void unreadCountUpdated();
 	void closeCurrent();
 
@@ -526,6 +537,7 @@ private:
 	void showFinished();
 	void updateOverStates(QPoint pos);
 	void clearOverStates();
+	[[nodiscard]] bool canEditMediaPreview() const;
 	void chooseAttach(std::optional<bool> overrideSendImagesAsPhotos = {});
 	void sendButtonClicked();
 	void stopStreamedDraft();
@@ -604,6 +616,9 @@ private:
 	void updateDiscardRichDraftVisibility();
 	void updateDiscardRichDraftGeometry();
 	[[nodiscard]] bool canSendAiComposeDirect() const;
+	[[nodiscard]] bool canRewriteWithAiStyle() const;
+	[[nodiscard]] auto createAiRewrite()
+	-> std::unique_ptr<HistoryView::Controls::ComposeAiRewrite>;
 
 	[[nodiscard]] MsgId resolveReplyToTopicRootId();
 	[[nodiscard]] Data::ForumTopic *resolveReplyToTopic();
@@ -624,7 +639,6 @@ private:
 	// Request to show results in the emoji panel.
 	void applyInlineBotQuery(UserData *bot, const QString &query);
 
-	void cancelReplyAfterMediaSend(bool lastKeyboardUsed);
 	[[nodiscard]] HistoryItem *lookupReplyNavItem(FullMsgId itemId) const;
 	bool replyToPreviousMessage();
 	bool replyToNextMessage();
@@ -675,9 +689,9 @@ private:
 
 	void sendInlineResult(InlineBots::ResultSelected result);
 
-	void drawField(Painter &p, const QRect &rect);
+	void drawField(QPainter &p, const QRect &rect);
 	void paintEditHeader(
-		Painter &p,
+		QPainter &p,
 		const QRect &rect,
 		int left,
 		int top) const;
@@ -712,7 +726,7 @@ private:
 	void scheduleListReveal(not_null<ListRevealHold*> hold);
 	void finishListReveal(not_null<ListRevealHold*> hold);
 	void resumeListReveal();
-	void updateListSize();
+	bool updateListSize(const Tgw::ScrollSnapshot *restore = nullptr);
 	void startItemRevealAnimations();
 	void revealItemsCallback();
 	void liftItemReveal(not_null<HistoryItem*> item, int lift);
@@ -727,6 +741,7 @@ private:
 	// messages bar, choosing from _history and _migrated unreadBar.
 	std::optional<int> unreadBarTop() const;
 	int itemTopForHighlight(not_null<HistoryView::Element*> view) const;
+	[[nodiscard]] HistoryView::Element *closestLoadedView(MsgId id) const;
 	void scrollToCurrentVoiceMessage(FullMsgId fromId, FullMsgId toId);
 
 	void writeDrafts();
@@ -739,6 +754,11 @@ private:
 	void clearFieldText(
 		TextUpdateEvents events = 0,
 		FieldHistoryAction fieldHistoryAction = FieldHistoryAction::Clear);
+	void restoreFieldText(
+		const TextWithTags &text,
+		int anchor,
+		int position,
+		const QString &insertTextOnCancel);
 	[[nodiscard]] int fieldHeight() const;
 	[[nodiscard]] bool fieldOrDisabledShown() const;
 	[[nodiscard]] bool fieldHasSendText() const;
@@ -754,6 +774,8 @@ private:
 	[[nodiscard]] bool isComposeBoxOpen() const;
 	[[nodiscard]] bool hasEditDraft() const;
 	[[nodiscard]] bool bypassNormalDraftHandling() const;
+	[[nodiscard]] bool localDraftHeld() const;
+	void applyLocalDraftAddition(const Data::LocalDraftAddition &addition);
 	[[nodiscard]] bool shouldShowRichDraftPreview() const;
 	void clearRichDraft();
 	void migrateFieldToRichEditor();
@@ -765,9 +787,13 @@ private:
 	void setEditMsgId(MsgId msgId);
 
 	friend class HistoryInner;
+	friend class Tgw::ListScroll;
 	HistoryItem *getItemFromHistoryOrMigrated(MsgId genericMsgId) const;
 	void animatedScrollToItem(MsgId msgId);
-	void animatedScrollToY(int scrollTo, HistoryItem *attachTo = nullptr);
+	void animatedScrollToY(
+		int scrollTo,
+		HistoryItem *attachTo = nullptr,
+		Fn<std::optional<int>()> placement = nullptr);
 
 	// when scroll position or scroll area size changed this method
 	// updates the boundings of the visible area in HistoryInner
@@ -923,6 +949,7 @@ private:
 
 	crl::time _lastUserScrolled = 0;
 	bool _synteticScrollEvent = false;
+	Tgw::ScrollFlight _scrollToFlight;
 	Ui::Animations::Simple _scrollToAnimation;
 
 	HistoryView::CornerButtons _cornerButtons;
@@ -947,6 +974,7 @@ private:
 
 	const std::shared_ptr<Ui::SendButton> _send;
 	rpl::event_stream<bool> _sendLockBadge;
+	base::Timer _slowmodeLabelTimer;
 	HistoryView::Controls::ComposeAiButton * const _aiButton = nullptr;
 	Ui::IconButton * const _sendAsFile = nullptr;
 	Ui::IconButton * const _expand = nullptr;
@@ -955,8 +983,8 @@ private:
 	const std::unique_ptr<Ayu::ComposeTranslator> _translator;
 	object_ptr<Ui::FlatButton> _unblock;
 	object_ptr<Ui::FlatButton> _botStart;
-	object_ptr<Ui::FlatButton> _joinChannel;
-	object_ptr<Ui::FlatButton> _muteUnmute;
+	object_ptr<HistoryView::ChannelBarButton> _joinChannel;
+	object_ptr<HistoryView::ChannelBarButton> _muteUnmute;
 	QPointer<Ui::IconButton> _giftToChannel;
 	QPointer<Ui::IconButton> _directMessage;
 	rpl::lifetime _directMessageLifetime;
@@ -987,18 +1015,20 @@ private:
 	rpl::lifetime _subsectionTopicsLifetime;
 	std::unique_ptr<HistoryView::Controls::AiTooltipManager> _aiTooltipManager;
 	std::unique_ptr<HistoryView::Controls::AiTooltipManager> _sendAsFileTooltipManager;
+	std::unique_ptr<HistoryView::Controls::StashHintManager> _stashHintManager;
 	std::shared_ptr<Ui::ChatStyle> _fieldChatStyle;
 	bool _cmdStartShown = false;
 	object_ptr<Ui::InputField> _field;
 	std::unique_ptr<HistoryView::Controls::RichDraftPreview> _richDraftPreview;
+	const std::unique_ptr<HistoryView::Controls::ComposeAiRewrite> _aiRewrite;
 	base::unique_qptr<Ui::RpWidget> _fieldDisabled;
 	std::unique_ptr<Ui::RpWidget> _sendRestriction;
 	using CharactersLimitLabel = HistoryView::Controls::CharactersLimitLabel;
 	base::unique_qptr<CharactersLimitLabel> _charsLimitation;
 	QString _sendRestrictionKey;
-	Ui::Animations::Simple _inPhotoEditOver;
+	Ui::Animations::Simple _inMediaEditOver;
 	bool _inDetails = false;
-	bool _inPhotoEdit = false;
+	bool _inMediaEdit = false;
 	bool _inClickable = false;
 
 	bool _kbShown = false;
@@ -1018,7 +1048,6 @@ private:
 	std::unique_ptr<TabbedPanel> _tabbedPanel;
 	std::unique_ptr<Ui::DropdownMenu> _attachBotsMenu;
 	std::unique_ptr<HistoryView::Controls::StashManager> _stash;
-	std::unique_ptr<HistoryView::Controls::StashHintManager> _stashHintManager;
 	QPointer<SendFilesBox> _sendFilesBox;
 
 	DragArea::Areas _attachDragAreas;
@@ -1035,6 +1064,7 @@ private:
 
 	crl::time _saveDraftStart = 0;
 	bool _saveDraftText = false;
+	bool _draftHeldByRecording = false;
 	base::Timer _saveDraftTimer;
 	base::Timer _saveCloudDraftTimer;
 	rpl::lifetime _threadFieldVisibleLifetime;

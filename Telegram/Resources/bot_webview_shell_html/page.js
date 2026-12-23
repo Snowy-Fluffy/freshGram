@@ -5,7 +5,6 @@
 	const header = document.getElementById('header');
 	const frameShell = document.getElementById('frame-shell');
 	const frameWrap = document.getElementById('frame-wrap');
-	const disclosure = document.getElementById('disclosure');
 	const footer = document.getElementById('footer');
 	const buttonsWrap = document.getElementById('buttons-wrap');
 	const buttons = document.getElementById('buttons');
@@ -22,9 +21,7 @@
 	};
 	const shellState = {
 		backVisible: false,
-		menuVisible: false,
 		badgeVisible: false,
-		bottomText: '',
 		isFullscreen: false,
 		menuOpen: false,
 		menuItems: [],
@@ -441,16 +438,11 @@
 		if (Object.prototype.hasOwnProperty.call(data, 'backVisible')) {
 			shellState.backVisible = !!data.backVisible;
 		}
-		if (Object.prototype.hasOwnProperty.call(data, 'menuVisible')) {
-			shellState.menuVisible = !!data.menuVisible;
-		}
 		if (Object.prototype.hasOwnProperty.call(data, 'badgeVisible')) {
 			shellState.badgeVisible = !!data.badgeVisible;
 		}
 		controls.back.classList.toggle('hidden', !shellState.backVisible);
-		controls.menu.classList.toggle('hidden', !shellState.menuVisible);
-		controls.menu.disabled = !shellState.menuVisible
-			|| !shellState.menuItems.length;
+		controls.menu.disabled = !shellState.menuItems.length;
 		badge.classList.toggle(
 			'hidden',
 			!shellState.badgeVisible
@@ -516,8 +508,6 @@
 	function updateFooter() {
 		const visible = visibleButtons();
 		const hasButtons = !!visible.buttons.length;
-		disclosure.textContent = '';
-		disclosure.classList.remove('visible');
 		buttonsWrap.classList.toggle('visible', hasButtons);
 		footer.classList.toggle('visible', hasButtons);
 		scheduleViewport();
@@ -581,7 +571,7 @@
 	}
 
 	function createMenuNode(item, className) {
-		const clickable = !!item.id && item.enabled !== false;
+		const clickable = !!item.id;
 		const node = document.createElement(clickable ? 'button' : 'div');
 		node.className = className
 			+ (item.attention ? ' attention' : '')
@@ -678,9 +668,7 @@
 		}
 		menu.classList.toggle(
 			'visible',
-			shellState.menuOpen
-				&& shellState.menuVisible
-				&& !!shellState.menuItems.length);
+			shellState.menuOpen && !!shellState.menuItems.length);
 		pointerShield.classList.toggle(
 			'visible',
 			menu.classList.contains('visible'));
@@ -955,7 +943,6 @@
 			applyMetrics(data && data.metrics);
 			applyColors(data && data.colors);
 			applyChrome(data || {});
-			shellState.bottomText = '';
 			title.textContent = (data && data.title) || '';
 			document.title = (data && data.windowTitle) || 'Telegram';
 			sameOrigin = !!(data && data.sameOrigin);
@@ -1011,13 +998,6 @@
 				: [];
 			applyChrome({});
 			renderMenu();
-		},
-		setBottomText: function(data, token) {
-			if (!isNativeToken(token)) {
-				return;
-			}
-			shellState.bottomText = '';
-			updateFooter();
 		},
 		setButton: function(data, token) {
 			if (!isNativeToken(token)) {

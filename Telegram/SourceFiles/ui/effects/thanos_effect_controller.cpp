@@ -7,14 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/effects/thanos_effect_controller.h"
 
-#include "ui/effects/thanos_effect.h"
-#include "ui/chat/chat_style.h"
-#include "ui/painter.h"
 #include "data/data_media_types.h"
 #include "data/data_session.h"
-#include "main/main_session.h"
-#include "history/history_item.h"
 #include "history/view/history_view_element.h"
+#include "history/history_item.h"
+#include "main/main_session.h"
+#include "ui/chat/chat_style.h"
+#include "ui/effects/thanos_effect.h"
+
+#include <QtGui/QPainter>
 
 namespace Ui {
 namespace {
@@ -255,7 +256,7 @@ bool ThanosEffectController::captureView(
 	image.setDevicePixelRatio(dpr);
 	image.fill(Qt::transparent);
 	{
-		Painter p(&image);
+		auto p = QPainter(&image);
 		p.translate(0, -captureTop);
 		auto clip = QRect(0, captureTop, viewWidth, captureHeight);
 		auto context = _delegate.preparePaintContext(clip);

@@ -7,12 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_editing.h"
 
-#include "apiwrap.h"
+#include "api/api_album_order.h"
 #include "api/api_media.h"
 #include "api/api_text_entities.h"
+#include "apiwrap.h"
 #include "base/random.h"
+#include "boxes/abstract_box.h" // Ui::show().
 #include "core/application.h"
-#include "ui/boxes/confirm_box.h"
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/scheduled_messages.h"
 #include "data/components/welcome_messages.h"
@@ -31,7 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_response.h"
-#include "boxes/abstract_box.h" // Ui::show().
+#include "ui/boxes/confirm_box.h"
 
 #include "ayu/utils/telegram_helpers.h"
 
@@ -98,14 +99,6 @@ constexpr auto ErrorWithoutId
 		| (withRichMessage
 			? MTPmessages_EditMessage::Flag::f_rich_message
 			: emptyFlag);
-}
-
-[[nodiscard]] MsgId EditMessageRequestId(not_null<HistoryItem*> item) {
-	return item->isScheduled()
-		? item->history()->session().scheduledMessages().lookupId(item)
-		: item->isBusinessShortcut()
-		? item->history()->session().data().shortcutMessages().lookupId(item)
-		: item->id;
 }
 
 template <typename DoneCallback, typename FailCallback>
@@ -306,7 +299,8 @@ mtpRequestId EditMessage(
 		SendOptions options,
 		DoneCallback &&done,
 		FailCallback &&fail,
-		std::optional<MTPInputMedia> inputMedia = std::nullopt) {
+		std::optional<MTPInputMedia> inputMedia = std::nullopt,
+		bool editCaption = true) {
 	if (item->computeSuggestionActions()
 		== SuggestionActions::AcceptAndDecline) {
 		return SuggestMessageOrMedia(
@@ -339,7 +333,7 @@ mtpRequestId EditMessage(
 		sentEntities,
 		webpage,
 		options,
-		(!text.isEmpty() || media),
+		(editCaption && (!text.isEmpty() || media)),
 		((media && inputMedia.has_value())
 			|| (!webpage.removed && !webpage.url.isEmpty())),
 		false);
@@ -486,6 +480,14 @@ void SetEditMediaCompletion(
 	}
 }
 
+MsgId EditMessageRequestId(not_null<HistoryItem*> item) {
+	return item->isScheduled()
+		? item->history()->session().scheduledMessages().lookupId(item)
+		: item->isBusinessShortcut()
+		? item->history()->session().data().shortcutMessages().lookupId(item)
+		: item->id;
+}
+
 void RescheduleMessage(
 		not_null<HistoryItem*> item,
 		SendOptions options) {
@@ -574,6 +576,28 @@ mtpRequestId EditCaption(
 		fail);
 }
 
+mtpRequestId EditAlbumMedia(
+		not_null<HistoryItem*> item,
+		const TextWithEntities *caption,
+		SendOptions options,
+		MTPInputMedia media,
+		Fn<void()> done,
+		Fn<void(const QString &)> fail) {
+	const auto applyDone = [=](Fn<void()> apply) {
+		apply();
+		done();
+	};
+	return EditMessage(
+		item,
+		caption ? *caption : tr::marked(),
+		{},
+		options,
+		applyDone,
+		fail,
+		std::move(media),
+		caption != nullptr);
+}
+
 mtpRequestId EditTextMessage(
 		not_null<HistoryItem*> item,
 		const TextWithEntities &caption,
@@ -582,7 +606,19 @@ mtpRequestId EditTextMessage(
 		Fn<void(mtpRequestId requestId)> done,
 		Fn<void(const QString &error, mtpRequestId requestId)> fail,
 		bool spoilered,
-		VideoCoverEdit videoCover) {
+		VideoCoverEdit videoCover,
+		std::shared_ptr<AlbumOrder> albumOrder) {
+	if (albumOrder && albumOrder->changed()) {
+		return ApplyAlbumOrder(
+			item,
+			caption,
+			options,
+			spoilered,
+			videoCover,
+			albumOrder,
+			done,
+			fail);
+	}
 	if (item->isWelcomeTemplate()) {
 		const auto history = item->history();
 		auto &welcome = history->session().welcomeMessages();

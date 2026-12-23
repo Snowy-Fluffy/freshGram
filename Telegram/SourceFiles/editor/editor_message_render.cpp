@@ -13,21 +13,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "editor/editor_message_source.h"
 #include "editor/editor_message_video.h"
+#include "history/view/media/history_view_media.h"
+#include "history/view/history_view_element.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "history/view/history_view_element.h"
-#include "history/view/media/history_view_media.h"
 #include "main/main_session.h"
-#include "ui/cached_round_corners.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/path_shift_gradient.h"
 #include "ui/image/image_opaque_bounds.h"
+#include "ui/cached_round_corners.h"
 #include "ui/empty_userpic.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "window/themes/window_theme.h"
 #include "window/themes/window_themes_embedded.h"
+
 #include "styles/style_chat.h"
 
 namespace Editor {
@@ -315,8 +316,8 @@ QImage MessageRenderer::renderFull(int ratio) {
 	result.setDevicePixelRatio(ratio);
 	result.fill(Qt::transparent);
 
-	auto p = Painter(&result);
-	PainterHighQualityEnabler hq(p);
+	auto p = QPainter(&result);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto rect = Rect(full);
 	auto context = _theme->preparePaintContext(
 		_style.get(),
@@ -330,7 +331,7 @@ QImage MessageRenderer::renderFull(int ratio) {
 	return result;
 }
 
-void MessageRenderer::paintUserpic(Painter &p, int width, int height) {
+void MessageRenderer::paintUserpic(QPainter &p, int width, int height) {
 	if (!_element->displayFromPhoto()) {
 		return;
 	}

@@ -8,10 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_abstract_single_file_preview.h"
 
 #include "ui/image/image_prepare.h"
-#include "ui/painter.h"
 #include "ui/text/text_options.h"
-#include "ui/ui_utility.h"
 #include "ui/widgets/buttons.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -156,7 +157,7 @@ void AbstractSingleFilePreview::prepareThumbFor(
 }
 
 void AbstractSingleFilePreview::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto w = width()
 		- st::boxPhotoPadding.left()
@@ -178,7 +179,7 @@ void AbstractSingleFilePreview::paintEvent(QPaintEvent *e) {
 			p.drawPixmap(inner.topLeft(), _data.fileThumb);
 		} else {
 			p.setBrush(_st.files.iconBg);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 		const auto &icon = _data.fileIsAudio
@@ -204,15 +205,18 @@ void AbstractSingleFilePreview::paintEvent(QPaintEvent *e) {
 	_selectCheck.paint(p, check.x(), check.y(), width());
 	p.setFont(st::semiboldFont);
 	p.setPen(_st.files.nameFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		x + nameleft,
-		y + nametop, width(),
+		y + nametop,
+		width(),
 		_data.name,
 		_data.nameWidth);
 
 	p.setFont(st::normalFont);
 	p.setPen(_st.files.statusFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		x + nameleft,
 		y + statustop,
 		width(),

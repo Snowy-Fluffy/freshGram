@@ -242,11 +242,13 @@ public:
 		not_null<Main::Session*> session,
 		const QString &firstName,
 		const QString &lastName,
-		const QString &phoneNumber)
+		const QString &phoneNumber,
+		const QString &vcard)
 	: SendDataCommon(session)
 	, _firstName(firstName)
 	, _lastName(lastName)
-	, _phoneNumber(phoneNumber) {
+	, _phoneNumber(phoneNumber)
+	, _vcard(vcard) {
 	}
 
 	bool isValid() const override {
@@ -258,7 +260,7 @@ public:
 	QString getLayoutDescription(const Result *owner) const override;
 
 private:
-	QString _firstName, _lastName, _phoneNumber;
+	QString _firstName, _lastName, _phoneNumber, _vcard;
 
 };
 
@@ -375,6 +377,28 @@ public:
 
 private:
 	MTPMessageMedia _media;
+
+};
+
+class SendWidget final : public SendDataCommon {
+public:
+	SendWidget(
+		not_null<Main::Session*> session,
+		const MTPDbotInlineMessageWidget &data);
+
+	bool isValid() const override;
+
+	SentMessageFields getSentMessageFields() const override;
+
+	not_null<HistoryItem*> makeMessage(
+		const Result *owner,
+		not_null<History*> history,
+		HistoryItemCommonFields &&fields) const override;
+
+private:
+	MTPMessageMedia _media;
+	TextWithEntities _caption;
+	bool _invertMedia = false;
 
 };
 

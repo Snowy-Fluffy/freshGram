@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_file_utilities.h"
 #include "storage/localstorage.h"
 #include "storage/storage_account.h"
+#include "test/test_agent.h"
 #include "ui/chat/attach/attach_extensions.h"
 #include "ui/toast/toast.h"
 #include "ui/delayed_activation.h"
@@ -206,8 +207,18 @@ void OpenWith(const QString &filepath, Fn<void()> fallback) {
 	});
 }
 
-void Launch(const QString &filepath) {
+void Launch(const QString &filepath, LaunchMode mode) {
+	const auto blocked = [=] {
+		return (mode == LaunchMode::OnlyIfUnlocked)
+			&& Core::App().passcodeLocked();
+	};
+	if (blocked()) {
+		return;
+	}
 	crl::on_main([=] {
+		if (blocked()) {
+			return;
+		}
 		Ui::PreventDelayedActivation();
 		Platform::File::UnsafeLaunch(filepath);
 	});
@@ -229,6 +240,10 @@ QString DefaultDownloadPathFolder(not_null<Main::Session*> session) {
 }
 
 QString DefaultDownloadPath(not_null<Main::Session*> session) {
+	const auto test = Test::DefaultDownloadFolder();
+	if (!test.isEmpty()) {
+		return test;
+	}
 	if (!Core::App().canReadDefaultDownloadPath()) {
 		return session->local().tempDirectory();
 	}

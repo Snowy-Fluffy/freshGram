@@ -10,7 +10,7 @@
 #include "ui/widgets/menu/menu_item_base.h"
 #include "styles/style_widgets.h"
 
-class Painter;
+class QPainter;
 
 namespace Ui::Menu {
 
@@ -19,7 +19,8 @@ public:
 	Action(
 		not_null<Menu*> parent,
 		const style::Menu &st,
-		not_null<QAction*> action,
+		const QString &text,
+		Fn<void()> callback,
 		const style::icon *icon,
 		const style::icon *iconOver);
 
@@ -27,7 +28,7 @@ public:
 		return QAccessible::MenuItem;
 	}
 	QString accessibilityName() override {
-		return _action->text();
+		return text();
 	}
 	int accessibilityChildCount() const override;
 	QAccessible::Role accessibilityChildRole() const override;
@@ -35,8 +36,8 @@ public:
 
 	[[nodiscard]] const style::Menu &st() const;
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
+	void setText(const QString &text) override;
+	void setHasSubmenu(bool value) override;
 
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
@@ -50,6 +51,7 @@ public:
 		const Text::MarkedContext &context = {});
 
 protected:
+	void invokeHandler() override;
 	void paintEvent(QPaintEvent *e) override;
 	QPoint prepareRippleStartPosition() const override;
 	QImage prepareRippleMask() const override;
@@ -57,23 +59,36 @@ protected:
 	int contentHeight() const override;
 
 	void paintBackground(QPainter &p, bool selected);
-	void paintText(Painter &p);
+	void paintText(QPainter &p);
 
 private:
-	void processAction();
-	void paint(Painter &p);
+	void updateTextWidth();
+	void changeEvent(QEvent *e) override;
+	void paint(QPainter &p);
 
-	bool hasSubmenu() const;
-
+	std::shared_ptr<Fn<void()>> _queuedCallback;
 	Text::String _text;
 	QString _shortcut;
-	const not_null<QAction*> _action;
 	const style::Menu &_st;
 	const style::icon *_icon;
 	const style::icon *_iconOver;
 //	std::unique_ptr<ToggleView> _toggle;
 	int _textWidth = 0;
 	const int _height;
+
+};
+
+class ImportedAction final : public Action {
+public:
+	ImportedAction(
+		not_null<Menu*> parent,
+		const style::Menu &st,
+		not_null<QAction*> action);
+
+	void trigger() override;
+
+private:
+	const not_null<QAction*> _action;
 
 };
 

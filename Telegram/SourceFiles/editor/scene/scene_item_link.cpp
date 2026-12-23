@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "lang/lang_keys.h"
 #include "ui/widgets/popup_menu.h"
+
 #include "styles/style_media_player.h"
 #include "styles/style_menu_icons.h"
 
@@ -94,6 +95,10 @@ void ItemLink::setEditCallback(EditCallback callback) {
 
 QRectF ItemLink::visibleRect() const {
 	return fittedRect(_pill.size());
+}
+
+float64 ItemLink::cornerRadiusPercent() const {
+	return _pill.cornerRadius() / _pill.size().width() * 100.;
 }
 
 bool ItemLink::flippable() const {

@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "editor/editor_link_pill.h"
 #include "editor/scene/scene_item_base.h"
+#include "editor/editor_link_pill.h"
 
 namespace Editor {
 
@@ -36,9 +36,10 @@ public:
 	void setStyle(LinkStyle style);
 	void nextStyle();
 	void setEditCallback(EditCallback callback);
+	[[nodiscard]] QRectF visibleRect() const override;
+	[[nodiscard]] float64 cornerRadiusPercent() const;
 
 protected:
-	[[nodiscard]] QRectF visibleRect() const override;
 	[[nodiscard]] bool flippable() const override;
 	void mousePressEvent(QGraphicsSceneMouseEvent *event) override;
 	void mouseReleaseEvent(QGraphicsSceneMouseEvent *event) override;

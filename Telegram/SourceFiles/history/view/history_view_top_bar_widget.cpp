@@ -14,69 +14,71 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ui/status_marquee.h"
 #include "history/view/history_view_top_bar_widget.h"
 
-#include "history/history.h"
-#include "history/view/history_view_send_action.h"
-#include "boxes/add_contact_box.h"
-#include "ui/boxes/confirm_box.h"
-#include "info/info_memento.h"
-#include "info/info_controller.h"
-#include "info/profile/info_profile_values.h"
-#include "storage/storage_media_prepare.h"
-#include "storage/storage_shared_media.h"
-#include "mainwidget.h"
-#include "mainwindow.h"
-#include "main/main_session.h"
-#include "mtproto/mtproto_config.h"
-#include "lang/lang_keys.h"
-#include "core/shortcuts.h"
-#include "core/application.h"
-#include "core/core_settings.h"
-#include "ui/controls/userpic_button.h"
-#include "ui/wrap/fade_wrap.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/popup_menu.h"
-#include "ui/widgets/shadow.h"
-#include "ui/widgets/menu/menu_add_action_callback_factory.h"
-#include "ui/effects/radial_animation.h"
-#include "ui/boxes/report_box_graphics.h" // Ui::ReportReason
-#include "ui/text/text.h"
-#include "ui/text/text_options.h"
-#include "ui/painter.h"
-#include "ui/unread_badge.h"
-#include "ui/unread_counter_format.h"
-#include "ui/controls/button_context_menu.h"
-#include "ui/ui_utility.h"
-#include "window/window_adaptive.h"
-#include "window/window_session_controller.h"
-#include "window/window_peer_menu.h"
-#include "calls/calls_instance.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "data/data_peer_values.h"
-#include "data/data_group_call.h" // GroupCall::input.
-#include "data/data_folder.h"
-#include "data/data_forum.h"
-#include "data/data_saved_messages.h"
-#include "data/data_saved_sublist.h"
-#include "data/data_session.h"
-#include "data/data_stories.h"
-#include "data/data_channel.h"
-#include "data/data_chat.h"
-#include "data/data_user.h"
-#include "data/data_changes.h"
-#include "data/data_forum_topic.h"
-#include "data/data_send_action.h"
-#include "dialogs/dialogs_main_list.h"
-#include "chat_helpers/emoji_interactions.h"
+#include "api/api_chat_participants.h"
+#include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "base/unixtime.h"
+#include "boxes/add_contact_box.h"
+#include "calls/calls_instance.h"
+#include "chat_helpers/emoji_interactions.h"
+#include "core/application.h"
+#include "core/core_settings.h"
+#include "core/shortcuts.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_folder.h"
+#include "data/data_forum.h"
+#include "data/data_forum_topic.h"
+#include "data/data_group_call.h" // GroupCall::input.
+#include "data/data_peer_values.h"
+#include "data/data_saved_messages.h"
+#include "data/data_saved_sublist.h"
+#include "data/data_send_action.h"
+#include "data/data_session.h"
+#include "data/data_stories.h"
+#include "data/data_user.h"
+#include "dialogs/dialogs_main_list.h"
+#include "history/view/history_view_send_action.h"
+#include "history/history.h"
+#include "info/profile/info_profile_values.h"
+#include "info/info_controller.h"
+#include "info/info_memento.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "mainwidget.h"
+#include "mainwindow.h"
+#include "mtproto/mtproto_config.h"
+#include "storage/storage_media_prepare.h"
+#include "storage/storage_shared_media.h"
 #include "support/support_helper.h"
-#include "apiwrap.h"
-#include "api/api_chat_participants.h"
-#include "styles/style_window.h"
-#include "styles/style_dialogs.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/boxes/report_box_graphics.h" // Ui::ReportReason
+#include "ui/controls/button_context_menu.h"
+#include "ui/controls/userpic_button.h"
+#include "ui/effects/radial_animation.h"
+#include "ui/text/text.h"
+#include "ui/text/text_options.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/menu/menu_add_action_callback_factory.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/widgets/shadow.h"
+#include "ui/wrap/fade_wrap.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
+#include "ui/unread_badge.h"
+#include "ui/unread_counter_format.h"
+#include "window/window_adaptive.h"
+#include "window/window_columns.h"
+#include "window/window_peer_menu.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
+#include "styles/style_dialogs.h"
 #include "styles/style_info.h"
+#include "styles/style_window.h"
 
 #include <QtGui/QWindow>
 
@@ -287,8 +289,12 @@ TopBarWidget::TopBarWidget(
 		| UpdateFlag::EmojiStatus
 		| UpdateFlag::Name
 		| UpdateFlag::BarSettings
+		| UpdateFlag::SpamMark
 	) | rpl::on_next([=](const Data::PeerUpdate &update) {
-		if ((update.flags & (UpdateFlag::Name | UpdateFlag::BarSettings))
+		if ((update.flags
+				& (UpdateFlag::Name
+					| UpdateFlag::BarSettings
+					| UpdateFlag::SpamMark))
 			&& (update.peer == titleNamePeer())) {
 			TopBarWidget::update();
 		}
@@ -323,8 +329,8 @@ TopBarWidget::TopBarWidget(
 	}, lifetime());
 
 	rpl::combine(
-		Core::App().settings().thirdSectionInfoEnabledValue(),
-		Core::App().settings().tabbedReplacedWithInfoValue()
+		_controller->columns().thirdSectionInfoEnabledValue(),
+		_controller->columns().tabbedReplacedWithInfoValue()
 	) | rpl::on_next([=] {
 		updateInfoToggleActive();
 	}, lifetime());
@@ -547,12 +553,12 @@ void TopBarWidget::toggleInfoSection() {
 	}
 	const auto isThreeColumn = _controller->adaptive().isThreeColumn();
 	if (isThreeColumn
-		&& (Core::App().settings().thirdSectionInfoEnabled()
-			|| Core::App().settings().tabbedReplacedWithInfo())) {
+		&& (_controller->columns().thirdSectionInfoEnabled()
+			|| _controller->columns().tabbedReplacedWithInfo())) {
 		_controller->closeThirdSection();
 	} else if (_activeChat.key.peer()) {
 		if (_controller->canShowThirdSection()) {
-			Core::App().settings().setThirdSectionInfoEnabled(true);
+			_controller->columns().setThirdSectionInfoEnabled(true);
 			Core::App().saveSettingsDelayed();
 			if (isThreeColumn) {
 				_controller->showSection(
@@ -605,7 +611,7 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		return;
 	}
 	updateConnectingState();
-	Painter p(this);
+	auto p = QPainter(this);
 	_pluginBadgeRects.clear();
 
 	const auto selectedButtonsTop = countSelectedButtonsTop(
@@ -622,7 +628,7 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 	}
 }
 
-void TopBarWidget::paintTopBar(Painter &p) {
+void TopBarWidget::paintTopBar(QPainter &p) {
 	if (!_activeChat.key || _narrowRatio == 1.) {
 		return;
 	}
@@ -640,11 +646,12 @@ void TopBarWidget::paintTopBar(Painter &p) {
 		const auto text = _chooseForReportReason->optionText;
 		p.setPen(st::dialogsNameFg);
 		p.setFont(st::semiboldFont);
-		p.drawTextLeft(nameleft, nametop, width(), text);
+		Ui::DrawTextLeft(p, nameleft, nametop, width(), text);
 
 		p.setFont(st::dialogsTextFont);
 		p.setPen(st::historyStatusFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			nameleft,
 			statustop,
 			width(),
@@ -678,7 +685,12 @@ void TopBarWidget::paintTopBar(Painter &p) {
 				st::historyStatusFgTyping,
 				now)) {
 			p.setPen(st::historyStatusFg);
-			p.drawTextLeft(nameleft, statustop, width(), _customTitleText);
+			Ui::DrawTextLeft(
+				p,
+				nameleft,
+				statustop,
+				width(),
+				_customTitleText);
 		}
 	} else if (folder
 		|| (peer
@@ -714,7 +726,8 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			p.setOpacity(opacity);
 			p.setPen(st::dialogsNameFg);
 			p.setFont(st::historySavedFont);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				nameleft,
 				(height() - st::historySavedFont->height) / 2,
 				width(),
@@ -724,7 +737,8 @@ void TopBarWidget::paintTopBar(Painter &p) {
 	} else if (_activeChat.section == Section::Replies) {
 		p.setPen(st::dialogsNameFg);
 		p.setFont(st::semiboldFont);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			nameleft,
 			nametop,
 			width(),
@@ -775,6 +789,7 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			nameleft += trash.width() + st::dialogsChatTypeSkip;
 			namewidth -= trash.width() + st::dialogsChatTypeSkip;
 		}
+		const auto history = _activeChat.key.history();
 		const auto badgeWidth = _titleBadge.drawGetWidth(p, {
 			.peer = namePeer,
 			.rectForName = QRect(
@@ -794,6 +809,9 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			.bothVerifyAndStatus = true,
 			.paused = _controller->isGifPausedAtLeastFor(
 				Window::GifPauseReason::Any),
+			.spam = (history
+				&& (history->peer == namePeer)
+				&& namePeer->isSpamMarked()),
 		});
 		const auto nameLimit = nameleft + namewidth;
 		namewidth -= badgeWidth;
@@ -858,7 +876,7 @@ PeerData *TopBarWidget::titleNamePeer() const {
 }
 
 bool TopBarWidget::paintSendAction(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int availableWidth,
@@ -890,7 +908,7 @@ bool TopBarWidget::paintSendAction(
 }
 
 bool TopBarWidget::paintConnectingState(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int outerWidth) {
@@ -908,12 +926,17 @@ bool TopBarWidget::paintConnectingState(
 		+ st::topBarConnectingAnimation.size.width()
 		+ st::topBarConnectingSkip;
 	p.setPen(st::historyStatusFg);
-	p.drawTextLeft(left, top, outerWidth, tr::lng_status_connecting(tr::now));
+	Ui::DrawTextLeft(
+		p,
+		left,
+		top,
+		outerWidth,
+		tr::lng_status_connecting(tr::now));
 	return true;
 }
 
 void TopBarWidget::paintStatus(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int availableWidth,
@@ -922,7 +945,7 @@ void TopBarWidget::paintStatus(
 	const auto section = _activeChat.section;
 	if (section == Section::Replies || section == Section::SavedSublist) {
 		p.setPen(st::historyStatusFg);
-		p.drawTextLeft(left, top, outerWidth, _customTitleText);
+		Ui::DrawTextLeft(p, left, top, outerWidth, _customTitleText);
 	} else {
 		p.setPen(_titlePeerTextOnline
 			? st::historyStatusFgActive
@@ -1122,6 +1145,13 @@ void TopBarWidget::setActiveChat(
 			) | rpl::on_next([=](const QString &name) {
 				_titlePeerText.setText(st::dialogsTextStyle, name);
 				_titlePeerTextOnline = false;
+				update();
+			}, _activeChatLifetime);
+
+			session().changes().topicUpdates(
+				topic,
+				Data::TopicUpdate::Flag::Title
+			) | rpl::on_next([=] {
 				update();
 			}, _activeChatLifetime);
 
@@ -1546,10 +1576,13 @@ void TopBarWidget::updateControlsVisibility() {
 
 
 	const auto isOneColumn = _controller->adaptive().isOneColumn();
+
+	// MainWidget is already gone while the window clears its widgets.
+	const auto main = _controller->widget()->sessionContent();
 	const auto backVisible = !rootChatsListBar()
 		&& (isOneColumn
 			|| (_activeChat.section == Section::ChatsList)
-			|| !_controller->content()->stackIsEmpty());
+			|| (main && !main->stackIsEmpty()));
 	_back->setVisible(backVisible && !_chooseForReportReason);
 	_cancelChoose->setVisible(_chooseForReportReason.has_value());
 	updateInfoButtonVisibility();
@@ -1573,7 +1606,7 @@ void TopBarWidget::updateControlsVisibility() {
 		auto empty = true;
 		const auto callback = [&](const Ui::Menu::MenuCallback::Args&) {
 			empty = false;
-			return (QAction*)nullptr;
+			return (Ui::Menu::ItemBase*)nullptr;
 		};
 		Window::FillDialogsEntryMenu(
 			_controller,
@@ -2099,8 +2132,8 @@ void TopBarWidget::updateUnreadBadge() {
 
 void TopBarWidget::updateInfoToggleActive() {
 	auto infoThirdActive = _controller->adaptive().isThreeColumn()
-		&& (Core::App().settings().thirdSectionInfoEnabled()
-			|| Core::App().settings().tabbedReplacedWithInfo());
+		&& (_controller->columns().thirdSectionInfoEnabled()
+			|| _controller->columns().tabbedReplacedWithInfo());
 	auto iconOverride = infoThirdActive
 		? &st::topBarInfoActive
 		: nullptr;

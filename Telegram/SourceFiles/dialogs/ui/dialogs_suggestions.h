@@ -219,7 +219,6 @@ private:
 	[[nodiscard]] Data::Thread *updateFromChatsDrag(QPoint globalPosition);
 	[[nodiscard]] Data::Thread *updateFromChannelsDrag(
 		QPoint globalPosition);
-	[[nodiscard]] Data::Thread *updateFromAppsDrag(QPoint globalPosition);
 	[[nodiscard]] Data::Thread *fromListId(uint64 peerListRowId);
 	[[nodiscard]] not_null<ObjectList*> channelsSecondList() const;
 	[[nodiscard]] not_null<ObjectList*> appsSecondList() const;
@@ -372,6 +371,9 @@ private:
 	bool _persist = false;
 	bool _tabsOnly = false;
 	QPixmap _cache;
+	QRect _cachedTopPeers;
+	QRect _cachedRecent;
+	QRegion _dirtyChatRows;
 
 	std::unique_ptr<Ui::SlideAnimation> _slideAnimation;
 

@@ -17,15 +17,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
 #include "history/view/reactions/history_view_reactions.h"
-#include "main/main_session.h"
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "ui/effects/animation_value.h"
 #include "ui/text/text_utilities.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
+
+#include <QtGui/QPainter>
 
 namespace Dialogs {
 namespace {
@@ -312,7 +314,7 @@ rpl::producer<Data::ReactionId> SearchTags::menuRequests() const {
 }
 
 void SearchTags::paint(
-		Painter &p,
+		QPainter &p,
 		QPoint position,
 		crl::time now,
 		bool paused) const {
@@ -351,10 +353,13 @@ void SearchTags::paint(
 			p.drawImage(image.topLeft(), tag.image);
 		}
 	}
-	paintAdditionalText(p, position);
+	paintAdditionalText(p, position, paused);
 }
 
-void SearchTags::paintAdditionalText(Painter &p, QPoint position) const {
+void SearchTags::paintAdditionalText(
+		QPainter &p,
+		QPoint position,
+		bool paused) const {
 	if (_additionalText.isEmpty()) {
 		return;
 	}
@@ -363,7 +368,13 @@ void SearchTags::paintAdditionalText(Painter &p, QPoint position) const {
 	const auto height = st::dialogsSearchTagPromo.font->height;
 	const auto y = position.y() + tag.y() + (tag.height() - height) / 2;
 	p.setPen(st::windowSubTextFg);
-	_additionalText.drawLeft(p, x, y, _width - _additionalLeft, _width);
+	_additionalText.draw(
+		p,
+		{
+			.position = style::rtlpoint(x, y, _additionalLeft),
+			.availableWidth = _width - _additionalLeft,
+			.paused = paused,
+		});
 }
 
 void SearchTags::paintBackground(

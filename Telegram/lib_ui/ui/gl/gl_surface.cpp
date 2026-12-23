@@ -8,8 +8,8 @@
 
 #include "ui/rhi/rhi_surface.h"
 #include "ui/rp_widget.h"
-#include "ui/painter.h"
 
+#include <QtGui/QPainter>
 #include <QtCore/QCoreApplication>
 #include <QtGui/QtEvents>
 #include <QtGui/QOpenGLContext>
@@ -33,14 +33,11 @@ private:
 	void initializeGL() override;
 	void resizeEvent(QResizeEvent *e) override;
 	void resizeGL(int w, int h) override;
-	void paintEvent(QPaintEvent *e) override;
 	void paintGL() override;
-	bool eventHook(QEvent *e) override;
 	void callDeInit();
 
 	const std::unique_ptr<Renderer> _renderer;
 	QMetaObject::Connection _connection;
-	QSize _deviceSize;
 
 };
 
@@ -87,15 +84,7 @@ void SurfaceOpenGL::resizeEvent(QResizeEvent *e) {
 }
 
 void SurfaceOpenGL::resizeGL(int w, int h) {
-	_deviceSize = QSize(w, h) * devicePixelRatio();
 	_renderer->resize(this, *context()->functions(), w, h);
-}
-
-void SurfaceOpenGL::paintEvent(QPaintEvent *e) {
-	if (_deviceSize != size() * devicePixelRatio()) {
-		QCoreApplication::postEvent(this, new QResizeEvent(size(), size()));
-	}
-	QOpenGLWidget::paintEvent(e);
 }
 
 void SurfaceOpenGL::paintGL() {
@@ -109,14 +98,6 @@ void SurfaceOpenGL::paintGL() {
 	}
 	f->glDisable(GL_BLEND);
 	_renderer->paint(this, *f);
-}
-
-bool SurfaceOpenGL::eventHook(QEvent *e) {
-	const auto result = RpWidgetBase::eventHook(e);
-	if (e->type() == QEvent::ScreenChangeInternal) {
-		_deviceSize = size() * devicePixelRatio();
-	}
-	return result;
 }
 
 void SurfaceOpenGL::callDeInit() {
@@ -140,7 +121,7 @@ SurfaceRaster::SurfaceRaster(
 }
 
 void SurfaceRaster::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	_renderer->paintFallback(p, e->region(), Backend::Raster);
 }
 
@@ -149,7 +130,7 @@ void SurfaceRaster::paintEvent(QPaintEvent *e) {
 void Renderer::paint(
 		not_null<QOpenGLWidget*> widget,
 		QOpenGLFunctions &f) {
-	auto p = Painter(widget.get());
+	auto p = QPainter(widget.get());
 	paintFallback(p, widget->rect(), Backend::OpenGL);
 }
 

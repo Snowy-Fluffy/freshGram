@@ -8,27 +8,28 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_pinned_bar.h"
 
 #include "api/api_bot.h"
-#include "lang/lang_keys.h"
-#include "main/main_session.h"
-#include "data/data_session.h"
+#include "apiwrap.h"
+#include "base/weak_ptr.h"
+#include "core/click_handler_types.h"
+#include "core/ui_integration.h"
 #include "data/data_changes.h"
 #include "data/data_poll.h"
+#include "data/data_session.h"
 #include "data/data_web_page.h"
 #include "history/view/history_view_pinned_tracker.h"
 #include "history/view/history_view_reply.h"
+#include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "history/history.h"
-#include "core/click_handler_types.h"
-#include "core/ui_integration.h"
-#include "base/weak_ptr.h"
-#include "apiwrap.h"
-#include "ui/dynamic_image.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "ui/effects/spoiler_mess.h"
-#include "ui/power_saving.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/basic_click_handlers.h"
+#include "ui/dynamic_image.h"
+#include "ui/power_saving.h"
+
 #include "styles/style_chat_helpers.h"
 
 namespace HistoryView {
@@ -139,7 +140,9 @@ QImage PreviewImage::image(int size) {
 			item,
 			Data::MessageUpdate::Flag::Edited
 		) | rpl::map([=]() -> rpl::producer<Ui::MessageBarContent> {
-			const auto media = item->media();
+			const auto media = item->computeUnavailableReason().isEmpty()
+				? item->media()
+				: nullptr;
 			if (!media || !media->hasReplyPreview()) {
 				return rpl::single(ContentWithoutPreview(item, repaint));
 			}
@@ -170,6 +173,9 @@ QImage PreviewImage::image(int size) {
 			}) | rpl::then(
 				rpl::single(kFullLoaded)
 			) | rpl::take_while(owned) | rpl::map([=] {
+				if (!item->computeUnavailableReason().isEmpty()) {
+					return ContentWithoutPreview(item, repaint);
+				}
 				const auto current = item->media();
 				return ContentWithPreview(
 					item,

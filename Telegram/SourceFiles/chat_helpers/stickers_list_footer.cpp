@@ -11,24 +11,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "chat_helpers/stickers_lottie.h"
 #include "core/application.h"
-#include "data/stickers/data_stickers_set.h"
-#include "data/stickers/data_stickers.h"
 #include "data/stickers/data_custom_emoji.h"
-#include "data/data_file_origin.h"
+#include "data/stickers/data_stickers.h"
+#include "data/stickers/data_stickers_set.h"
 #include "data/data_channel.h"
-#include "data/data_session.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
-#include "main/main_app_config.h"
-#include "main/main_session.h"
+#include "data/data_file_origin.h"
+#include "data/data_session.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_single_player.h"
+#include "main/main_app_config.h"
+#include "main/main_session.h"
 #include "ui/dpr/dpr_icon.h"
 #include "ui/dpr/dpr_image.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
 #include "ui/painter.h"
 #include "ui/rect_part.h"
+
 #include "styles/style_chat_helpers.h"
 
 #include <QtWidgets/QApplication>
@@ -341,7 +342,7 @@ void StickersListFooter::clearHeavyData() {
 }
 
 void StickersListFooter::paintExpanding(
-		Painter &p,
+		QPainter &p,
 		QRect clip,
 		float64 radius,
 		RectPart origin) {
@@ -622,14 +623,14 @@ void StickersListFooter::leaveToChildEvent(QEvent *e, QWidget *child) {
 }
 
 void StickersListFooter::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	_repaintScheduled = false;
 	paint(p, {});
 }
 
 void StickersListFooter::paint(
-		Painter &p,
+		QPainter &p,
 		const ExpandingContext &context) const {
 	if (_icons.empty()) {
 		return;
@@ -707,7 +708,7 @@ void StickersListFooter::paintSelectionBg(
 	} else if (selw == _subiconsWidth) {
 		_subselectionBg.paint(p, rect);
 	} else {
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto progress = (selw - _singleWidth)
 			/ float64(_subiconsWidth - _singleWidth);
 		const auto radius = anim::interpolate(
@@ -1283,7 +1284,7 @@ void StickersListFooter::updateSetIconAt(int left) {
 }
 
 void StickersListFooter::paintSetIcon(
-		Painter &p,
+		QPainter &p,
 		const ExpandingContext &context,
 		const IconInfo &info,
 		crl::time now,
@@ -1364,7 +1365,7 @@ void StickersListFooter::prepareSetIcon(
 		crl::time now,
 		bool paused) const {
 	_setIconCache.fill(Qt::transparent);
-	auto p = Painter(&_setIconCache);
+	auto p = QPainter(&_setIconCache);
 	paintSetIconToCache(p, context, info, now, paused);
 	const auto &icon = _icons[info.index];
 	auto hq = PainterHighQualityEnabler(p);
@@ -1400,7 +1401,7 @@ void StickersListFooter::prepareSetIcon(
 }
 
 void StickersListFooter::paintSetIconToCache(
-		Painter &p,
+		QPainter &p,
 		const ExpandingContext &context,
 		const IconInfo &info,
 		crl::time now,
@@ -1467,7 +1468,7 @@ void StickersListFooter::paintSetIconToCache(
 			} else if (icon.savedFrame.isNull()) {
 				icon.savedFrame = pixmap.toImage();
 			}
-			p.drawPixmapLeft(x, y, width(), pixmap);
+			Ui::DrawPixmapLeft(p, x, y, width(), pixmap);
 		}
 	} else if (icon.megagroup) {
 		const auto size = st::stickerGroupCategorySize;

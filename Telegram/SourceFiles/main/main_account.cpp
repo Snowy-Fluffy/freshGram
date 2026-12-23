@@ -8,26 +8,27 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "ayu/secret/secret_manager.h"
 
+#include "api/api_updates.h"
 #include "base/platform/base_platform_info.h"
 #include "core/application.h"
-#include "storage/storage_account.h"
-#include "storage/storage_domain.h" // Storage::StartResult.
-#include "storage/serialize_common.h"
-#include "storage/serialize_peer.h"
-#include "storage/localstorage.h"
+#include "data/data_changes.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/data_changes.h"
-#include "window/window_controller.h"
+#include "main/main_app_config.h"
+#include "main/main_domain.h"
+#include "main/main_session.h"
+#include "main/main_session_settings.h"
+#include "mainwidget.h"
 #include "media/audio/media_audio.h"
 #include "mtproto/mtproto_config.h"
-#include "mainwidget.h"
-#include "api/api_updates.h"
+#include "storage/localstorage.h"
+#include "storage/serialize_common.h"
+#include "storage/serialize_peer.h"
+#include "storage/storage_account.h"
+#include "storage/storage_domain.h" // Storage::StartResult.
+#include "tgw/tgw_storage.h"
 #include "ui/ui_utility.h"
-#include "main/main_app_config.h"
-#include "main/main_session.h"
-#include "main/main_domain.h"
-#include "main/main_session_settings.h"
+#include "window/window_controller.h"
 
 namespace Main {
 namespace {
@@ -64,7 +65,7 @@ Storage::Domain &Account::domainLocal() const {
 	return _domain->local();
 }
 
-[[nodiscard]] Storage::StartResult Account::legacyStart(
+Storage::StartResult Account::legacyStart(
 		const QByteArray &passcode) {
 	Expects(!_appConfig);
 
@@ -559,6 +560,7 @@ void Account::loggedOut() {
 		FreshSecret::PurgeSession(session);
 	}
 	destroySession(DestroyReason::LoggedOut);
+	Tgw::EraseStorage(this);
 	local().reset();
 	cSetOtherOnline(0);
 }
@@ -592,8 +594,11 @@ void Account::destroyMtpKeys(MTP::AuthKeysList &&keys) {
 	) | rpl::on_next([=] {
 		LOG(("MTP Info: all keys scheduled for destroy are destroyed."));
 		crl::on_main(this, [=] {
-			_mtpForKeysDestroy = nullptr;
-			local().writeMtpData();
+			if (_mtpForKeysDestroy
+				&& _mtpForKeysDestroy->getKeysForWrite().empty()) {
+				_mtpForKeysDestroy = nullptr;
+				local().writeMtpData();
+			}
 		});
 	}, _mtpForKeysDestroy->lifetime());
 }

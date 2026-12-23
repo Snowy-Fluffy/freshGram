@@ -7,6 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_service_message.h"
 
+#include "data/data_abstract_structure.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_forum_topic.h"
+#include "data/data_todo_list.h"
 #include "history/view/media/history_view_media.h"
 #include "history/view/reactions/history_view_reactions.h"
 #include "history/view/history_view_cursor_state.h"
@@ -14,21 +19,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
-#include "data/data_abstract_structure.h"
-#include "data/data_chat.h"
-#include "data/data_channel.h"
-#include "data/data_todo_list.h"
 #include "info/profile/info_profile_cover.h"
+#include "lang/lang_keys.h"
+#include "mainwidget.h"
+#include "menu/menu_ttl_validator.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/reaction_fly_animation.h"
 #include "ui/text/text_options.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/ui_utility.h"
-#include "mainwidget.h"
-#include "menu/menu_ttl_validator.h"
-#include "data/data_forum_topic.h"
-#include "lang/lang_keys.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_info.h"
 
@@ -71,7 +72,7 @@ enum class SideStyle {
 
 // Returns amount of pixels already painted vertically (so you can skip them in the complex rect shape).
 int PaintBubbleSide(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int x,
 		int y,
@@ -110,7 +111,7 @@ int PaintBubbleSide(
 }
 
 void PaintBubblePart(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int x,
 		int y,
@@ -152,7 +153,7 @@ void PaintBubblePart(
 }
 
 void PaintPreparedDate(
-		Painter &p,
+		QPainter &p,
 		const style::color &bg,
 		const Ui::CornersPixmaps &corners,
 		const style::color &fg,
@@ -298,7 +299,7 @@ bool ServiceAllowsSwipeReply(not_null<const HistoryItem*> item) {
 }
 
 void ServiceMessagePainter::PaintDate(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		const QDateTime &date,
 		int y,
@@ -314,7 +315,7 @@ void ServiceMessagePainter::PaintDate(
 }
 
 void ServiceMessagePainter::PaintDate(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		const QString &dateText,
 		int y,
@@ -331,7 +332,7 @@ void ServiceMessagePainter::PaintDate(
 }
 
 void ServiceMessagePainter::PaintDate(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		const QString &dateText,
 		int dateTextWidth,
@@ -351,7 +352,7 @@ void ServiceMessagePainter::PaintDate(
 }
 
 void ServiceMessagePainter::PaintDate(
-		Painter &p,
+		QPainter &p,
 		const style::color &bg,
 		const Ui::CornersPixmaps &corners,
 		const style::color &fg,
@@ -373,14 +374,14 @@ void ServiceMessagePainter::PaintDate(
 }
 
 void ServiceMessagePainter::PaintBubble(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		QRect rect) {
 	PaintBubble(p, st->msgServiceBg(), st->serviceBgCornersNormal(), rect);
 }
 
 void ServiceMessagePainter::PaintBubble(
-		Painter &p,
+		QPainter &p,
 		const style::color &bg,
 		const Ui::CornersPixmaps &corners,
 		QRect rect) {
@@ -388,7 +389,7 @@ void ServiceMessagePainter::PaintBubble(
 }
 
 void ServiceMessagePainter::PaintComplexBubble(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int left,
 		int width,
@@ -703,7 +704,7 @@ int Service::marginBottom() const {
 	return result;
 }
 
-void Service::draw(Painter &p, const PaintContext &context) const {
+void Service::draw(QPainter &p, PaintContext context) const {
 	auto g = countGeometry();
 	if (g.width() < 1) {
 		return;
@@ -748,13 +749,14 @@ void Service::draw(Painter &p, const PaintContext &context) const {
 		p.translate(gestureShift, 0);
 	}
 
-	p.setTextPalette(st->serviceTextPalette());
+	context.textPalette = &st->serviceTextPalette();
 
 	const auto media = this->media();
 	const auto mediaDisplayed = media && media->isDisplayed();
 	const auto onlyMedia = (mediaDisplayed && media->hideServiceText());
 	const auto timeText = onlyMedia ? QString() : ServiceTimeText(text(), dateTime());
 	const auto timeMetrics = ComputeServiceTimeMetrics(timeText);
+	const auto gramTransfer = data()->Has<HistoryServiceGramTransfer>();
 
 	if (_reactions) {
 		const auto reactionsHeight = st::mediaInBubbleSkip + _reactions->height();
@@ -762,7 +764,7 @@ void Service::draw(Painter &p, const PaintContext &context) const {
 		g.setHeight(g.height() - reactionsHeight);
 		const auto reactionsPosition = QPoint(reactionsLeft + g.left(), g.top() + g.height() + st::mediaInBubbleSkip);
 		p.translate(reactionsPosition);
-		prepareCustomEmojiPaint(p, context, *_reactions);
+		prepareCustomEmojiPaint(*_reactions);
 		_reactions->paint(p, context, g.width(), context.clip.translated(-reactionsPosition));
 		if (context.reactionInfo) {
 			context.reactionInfo->position = reactionsPosition;
@@ -820,7 +822,14 @@ void Service::draw(Painter &p, const PaintContext &context) const {
 		p.setBrush(Qt::NoBrush);
 		p.setPen(st->msgServiceFg());
 		p.setFont(st::msgServiceFont);
-		prepareCustomEmojiPaint(p, context, text());
+		prepareCustomEmojiPaint(text());
+		const auto selection = !gramTransfer
+			? context.selection
+			: (context.selection == FullSelection)
+			? AllTextSelection
+			: snapSelection(
+				std::min(int(context.selection.from), text().length()),
+				std::min(int(context.selection.to), text().length()));
 		text().draw(p, {
 			.position = trect.topLeft(),
 			.availableWidth = trect.width(),
@@ -831,7 +840,7 @@ void Service::draw(Painter &p, const PaintContext &context) const {
 			.pausedEmoji = context.paused || On(PowerSaving::kEmojiChat),
 			.pausedSpoiler = context.paused || On(PowerSaving::kChatSpoiler),
 			.fullWidthSelection = false,
-			.selection = context.selection,
+			.selection = selection,
 		});
 
 		if (!timeText.isEmpty() && !lineWidths.empty()) {
@@ -859,9 +868,43 @@ void Service::draw(Painter &p, const PaintContext &context) const {
 		const auto left = g.left() + (g.width() - media->width()) / 2;
 		const auto top = g.top() + (onlyMedia ? 0 : (g.height() - media->height()));
 		const auto position = QPoint(left, top);
+		const auto selection = gramTransfer
+			? UnshiftItemSelection(context.selection, text())
+			: TextSelection();
+		const auto roll = media->bubbleRoll();
+		if (roll) {
+			const auto center = QRectF(
+				QRect(position, QSize(media->width(), media->height()))
+			).center();
+			p.save();
+			p.translate(center);
+			p.rotate(roll.rotate);
+			p.scale(roll.scale, roll.scale);
+			p.translate(-center);
+		}
 		p.translate(position);
-		media->draw(p, context.translated(-position).withSelection({}));
+		media->draw(p, context.translated(-position).withSelection(selection));
 		p.translate(-position);
+		if (roll) {
+			p.restore();
+		}
+	}
+	if (gestureShift) {
+		p.translate(-gestureShift, 0);
+		if (context.reactionInfo && context.reactionInfo->effectPaint) {
+			context.reactionInfo->effectOffset += QPoint(gestureShift, 0);
+		}
+		const auto blockWidth = std::max(
+			onlyMedia ? 0 : std::min(maxWidth(), block.width()),
+			mediaDisplayed ? media->width() : 0);
+		paintSwipeReplyIcon(
+			p,
+			context,
+			QRect(
+				block.x() + (block.width() - blockWidth) / 2,
+				block.y(),
+				blockWidth,
+				block.height()));
 	}
 	if (gestureShift) {
 		p.translate(-gestureShift, 0);
@@ -1014,6 +1057,12 @@ TextState Service::textState(QPoint point, StateRequest request) const {
 		}
 	} else if (mediaDisplayed && point.y() >= mediaTop) {
 		result = media->textState(mediaPoint, request);
+		if (item->Has<HistoryServiceGramTransfer>()) {
+			AddTextStateOffset(&result, text().length());
+		}
+	} else if (item->Has<HistoryServiceGramTransfer>()
+		&& point.y() >= trect.y() + trect.height()) {
+		SetTextStatePosition(&result, text().length(), false);
 	}
 	return result;
 }
@@ -1022,7 +1071,47 @@ void Service::updatePressed(QPoint point) {
 }
 
 TextForMimeData Service::selectedText(TextSelection selection) const {
-	return text().toTextForMimeData(selection);
+	const auto transfer = data()->Get<HistoryServiceGramTransfer>();
+	const auto sentenceSelection = !transfer
+		? selection
+		: (selection == FullSelection)
+		? AllTextSelection
+		: snapSelection(
+			std::min(int(selection.from), text().length()),
+			std::min(int(selection.to), text().length()));
+	auto result = text().toTextForMimeData(sentenceSelection);
+	if (selection == FullSelection) {
+		if (transfer) {
+			const auto comment = transfer->commentText();
+			if (!comment.isEmpty()) {
+				result.rich = tr::lng_action_gram_transfer_comment(
+					tr::now,
+					lt_text,
+					result.rich,
+					lt_comment,
+					tr::marked(comment),
+					tr::marked);
+				result.expanded = tr::lng_action_gram_transfer_comment(
+					tr::now,
+					lt_text,
+					result.expanded,
+					lt_comment,
+					comment);
+			}
+		}
+	} else if (transfer) {
+		const auto media = this->media();
+		if (media && media->isDisplayed()) {
+			auto comment = media->selectedText(
+				UnshiftItemSelection(selection, text()));
+			if (result.empty()) {
+				result = std::move(comment);
+			} else if (!comment.empty()) {
+				result.append(u"\n\n"_q).append(std::move(comment));
+			}
+		}
+	}
+	return result;
 }
 
 SelectedQuote Service::selectedQuote(TextSelection selection) const {
@@ -1037,7 +1126,32 @@ TextSelection Service::selectionFromQuote(
 TextSelection Service::adjustSelection(
 		TextSelection selection,
 		TextSelectType type) const {
-	return text().adjustSelection(selection, type);
+	if (!data()->Has<HistoryServiceGramTransfer>()) {
+		return text().adjustSelection(selection, type);
+	} else if (selection == FullSelection) {
+		return selection;
+	}
+	const auto media = this->media();
+	const auto mediaDisplayed = media && media->isDisplayed();
+	const auto length = text().length();
+	const auto mediaLength = mediaDisplayed ? media->fullSelectionLength() : 0;
+	const auto end = length + mediaLength;
+	selection = snapSelection(
+		std::min(int(selection.from), end),
+		std::min(int(selection.to), end));
+	if (selection.to <= length) {
+		return text().adjustSelection(selection, type);
+	}
+	const auto comment = ShiftItemSelection(
+		media->adjustSelection(UnshiftItemSelection(selection, text()), type),
+		text());
+	if (selection.from >= length) {
+		return comment;
+	}
+	const auto sentence = text().adjustSelection(
+		{ selection.from, uint16(length) },
+		type);
+	return { sentence.from, comment.to };
 }
 
 EmptyPainter::EmptyPainter(not_null<History*> history)
@@ -1096,7 +1210,7 @@ void EmptyPainter::fillAboutTopic() {
 }
 
 void EmptyPainter::paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int width,
 		int height) {
@@ -1214,7 +1328,7 @@ void EmptyPainter::paint(
 			innerWidth,
 			kMaxTextLines);
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.drawEllipse(
 			left,

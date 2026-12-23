@@ -84,7 +84,6 @@ public:
 	void setRepliesRootId(MsgId repliesRootId);
 	void setTopic(Data::ForumTopic *topic);
 	void setRepliesRootVisible(bool shown);
-	[[nodiscard]] rpl::producer<bool> repliesRootVisibleValue() const;
 	void repliesRootDestroyed();
 	void updatePinnedViewer();
 	void checkLastPinnedClickedIdReset(int wasScrollTop, int nowScrollTop);
@@ -117,7 +116,6 @@ private:
 	void resetPinnedState();
 	void updateLayout();
 	void updateZOrder();
-	void applyHeightChange(int was, int now, bool preserveTop);
 	void applyHeightChangeWithTopMoved(int was, int now);
 	void applyHeightChangeWithRelayout(int was, int now);
 

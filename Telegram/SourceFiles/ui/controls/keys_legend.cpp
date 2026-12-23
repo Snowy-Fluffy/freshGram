@@ -8,14 +8,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/keys_legend.h"
 
 #include "base/platform/base_platform_info.h"
+#include "lang/lang_keys.h"
 #include "ui/effects/panel_animation.h"
-#include "ui/painter.h"
-#include "ui/qt_object_factory.h"
-#include "ui/rect.h"
 #include "ui/text/text.h"
 #include "ui/widgets/menu/menu.h"
 #include "ui/widgets/menu/menu_item_base.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/painter.h"
+#include "ui/qt_object_factory.h"
+#include "ui/rect.h"
 
 #include <QtGui/QGuiApplication>
 #include <QtGui/QScreen>
@@ -49,7 +50,7 @@ QString EscKey() {
 }
 
 QString SpaceKey() {
-	return u"Space"_q;
+	return tr::lng_keys_legend_space(tr::now);
 }
 
 namespace {
@@ -119,7 +120,14 @@ Cap MakeCap(const QString &text, const St &st) {
 			? (st.capMaxWidth - 2 * st.capPadding)
 			: kMeasureBound,
 		1);
-	const auto maxLinesHeight = kCapMaxLines * font->height;
+	auto maxLines = QStringList();
+	for (auto i = 0; i != kCapMaxLines; ++i) {
+		maxLines.push_back(u"X"_q);
+	}
+	const auto maxLinesHeight = MeasureCapText(
+		font,
+		maxLines.join(QChar('\n')),
+		inner).height();
 	auto result = text;
 	auto bound = MeasureCapText(font, result, inner);
 	if (bound.width() > inner || bound.height() > maxLinesHeight) {
@@ -180,7 +188,6 @@ public:
 		const Section &section,
 		int keysWidth);
 
-	not_null<QAction*> action() const override;
 	bool isEnabled() const override;
 
 private:
@@ -198,7 +205,6 @@ private:
 	const Ui::Text::String _title;
 	std::vector<PreparedRow> _rows;
 	int _textWidth = 0;
-	const not_null<QAction*> _dummyAction;
 
 };
 
@@ -212,8 +218,7 @@ SectionItem::SectionItem(
 , _st(st)
 , _legend(legend)
 , _keysWidth(keysWidth)
-, _title(*legend.titleStyle, section.title)
-, _dummyAction(Ui::CreateChild<QAction>(parent.get())) {
+, _title(*legend.titleStyle, section.title) {
 	setPointerCursor(false);
 	auto textWidth = 0;
 	for (const auto &row : section.rows) {
@@ -245,10 +250,6 @@ SectionItem::SectionItem(
 	}, lifetime());
 }
 
-not_null<QAction*> SectionItem::action() const {
-	return _dummyAction;
-}
-
 bool SectionItem::isEnabled() const {
 	return false;
 }
@@ -267,7 +268,7 @@ int SectionItem::contentHeight() const {
 }
 
 void SectionItem::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.fillRect(rect(), _st.itemBg);
 
 	const auto &padding = _st.itemPadding;

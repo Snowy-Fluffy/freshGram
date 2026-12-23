@@ -7,9 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/basic_click_handlers.h"
-#include "ui/text/text_entity.h"
+#include "core/deep_links/deep_links_preview.h"
 #include "data/data_msg_id.h"
+#include "ui/text/text_entity.h"
+#include "ui/basic_click_handlers.h"
 
 constexpr auto kPeerLinkPeerIdProperty = 0x01;
 constexpr auto kPhotoLinkMediaProperty = 0x02;
@@ -58,6 +59,7 @@ class SessionController;
 class PeerData;
 struct ClickHandlerContext {
 	FullMsgId itemId;
+	FullMsgId exactItemId;
 	// Is filled from sections.
 	Fn<HistoryView::ElementDelegate*()> elementDelegate;
 	base::weak_ptr<Window::SessionController> sessionWindow;
@@ -72,6 +74,7 @@ struct ClickHandlerContext {
 	bool dark = false;
 	// Is filled from peer info.
 	PeerData *peer = nullptr;
+	Core::DeepLinks::PreviewHandlers preview;
 };
 Q_DECLARE_METATYPE(ClickHandlerContext);
 
@@ -282,6 +285,8 @@ public:
 	explicit TonAddressClickHandler(QString address);
 
 	void onClick(ClickContext context) const override;
+	QString copyToClipboardText() const override;
+	QString copyToClipboardContextItemText() const override;
 	TextEntity getTextEntity() const override;
 
 private:

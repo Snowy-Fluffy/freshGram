@@ -9,9 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_document.h"
 #include "data/data_session.h"
-#include "history/history_item.h"
-#include "history/view/history_view_element.h"
 #include "history/view/media/history_view_media.h"
+#include "history/view/history_view_element.h"
+#include "history/history_item.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
 #include "ui/chat/chat_style.h"
@@ -20,14 +20,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animation_value_f.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/message_sending_text_flight.h"
-#include "ui/painter.h"
+#include "ui/text/text_isolated_emoji.h"
+#include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/rp_widget.h"
-#include "ui/power_saving.h"
-#include "ui/text/text_isolated_emoji.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_style.h"
+
+#include <QtGui/QPainter>
 
 namespace Ui {
 namespace {
@@ -58,7 +60,7 @@ private:
 	void createBubble();
 	HistoryView::Element *maybeView() const;
 	bool checkView(HistoryView::Element *currentView) const;
-	void drawContent(Painter &p, float64 progress) const;
+	void drawContent(QPainter &p, float64 progress) const;
 
 	const not_null<Window::SessionController*> _controller;
 	const bool _crop;
@@ -217,7 +219,7 @@ void Content::paintEvent(QPaintEvent *e) {
 	const auto progress = _animation.value(_animation.animating() ? 0. : 1.);
 
 	if (!_crop) {
-		Painter p(this);
+		auto p = QPainter(this);
 		p.fillRect(e->rect(), Qt::transparent);
 		drawContent(p, progress);
 	} else {
@@ -237,7 +239,7 @@ void Content::paintEvent(QPaintEvent *e) {
 				* (1. - std::clamp(progress / kSurroundingProgress, 0., 1.)));
 
 		{
-			Painter p(&image);
+			auto p = QPainter(&image);
 			drawContent(p, progress);
 			p.setCompositionMode(QPainter::CompositionMode_Clear);
 			p.fillRect(
@@ -257,7 +259,7 @@ void Content::paintEvent(QPaintEvent *e) {
 	}
 }
 
-void Content::drawContent(Painter &p, float64 progress) const {
+void Content::drawContent(QPainter &p, float64 progress) const {
 	const auto scale = anim::interpolateF(_minScale, 1., progress);
 
 	p.translate(
@@ -301,7 +303,7 @@ void Content::createSurrounding() {
 
 	_surrounding->paintRequest(
 	) | rpl::on_next([=, size = surroundingSize](const QRect &r) {
-		Painter p(_surrounding);
+		auto p = QPainter(_surrounding);
 
 		p.fillRect(r, Qt::transparent);
 
@@ -373,7 +375,7 @@ void Content::createBubble() {
 
 	_bubble.widget->paintRequest(
 	) | rpl::on_next([=, raw = _bubble.widget.get()](const QRect &r) {
-		auto p = Painter(raw);
+		auto p = QPainter(raw);
 
 		p.fillRect(r, Qt::transparent);
 

@@ -8,17 +8,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "iv/markdown/iv_markdown_common.h"
-
 #include "ui/chat/message_bubble.h"
-#include "ui/click_handler.h"
-#include "ui/painter.h"
 #include "ui/text/text_entity.h"
+#include "ui/click_handler.h"
 
 #include <memory>
 #include <vector>
 
 #include <QtCore/QPoint>
 #include <QtCore/QRect>
+
+class QPainter;
 
 namespace style {
 struct Markdown;
@@ -66,7 +66,7 @@ public:
 	[[nodiscard]] virtual int firstLineBaseline() const = 0;
 	void setLayoutStyle(const style::Markdown &st);
 	virtual void paint(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context) const = 0;
 	[[nodiscard]] virtual ClickHandlerPtr linkAt(QPoint point) const = 0;
 	[[nodiscard]] virtual MediaActivation activationAt(QPoint point) const = 0;

@@ -6,12 +6,11 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/translate_box.h"
-#include "boxes/translate_box_content.h"
-#include "lang/translate_provider.h"
 
 #include "api/api_text_entities.h"
 #include "ayu/secret/secret_peer.h"
 #include "base/weak_ptr.h"
+#include "boxes/translate_box_content.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/core_settings.h"
@@ -28,11 +27,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/iv_rich_page.h"
 #include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
+#include "lang/translate_provider.h"
+#include "lang/translate_target.h"
 #include "main/main_session.h"
 #include "mtproto/sender.h"
 #include "spellcheck/platform/platform_language.h"
 #include "ui/boxes/choose_language_box.h"
-#include "ui/effects/loading_element.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/labels.h"
@@ -361,7 +362,7 @@ bool ShowRichArticlePage(
 	constexpr auto kMaxLines = 3;
 	const auto loading = box->addRow(object_ptr<SlideWrap<RpWidget>>(
 		box,
-		CreateLoadingTextWidget(
+		Ui::Skeleton::CreateTextWidget(
 			box,
 			st::aboutLabel.style,
 			kMaxLines,
@@ -614,13 +615,9 @@ bool SkipTranslate(TextWithEntities textWithEntities) {
 	if (!hasLetters) {
 		return true;
 	}
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
 	const auto result = Platform::Language::Recognize(text);
 	const auto skip = Core::App().settings().skipTranslationLanguages();
 	return result.known() && ranges::contains(skip, result);
-#else
-	return false;
-#endif
 }
 
 object_ptr<BoxContent> EditSkipTranslationLanguages() {
@@ -647,6 +644,9 @@ object_ptr<BoxContent> EditSkipTranslationLanguages() {
 	};
 	auto result = Box(ChooseLanguageBox, std::move(title), [=](
 			std::vector<LanguageId> &&list) {
+		if (list.empty()) {
+			return;
+		}
 		Core::App().settings().setSkipTranslationLanguages(
 			std::move(list));
 		Core::App().saveSettingsDelayed();
@@ -681,6 +681,22 @@ object_ptr<BoxContent> ChooseTranslateToBox(
 	}, selected, false, nullptr);
 }
 
+LanguageId DefaultTranslateTo(LanguageId offeredFrom) {
+	const auto current = LanguageId{
+		QLocale(Lang::LanguageIdOrDefault(Lang::Id())).language()
+	};
+	if (current
+		&& (current != offeredFrom)
+		&& HasTranslationTargetCode(current)) {
+		return current;
+	}
+	const auto english = LanguageId{ QLocale::English };
+	if (english != offeredFrom) {
+		return english;
+	}
+	return LanguageId{ QLocale::Spanish };
+}
+
 LanguageId ChooseTranslateTo(not_null<History*> history) {
 	return ChooseTranslateTo(history->translateOfferedFrom());
 }
@@ -704,7 +720,11 @@ LanguageId ChooseTranslateTo(
 		LanguageId offeredFrom,
 		LanguageId savedTo,
 		const std::vector<LanguageId> &skip) {
-	return (offeredFrom != savedTo) ? savedTo : skip.front();
+	if (offeredFrom != savedTo) {
+		return savedTo;
+	}
+	const auto i = ranges::find_if(skip, HasTranslationTargetCode);
+	return (i != end(skip)) ? *i : DefaultTranslateTo(offeredFrom);
 }
 
 } // namespace Ui

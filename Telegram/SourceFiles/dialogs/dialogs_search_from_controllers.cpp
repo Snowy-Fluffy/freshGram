@@ -7,18 +7,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_search_from_controllers.h"
 
-#include "lang/lang_keys.h"
-#include "data/data_peer_values.h"
+#include "apiwrap.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
+#include "data/data_peer_values.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/view/history_view_element.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "main/session/send_as_peers.h"
-#include "apiwrap.h"
 
 namespace Dialogs {
 

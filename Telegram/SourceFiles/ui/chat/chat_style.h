@@ -8,14 +8,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/weak_ptr.h"
-#include "ui/cached_round_corners.h"
-#include "ui/chat/message_bubble.h"
+#include "layout/layout_selection.h"
 #include "ui/chat/chat_style_radius.h"
 #include "ui/controls/swipe_handler_data.h"
 #include "ui/style/style_core_palette.h"
-#include "layout/layout_selection.h"
-#include "styles/style_iv.h"
+#include "ui/cached_round_corners.h"
+
 #include "styles/style_basic.h"
+#include "styles/style_iv.h"
 
 #include <memory>
 #include <vector>
@@ -39,11 +39,16 @@ namespace Ui::Text {
 class CustomEmoji;
 } // namespace Ui::Text
 
+namespace Wallet {
+class CardAngle;
+} // namespace Wallet
+
 namespace Ui {
 
 class ChatTheme;
 class ChatStyle;
 struct BubblePattern;
+struct ReactionBackgroundCache;
 
 inline constexpr auto kColorPatternsCount = Text::kMaxQuoteOutlines;
 inline constexpr auto kColorIndexCount = uint8(1 << 6);
@@ -216,7 +221,10 @@ struct ChatPaintHighlight {
 
 struct ChatPaintContext {
 	not_null<const ChatStyle*> st;
+	not_null<const style::TextPalette*> textPalette = &st::defaultTextPalette;
 	const BubblePattern *bubblesPattern = nullptr;
+	std::optional<QColor> bubblesPatternAverage;
+	std::optional<QColor> backgroundAverage;
 	ReactionPaintInfo *reactionInfo = nullptr;
 	QRect viewport;
 	QRect area;
@@ -226,7 +234,7 @@ struct ChatPaintContext {
 	const HistoryView::MessageSelection *messageSelection = nullptr;
 	ChatPaintHighlight highlight;
 	QPainterPath *highlightPathCache = nullptr;
-	mutable QRect highlightInterpolateTo;
+	QRect highlightInterpolateTo;
 	crl::time now = 0;
 	Ui::Controls::SwipeContextData gestureHorizontal;
 
@@ -359,6 +367,10 @@ public:
 	void apply(not_null<ChatTheme*> theme);
 	void applyCustomPalette(const style::palette *palette);
 	void applyAdjustedServiceBg(QColor serviceBg);
+	void paintReactionBackground(
+		QPainter &p,
+		QRect rect,
+		const QColor &color) const;
 
 	[[nodiscard]] bool dark() const {
 		return _dark;
@@ -458,6 +470,7 @@ public:
 	[[nodiscard]] not_null<BackgroundEmojiData*> backgroundEmojiData(
 		uint64 emojiId,
 		const std::shared_ptr<ColorCollectible> &collectible) const;
+	[[nodiscard]] not_null<Wallet::CardAngle*> gramCardAngle() const;
 
 	[[nodiscard]] const CornersPixmaps &msgBotKbOverBgAddCornersSmall() const;
 	[[nodiscard]] const CornersPixmaps &msgBotKbOverBgAddCornersLarge() const;
@@ -703,6 +716,7 @@ private:
 		const Type &original,
 		const Type &originalSelected);
 
+	mutable std::unique_ptr<ReactionBackgroundCache> _reactionBackground;
 	mutable CornersPixmaps _serviceBgCornersNormal;
 	mutable CornersPixmaps _serviceBgCornersInverted;
 
@@ -734,6 +748,7 @@ private:
 		CollectibleColors,
 		ColorCollectiblePtrCompare> _collectibleCaches;
 	mutable base::flat_map<uint64, BackgroundEmojiData> _backgroundEmojis;
+	mutable std::unique_ptr<Wallet::CardAngle> _gramCardAngle;
 
 	style::TextPalette _historyPsaForwardPalette;
 	style::TextPalette _imgReplyTextPalette;

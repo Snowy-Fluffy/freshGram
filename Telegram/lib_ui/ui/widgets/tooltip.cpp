@@ -141,7 +141,7 @@ void Tooltip::popup(const QPoint &m, const QString &text, const style::Tooltip *
 
 	const auto screen = QGuiApplication::screenAt(m);
 	if (screen) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0) && !defined(Q_OS_MAC)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0) && !defined(Q_OS_MACOS)
 		setScreen(screen);
 #else // Qt >= 6.0.0
 		createWinId();
@@ -176,7 +176,7 @@ void Tooltip::popup(const QPoint &m, const QString &text, const style::Tooltip *
 }
 
 void Tooltip::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (_useTransparency) {
 		p.setPen(_st->textBorder);
@@ -404,7 +404,7 @@ QRect ImportantTooltip::countInner() const {
 }
 
 void ImportantTooltip::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	auto inner = countInner();
 	if (!_cache.isNull()) {

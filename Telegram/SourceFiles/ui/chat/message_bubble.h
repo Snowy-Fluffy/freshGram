@@ -130,6 +130,10 @@ struct BubbleWithGaps {
 };
 
 [[nodiscard]] bool MaterialBubbles();
+[[nodiscard]] BubbleRounding BubbleRoundingForPiece(
+	BubbleRounding rounding,
+	bool fromTop,
+	bool tillBottom);
 
 void PaintBubble(QPainter &p, const SimpleBubble &args);
 void PaintBubble(QPainter &p, const ComplexBubble &args);

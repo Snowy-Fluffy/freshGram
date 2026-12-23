@@ -1219,7 +1219,8 @@ inline QChar RemoveOneAccent(uint32 code) {
 }
 
 const QRegularExpression &RegExpWordSplit() {
-	static const auto result = QRegularExpression(QString::fromLatin1("[\\@\\s\\-\\+\\(\\)\\[\\]\\{\\}\\<\\>\\,\\.\\:\\!\\_\\;\\\"\\'\\x0]"));
+	// Typographic quotes split words like the ASCII ones: „Telegram“.
+	static const auto result = QRegularExpression(QString::fromLatin1("[\\@\\s\\-\\+\\(\\)\\[\\]\\{\\}\\<\\>\\,\\.\\:\\!\\_\\;\\\"\\'\\x0\\x{AB}\\x{BB}\\x{2018}\\x{2019}\\x{201A}\\x{201C}\\x{201D}\\x{201E}]"));
 	return result;
 }
 
@@ -2114,13 +2115,21 @@ QString JoinTag(const QList<QStringView> &list) {
 	for (const auto &entry : list) {
 		length += entry.size();
 	}
+	const auto quote = [](QStringView tag) {
+		return (tag == Ui::InputField::kTagBlockquote)
+			|| (tag == Ui::InputField::kTagBlockquoteCollapsed);
+	};
 	auto result = QString();
 	result.reserve(length);
 	result.append(list.front());
+	auto onlyQuotes = quote(list.front());
 	for (auto i = 1, count = int(list.size()); i != count; ++i) {
-		if (!IsSeparateTag(list[i])) {
-			result.append(kTagSeparator).append(list[i]);
+		const auto tag = list[i];
+		if (!IsSeparateTag(tag)
+			|| (onlyQuotes && tag == Ui::InputField::kTagCode)) {
+			result.append(kTagSeparator).append(tag);
 		}
+		onlyQuotes = onlyQuotes && quote(tag);
 	}
 	return result;
 }

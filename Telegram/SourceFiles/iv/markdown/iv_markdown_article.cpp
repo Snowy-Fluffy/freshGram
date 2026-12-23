@@ -18,18 +18,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/markdown/iv_markdown_button_row.h"
 #include "iv/markdown/iv_markdown_media_reuse.h"
 #include "iv/markdown/iv_markdown_prepare_links.h"
-#include "iv/markdown/iv_markdown_prepare_serialize.h"
 #include "lang/lang_keys.h"
 #include "ui/style/style_core_color.h"
 #include "ui/style/style_core_scale.h"
 #include "ui/text/text_extended_data.h"
 #include "ui/widgets/checkbox.h"
+#include "ui/widgets/scroll_math.h"
 #include "ui/basic_click_handlers.h"
 #include "ui/dynamic_image.h"
 
 #include "styles/style_iv.h"
 #include "styles/style_widgets.h"
 
+#include <QtGui/QPainter>
 #include <algorithm>
 #include <limits>
 #include <map>
@@ -126,20 +127,6 @@ struct MarkdownArticleHorizontalScrollLookup {
 	const LaidOutBlock *block = nullptr;
 };
 
-[[nodiscard]] bool TextDependsOnMediaRuntime(
-		const TextWithEntities &text) {
-	for (const auto &entity : text.entities) {
-		if (entity.type() != EntityType::CustomEmoji) {
-			continue;
-		}
-		const auto parsed = ParseInlineTextObjectEntity(entity.data());
-		if (parsed && (parsed->kind == InlineTextObjectKind::IvImage)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 [[nodiscard]] TextWithEntities DisplayMathFallbackText() {
 	auto result = TextWithEntities::Simple(u"Invalid formula"_q);
 	result.entities.push_back(EntityInText(
@@ -153,111 +140,6 @@ struct MarkdownArticleHorizontalScrollLookup {
 	return open
 		? tr::lng_iv_details_state_expanded(tr::now)
 		: tr::lng_iv_details_state_collapsed(tr::now);
-}
-
-[[nodiscard]] size_t TextStyleKey(const style::TextStyle &style) {
-	return reinterpret_cast<size_t>(&style);
-}
-
-[[nodiscard]] CachedTextLeafSourceSignature MarkedTextLeafSourceSignature(
-		TextWithEntities text,
-		const style::TextStyle &textStyle,
-		int minResizeWidth,
-		bool rtl) {
-	auto result = CachedTextLeafSourceSignature();
-	result.dependsOnMediaRuntime = TextDependsOnMediaRuntime(text);
-	result.dependsOnInlineButtonColumn = TextHasInlineButton(text);
-	result.text = std::move(text);
-	result.minResizeWidth = minResizeWidth;
-	result.styleKey = TextStyleKey(textStyle);
-	result.rtl = rtl;
-	return result;
-}
-
-[[nodiscard]] CachedTextLeafSourceSignature PlainTextLeafSourceSignature(
-		const QString &text,
-		const style::TextStyle &textStyle,
-		int minResizeWidth,
-		bool rtl) {
-	return MarkedTextLeafSourceSignature(
-		TextWithEntities::Simple(text),
-		textStyle,
-		minResizeWidth,
-		rtl);
-}
-
-[[nodiscard]] CachedTextLeafSourceSignature CodeTextLeafSourceSignature(
-		const PreparedBlock &prepared,
-		const style::Markdown &st) {
-	auto result = MarkedTextLeafSourceSignature(
-		CodeBlockDisplayText(prepared.text),
-		st.code,
-		CodeTextMinResizeWidth(st),
-		false);
-	result.codeLanguage = prepared.codeLanguage;
-	return result;
-}
-
-[[nodiscard]] CachedTextLeafKey BlockCachedTextLeafKey(
-		CachedTextLeafSlot slot,
-		const PreparedBlock &prepared,
-		const std::vector<int> &preparedPath) {
-	auto result = CachedTextLeafKey();
-	result.slot = slot;
-	if ((slot == CachedTextLeafSlot::Leaf
-			|| slot == CachedTextLeafSlot::Placeholder
-			|| slot == CachedTextLeafSlot::Fallback)
-		&& prepared.editLeaf) {
-		result.identityKind = CachedTextLeafIdentityKind::EditLeaf;
-		result.editLeaf = *prepared.editLeaf;
-		return result;
-	}
-	if ((slot == CachedTextLeafSlot::Marker) && prepared.editListItem) {
-		result.identityKind = CachedTextLeafIdentityKind::EditListItem;
-		result.editListItem = *prepared.editListItem;
-		return result;
-	}
-	if (prepared.editBlock) {
-		result.identityKind = CachedTextLeafIdentityKind::EditBlock;
-		result.editBlock = *prepared.editBlock;
-		return result;
-	}
-	if (prepared.editListItem) {
-		result.identityKind = CachedTextLeafIdentityKind::EditListItem;
-		result.editListItem = *prepared.editListItem;
-		return result;
-	}
-	if (prepared.editLeaf) {
-		result.identityKind = CachedTextLeafIdentityKind::EditLeaf;
-		result.editLeaf = *prepared.editLeaf;
-		return result;
-	}
-	result.preparedPath = preparedPath;
-	return result;
-}
-
-[[nodiscard]] CachedTextLeafKey TableCellCachedTextLeafKey(
-		CachedTextLeafSlot slot,
-		const PreparedTableCell &prepared,
-		const std::vector<int> &preparedPath,
-		int tableRowIndex,
-		int tableCellIndex) {
-	auto result = CachedTextLeafKey();
-	result.slot = slot;
-	result.tableRowIndex = tableRowIndex;
-	result.tableCellIndex = tableCellIndex;
-	if (prepared.editLeaf) {
-		result.identityKind = CachedTextLeafIdentityKind::EditLeaf;
-		result.editLeaf = *prepared.editLeaf;
-		return result;
-	}
-	if (prepared.editCell) {
-		result.identityKind = CachedTextLeafIdentityKind::EditTableCell;
-		result.editTableCell = *prepared.editCell;
-		return result;
-	}
-	result.preparedPath = preparedPath;
-	return result;
 }
 
 void StoreCachedTextLeaf(
@@ -1311,43 +1193,6 @@ void RebuildVisibleSegmentLookup(
 	};
 }
 
-[[nodiscard]] int ComputeScrollTo(
-		int toFrom,
-		int toTill,
-		int toMin,
-		int toMax,
-		int current,
-		int size) {
-	if (toFrom < toMin) {
-		toFrom = toMin;
-	} else if (toFrom > toMax) {
-		toFrom = toMax;
-	}
-	const auto exact = (toTill < 0);
-
-	const auto curBottom = current + size;
-	auto scToFrom = toFrom;
-	if (!exact && toFrom >= current) {
-		if (toTill < toFrom) {
-			toTill = toFrom;
-		}
-		if (toTill <= curBottom) {
-			return current;
-		}
-
-		scToFrom = toTill - size;
-		if (scToFrom > toFrom) {
-			scToFrom = toFrom;
-		}
-		if (scToFrom == current) {
-			return current;
-		}
-	} else {
-		scToFrom = toFrom;
-	}
-	return scToFrom;
-}
-
 [[nodiscard]] QRect LogicalTextRectForSegment(const SelectableSegment &segment) {
 	if (segment.cell) {
 		return segment.cell->textRect;
@@ -1403,10 +1248,12 @@ void RebuildVisibleSegmentLookup(
 		result.state.link = nullptr;
 	}
 	result.preparedLink = ExtractPreparedLink(result.state.link);
-	if (!result.preparedLink
-		&& dynamic_cast<Ui::Text::CustomEmojiClickHandler*>(
-			result.state.link.get())) {
-		result.inlineButton = point;
+	if (!result.preparedLink) {
+		if (const auto custom = dynamic_cast<Ui::Text::CustomEmojiClickHandler*>(
+				result.state.link.get())) {
+			result.inlineButton = point;
+			result.buttonUrl = InlineButtonUrl(custom->entityData());
+		}
 	}
 	if (!result.preparedLink
 		&& !result.inlineButton
@@ -1473,6 +1320,8 @@ void RebuildVisibleSegmentLookup(
 				const auto &runtime = segment.block->buttonRowRuntime;
 				if (runtime && (index < int(runtime->handlers.size()))) {
 					result.state.link = runtime->handlers[index];
+					const auto &record = runtime->buttons[index];
+					result.buttonUrl = RichButtonUrl(record.type, record.data);
 				}
 				result.buttonRow = {
 					.id = segment.block->buttonRowId,
@@ -3337,7 +3186,10 @@ void ConsiderStructuralListItemDropTargets(
 	}
 	for (auto &block : *blocks) {
 		auto result = MarkdownArticleAnchorExpansion();
-		if (PreparedBlockHasAnchor(block, anchorId)) {
+		const auto fold = (block.kind == PreparedBlockKind::Quote)
+			&& !block.collapseToggleId.isEmpty();
+		const auto target = PreparedBlockHasAnchor(block, anchorId);
+		if (target) {
 			result.found = true;
 			if (!expandTarget) {
 				return result;
@@ -3349,7 +3201,8 @@ void ConsiderStructuralListItemDropTargets(
 				expandTarget);
 		}
 		if (result.found) {
-			if (block.kind == PreparedBlockKind::Details
+			if ((block.kind == PreparedBlockKind::Details
+					|| (fold && !target))
 				&& block.collapsed) {
 				block.collapsed = false;
 				result.changed = true;
@@ -3375,29 +3228,6 @@ void ConsiderStructuralListItemDropTargets(
 		}
 	}
 	return nullptr;
-}
-
-void AppendPreparedBlocksText(
-		const std::vector<PreparedBlock> &blocks,
-		QString *to) {
-	const auto append = [&](const QString &text) {
-		if (text.isEmpty()) {
-			return;
-		}
-		if (!to->isEmpty()) {
-			to->append('\n');
-		}
-		to->append(text);
-	};
-	for (const auto &block : blocks) {
-		append(block.text.text);
-		for (const auto &row : block.tableRows) {
-			for (const auto &cell : row.cells) {
-				append(cell.text.text);
-			}
-		}
-		AppendPreparedBlocksText(block.children, to);
-	}
 }
 
 void ClearColorizedFormulaImages(std::vector<LaidOutBlock> *blocks) {
@@ -3912,6 +3742,7 @@ public:
 		int current);
 	[[nodiscard]] auto searchSources() const
 	-> std::vector<MarkdownArticleSearchSource>;
+	[[nodiscard]] rpl::producer<> searchSourcesChanges() const;
 	void updatePreparedLeaf(
 		const PreparedEditLeafSource &source,
 		const MarkdownArticleContent &prepared);
@@ -3949,7 +3780,7 @@ public:
 
 	void setVisibleTopBottom(int visibleTop, int visibleBottom);
 
-	void paint(Painter &p, const MarkdownArticlePaintContext &context);
+	void paint(QPainter &p, const MarkdownArticlePaintContext &context);
 
 	[[nodiscard]] MarkdownArticleHitTestResult hitTest(
 		QPoint point,
@@ -4329,6 +4160,7 @@ private:
 	std::vector<std::pair<QString, int>> _anchors;
 	std::vector<SelectableSegment> _segments;
 	std::vector<MarkdownArticleSearchMatch> _searchMatches;
+	rpl::event_stream<> _searchSourcesChanges;
 	int _currentSearchMatch = -1;
 	std::optional<LogicalVisibleRange> _visibleRange;
 	SegmentSpan _visibleSegmentSpan;
@@ -4480,7 +4312,20 @@ auto MarkdownArticle::Impl::searchSources() const
 		}
 		result.push_back(std::move(source));
 	}
+	auto folds = std::vector<QuoteFoldHiddenRange>();
+	CollectQuoteFoldHiddenRanges(_content.blocks.blocks, _blocks, &folds);
+	for (const auto &fold : folds) {
+		if (fold.segmentIndex < int(result.size())) {
+			auto &source = result[fold.segmentIndex];
+			source.detailsAnchorId = fold.toggleId;
+			AppendPreparedBlocksText(fold.blocks, &source.hiddenText);
+		}
+	}
 	return result;
+}
+
+rpl::producer<> MarkdownArticle::Impl::searchSourcesChanges() const {
+	return _searchSourcesChanges.events();
 }
 
 void MarkdownArticle::Impl::updatePreparedLeaf(
@@ -4753,7 +4598,7 @@ void MarkdownArticle::Impl::setVisibleTopBottom(int visibleTop, int visibleBotto
 }
 
 void MarkdownArticle::Impl::paint(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context) {
 	const auto &st = layoutStyle();
 	auto local = context;
@@ -4794,8 +4639,7 @@ void MarkdownArticle::Impl::paint(
 	} else if (!_revealLineCounts.counts.empty()) {
 		_revealLineCounts = {};
 	}
-	const auto &previousTextPalette = p.textPalette();
-	p.setTextPalette(textPalette);
+	local.textPalette = &textPalette;
 	PaintBlocks(
 		p,
 		_blocks,
@@ -4806,7 +4650,6 @@ void MarkdownArticle::Impl::paint(
 		std::max(_width, 1),
 		st,
 		local);
-	p.setTextPalette(previousTextPalette);
 	_retainedBlocks.clear();
 	_blocksPainted = true;
 }
@@ -4860,10 +4703,6 @@ MarkdownArticleHitTestResult MarkdownArticle::Impl::hitTest(
 		QPoint point,
 		Ui::Text::StateRequest::Flags flags) const {
 	auto result = hitTestSegments(point, flags);
-	if (result.inlineButton && result.customTooltip.isEmpty()) {
-		result.customTooltip = InlineButtonTooltip(
-			_inlineButtonPaintState->lookedUpButton);
-	}
 	if ((flags & Ui::Text::StateRequest::Flag::LookupLink)
 		&& !result.state.link
 		&& !result.preparedLink
@@ -5128,10 +4967,13 @@ MarkdownArticleAnchorExpansion MarkdownArticle::Impl::expandDetailsToAnchor(
 
 MarkdownArticleAnchorExpansion MarkdownArticle::Impl::expandDetailsBlock(
 		const QString &anchorId) {
-	const auto result = ExpandDetailsToAnchor(
-		&_content.blocks.blocks,
-		anchorId,
-		true);
+	auto result = ExpandQuoteFold(&_content.blocks.blocks, anchorId);
+	if (!result.found) {
+		result = ExpandDetailsToAnchor(
+			&_content.blocks.blocks,
+			anchorId,
+			true);
+	}
 	if (result.changed) {
 		invalidateLayout();
 	}
@@ -6671,7 +6513,7 @@ bool MarkdownArticle::Impl::revealSegment(int segmentIndex) {
 	const auto toLeft = logicalRect.x()
 		+ owner.horizontalScrollLeft
 		- owner.scrollLogicalContentRect.x();
-	const auto left = ComputeScrollTo(
+	const auto left = Ui::ComputeScrollTo(
 		toLeft,
 		toLeft + logicalRect.width(),
 		0,
@@ -6882,6 +6724,7 @@ void MarkdownArticle::Impl::finalizeRelayout(int heightBottom) {
 	rebuildVisibleSegmentLookup();
 	_nextFormattedDateUpdate = CountBlocksFormattedDateUpdate(_blocks);
 	refreshMediaBlockBubbleRounding();
+	_searchSourcesChanges.fire({});
 }
 
 int MarkdownArticle::Impl::inlineButtonWidthCap() const {
@@ -6986,7 +6829,6 @@ void MarkdownArticle::Impl::relayout(int width) {
 		= [=](const PreparedEditListItemSource &source) {
 			return getOrCreateTaskMarkerRippleRuntime(source);
 		};
-	const auto contextScope = LayoutContextScope(context);
 	const auto y = LayoutBlocks(
 		_content.blocks.blocks,
 		&_content.formulas,
@@ -7075,7 +6917,6 @@ void MarkdownArticle::Impl::relayoutRetained(int width) {
 		= [=](const PreparedEditListItemSource &source) {
 			return getOrCreateTaskMarkerRippleRuntime(source);
 		};
-	const auto contextScope = LayoutContextScope(context);
 	const auto y = RecountLaidOutBlocks(
 		_content.blocks.blocks,
 		_content.formulas,
@@ -7138,6 +6979,10 @@ void MarkdownArticle::setSearchMatches(
 auto MarkdownArticle::searchSources() const
 -> std::vector<MarkdownArticleSearchSource> {
 	return _impl->searchSources();
+}
+
+rpl::producer<> MarkdownArticle::searchSourcesChanges() const {
+	return _impl->searchSourcesChanges();
 }
 
 void MarkdownArticle::updatePreparedLeaf(
@@ -7226,7 +7071,7 @@ void MarkdownArticle::setVisibleTopBottom(int visibleTop, int visibleBottom) {
 }
 
 void MarkdownArticle::paint(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context) const {
 	_impl->paint(p, context);
 }

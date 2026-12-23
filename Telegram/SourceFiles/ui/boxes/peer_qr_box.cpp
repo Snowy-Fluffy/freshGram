@@ -39,6 +39,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
@@ -186,9 +187,6 @@ public:
 	QAccessible::Role accessibilityRole() override;
 	QString accessibilityName() override;
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 protected:
@@ -198,7 +196,6 @@ private:
 	QImage prepareRippleMask() const override;
 	int contentHeight() const override;
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const style::icon *_icon = nullptr;
 	const QString _text;
@@ -281,7 +278,6 @@ AboutAction::AboutAction(
 	const style::icon *icon,
 	Fn<void()> callback)
 : ItemBase(parent, st)
-, _dummyAction(CreateChild<QAction>(parent))
 , _st(st)
 , _icon(icon)
 , _text(text)
@@ -312,14 +308,6 @@ QString AboutAction::accessibilityName() {
 	return _text + u", "_q + _about;
 }
 
-bool AboutAction::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> AboutAction::action() const {
-	return _dummyAction;
-}
-
 void AboutAction::handleKeyPress(not_null<QKeyEvent*> e) {
 	if (!isSelected()) {
 		return;
@@ -331,7 +319,7 @@ void AboutAction::handleKeyPress(not_null<QKeyEvent*> e) {
 }
 
 void AboutAction::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto selected = isSelected();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
 		p.fillRect(0, 0, width(), _height, _st.itemBg);
@@ -350,7 +338,8 @@ void AboutAction::paintEvent(QPaintEvent *e) {
 	const auto &font = _st.itemStyle.font;
 	p.setFont(font);
 	p.setPen(selected ? _st.itemFgOver : _st.itemFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		padding.left(),
 		padding.top(),
 		width(),
@@ -358,7 +347,8 @@ void AboutAction::paintEvent(QPaintEvent *e) {
 	const auto &aboutFont = st::peerQrMenuAboutFont;
 	p.setFont(aboutFont);
 	p.setPen(selected ? _st.itemFgShortcutOver : _st.itemFgShortcut);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		padding.left(),
 		padding.top() + font->height,
 		width(),
@@ -955,6 +945,20 @@ void SetupFreeCodes(
 		.scale = scale,
 		.pillTop = pillTop,
 	};
+}
+
+[[nodiscard]] QRectF ExtendCardReach(
+		QRectF reach,
+		const OpenLayout &open,
+		QSize card) {
+	const auto center = QRectF(open.card, QSizeF(card) * open.scale).center();
+	return QRectF(
+		QPointF(
+			std::min(reach.left(), center.x()),
+			std::min(reach.top(), center.y())),
+		QPointF(
+			std::max(reach.right(), center.x()),
+			std::max(reach.bottom(), center.y())));
 }
 
 [[nodiscard]] const PeerQrSwatch *FindSwatch(
@@ -1688,8 +1692,8 @@ void FillPeerQrBox(
 				skip + (close->height() - titleLabel->height()) / 2,
 				width);
 		}
-		surface->setCardGeometry(card);
-		surface->resize(width, height);
+		const auto rest = QRectF(card).center();
+		auto reach = QRectF(rest, rest);
 		if (const auto island = state->appearance.island) {
 			const auto &appearance = state->appearance;
 			const auto outer = QSize(width, height);
@@ -1705,6 +1709,8 @@ void FillPeerQrBox(
 					card.size(),
 					gifts->openHeight(panelWidth))
 				: table;
+			reach = ExtendCardReach(reach, table, card.size());
+			reach = ExtendCardReach(reach, giftsOpen, card.size());
 			const auto &open = appearance.giftsActive ? giftsOpen : table;
 			const auto progress = appearance.progress;
 			const auto lerp = [&](float64 from, float64 till) {
@@ -1726,6 +1732,8 @@ void FillPeerQrBox(
 				lerp(1., open.scale));
 			pillTop = lerp(pillTop, open.pillTop);
 		}
+		surface->setCardGeometry(card, reach);
+		surface->resize(width, height);
 		if (const auto pill = state->free.pill) {
 			pill->setPillPosition(width / 2, int(std::round(pillTop)));
 		}

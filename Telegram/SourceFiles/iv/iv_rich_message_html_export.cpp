@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/file_utilities.h"
 #include "core/mime_type.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_cloud_file.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
@@ -22,7 +23,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "data/data_session.h"
 #include "history/view/history_view_list_widget.h"
 #include "history/history.h"
@@ -858,7 +858,7 @@ void SerializeRelatedArticles(
 		}
 		if (!meta.isEmpty()) {
 			*out += u"<div class=\"related-meta\">%1</div>"_q.arg(
-				meta.join(u" · "_q));
+				meta.join(u" \u00B7 "_q));
 		}
 		*out += href.isEmpty() ? u"</div>\n"_q : u"</a>\n"_q;
 	}
@@ -899,7 +899,7 @@ void SerializeBlock(
 		if (const auto date = FormatExportDate(block.date)
 			; !date.isEmpty()) {
 			if (!block.text.text.empty()) {
-				*out += u" · "_q;
+				*out += u" \u00B7 "_q;
 			}
 			*out += EscapeHtml(date);
 		}
@@ -1056,7 +1056,7 @@ void SerializeBlock(
 		}
 		if (!header.isEmpty()) {
 			const auto href = AnchorHref(block.url);
-			const auto joined = header.join(u" · "_q);
+			const auto joined = header.join(u" \u00B7 "_q);
 			*out += u"<div class=\"embed-post-header\">%1</div>"_q.arg(
 				href.isEmpty()
 					? joined

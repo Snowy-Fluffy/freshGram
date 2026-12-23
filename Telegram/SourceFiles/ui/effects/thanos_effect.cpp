@@ -7,14 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/effects/thanos_effect.h"
 
+#include "base/event_filter.h"
+#include "base/qt_signal_producer.h"
 #include "ui/effects/thanos_effect_renderer.h"
 #include "ui/gl/gl_detection.h"
 #include "ui/gl/gl_surface.h"
 #include "ui/power_saving.h"
 #include "ui/rp_widget.h"
 #include "ui/ui_utility.h"
-#include "base/event_filter.h"
-#include "base/qt_signal_producer.h"
 
 #include <QtGui/QWindow>
 
@@ -62,11 +62,13 @@ void ThanosEffect::WarmUp() {
 ThanosEffect::ThanosEffect(not_null<QWidget*> parent)
 : _parent(parent)
 , _animation([=] {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	if (_renderer && _renderer->failed()) {
 		ThanosEffectFailedOnce = true;
 		hideSurface();
 		return;
 	}
+#endif
 	if (const auto w = surfaceWidget()) {
 		w->update();
 	}
@@ -85,24 +87,8 @@ void ThanosEffect::ensureSurface() {
 		return;
 	}
 
-	auto devicePixelRatio = [&]() -> rpl::producer<float64> {
-		const auto initial = float64(_parent->devicePixelRatioF());
-		const auto handle = _parent->windowHandle();
-		if (!handle) {
-			return rpl::single(initial);
-		}
-		return rpl::single(
-			initial
-		) | rpl::then(base::qt_signal_producer(
-			handle,
-			&QWindow::screenChanged
-		) | rpl::map([parent = _parent](QScreen*) {
-			return float64(parent->devicePixelRatioF());
-		}));
-	}();
-
 	auto renderer = std::make_unique<ThanosEffectRenderer>(
-		std::move(devicePixelRatio));
+		_devicePixelRatio.value());
 	_renderer = renderer.get();
 
 	_renderer->allDone() | rpl::on_next([weak = base::make_weak(this)] {
@@ -123,6 +109,7 @@ void ThanosEffect::ensureSurface() {
 			.renderer = std::move(renderer),
 			.backend = GL::Backend::QRhi,
 		});
+	_devicePixelRatio = _surface->dprValue();
 
 	if (const auto w = surfaceWidget()) {
 		w->setAttribute(Qt::WA_TransparentForMouseEvents);

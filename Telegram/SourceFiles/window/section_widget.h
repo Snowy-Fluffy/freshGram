@@ -7,11 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/rp_widget.h"
+#include "base/object_ptr.h"
 #include "chat_helpers/bot_command.h"
 #include "dialogs/dialogs_key.h"
 #include "media/player/media_player_float.h" // FloatSectionDelegate
-#include "base/object_ptr.h"
+#include "ui/rp_widget.h"
 #include "window/window_section_common.h"
 
 #include <optional>
@@ -210,7 +210,8 @@ public:
 	virtual bool confirmSendingFiles(not_null<const QMimeData*> data) {
 		return false;
 	}
-	virtual void insertTextAtCursor(const QString &text) {
+	virtual bool insertTextAtCursor(const QString &text) {
+		return true;
 	}
 
 	virtual bool notify_switchInlineBotButtonReceived(

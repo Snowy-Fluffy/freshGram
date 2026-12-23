@@ -22,13 +22,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/ripple_animation.h"
 #include "ui/text/text_utilities.h"
 #include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/power_saving.h"
+#include "ui/rect.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_credits.h"
+#include "styles/style_layers.h"
 #include "styles/style_polls.h"
 #include "styles/style_premium.h"
-#include "styles/style_layers.h"
 
 namespace HistoryView {
 
@@ -42,7 +43,7 @@ ServiceBox::ServiceBox(
 : Media(parent)
 , _parent(parent)
 , _content(std::move(content))
-, _button({ .link = _content->createViewLink() })
+, _button({ .link = _content->createButtonLink() })
 , _maxWidth(_content->width()
 	- st::msgPadding.left()
 	- st::msgPadding.right())
@@ -182,10 +183,10 @@ QSize ServiceBox::countCurrentSize(int newWidth) {
 	return _size;
 }
 
-void ServiceBox::draw(Painter &p, const PaintContext &context) const {
+void ServiceBox::draw(QPainter &p, const PaintContext &context) const {
 	p.translate(0, st::msgServiceGiftBoxTopSkip);
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(context.st->msgServiceBg());
 
@@ -267,7 +268,7 @@ void ServiceBox::draw(Painter &p, const PaintContext &context) const {
 
 			top += height + st::msgServiceGiftBoxTitlePadding.bottom();
 		}
-		_parent->prepareCustomEmojiPaint(p, context, _subtitle);
+		_parent->prepareCustomEmojiPaint(_subtitle);
 		_subtitle.draw(p, {
 			.position = QPoint(st::msgPadding.left(), top),
 			.availableWidth = _maxWidth,
@@ -305,10 +306,15 @@ void ServiceBox::draw(Painter &p, const PaintContext &context) const {
 		}
 		_button.text.draw(
 			p,
-			0,
-			(_button.size.height() - _button.text.minHeight()) / 2,
-			_button.size.width(),
-			style::al_top);
+			{
+				.position = QPoint(
+					0,
+					(_button.size.height() - _button.text.minHeight()) / 2),
+				.availableWidth = _button.size.width(),
+				.align = style::al_top,
+				.palette = context.textPalette,
+				.paused = context.paused,
+			});
 
 		p.translate(-position);
 	}
