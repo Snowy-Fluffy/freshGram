@@ -80,7 +80,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QGuiApplication>
 
 #include "ayu/ui/ayu_userpic.h"
+#include "ayu/ui/fagram/fagram_design.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "styles/style_ayu_styles.h"
 #include "styles/style_info.h"
 
 
@@ -708,6 +710,10 @@ void SetupBio(
 	const auto current = Ui::AttachAsChild(container, self->about());
 	const auto changed = Ui::CreateChild<rpl::event_stream<bool>>(
 		container.get());
+	const auto fagram = FA::Ui::Enabled();
+	if (fagram) {
+		Ui::AddSkip(container);
+	}
 	const auto bio = container->add(
 		object_ptr<Ui::InputField>(
 			container,
@@ -715,7 +721,10 @@ void SetupBio(
 			Ui::InputField::Mode::MultiLine,
 			tr::lng_bio_placeholder(),
 			*current),
-		st::settingsBioMargins);
+		fagram ? st::fagramBioMargins : st::settingsBioMargins);
+	if (fagram) {
+		bio->setProperty("fa_card_row", true);
+	}
 	if (targets) {
 		targets->bio = bio;
 	}

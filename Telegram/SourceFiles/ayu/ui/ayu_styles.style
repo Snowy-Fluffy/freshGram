@@ -166,6 +166,18 @@ boxCaptionTranslateButton: IconButton(historyTranslateButton) {
 	rippleAreaSize: 0px;
 }
 
+fagramBioMargins: margins(22px, 14px, 22px, 10px);
+fagramPersonalChannelTextLeft: 70px;
+fagramTopBarAdmins: IconButton(topBarAdmins) {
+	icon: icon {{ "menu/admin", menuIconFg }};
+	iconOver: icon {{ "menu/admin", menuIconFgOver }};
+	iconPosition: point(8px, 15px);
+}
+fagramTopBarRecentActions: IconButton(topBarRecentActions) {
+	icon: icon {{ "menu/group_log", menuIconFg }};
+	iconOver: icon {{ "menu/group_log", menuIconFgOver }};
+	iconPosition: point(8px, 15px);
+}
 fagramSliderHeight: 32px;
 fagramCardInset: 16px;
 fagramProfileCardInset: 8px;

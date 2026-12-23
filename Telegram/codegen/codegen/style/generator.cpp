@@ -273,6 +273,9 @@ const auto kFagramValues = std::map<QString, QString>{
 	{ "settingsAttentionButtonWithIcon.padding", "60px 12px 22px 12px" },
 	{ "settingsButtonDisabledWithIcon.padding", "60px 12px 22px 12px" },
 	{ "creditsTopupButton.padding", "60px 12px 22px 12px" },
+	// window/window.style
+	{ "mainMenuAddAccountButton.padding", "60px 12px 22px 12px" },
+	{ "mainMenuAddAccountButton.iconLeft", "22px" },
 };
 
 [[nodiscard]] bool UsesDesignVariants(const QString &name) {

@@ -191,6 +191,7 @@ void SideBarButton::paintEvent(QPaintEvent *e) {
 		const auto x = iconLeft();
 		const auto y = iconTop();
 		if (_active && material) {
+			const auto &icon = computeIcon();
 			const auto fagram = (AyuUiSettings::designStyle()
 				== AyuUiSettings::DesignStyle::Fagram);
 			const int capsulePaddingH = fagram ? 10 : 8;

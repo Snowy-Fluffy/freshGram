@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/sub_tabs.h"
 
+#include "ayu/ui/fagram/fagram_design.h"
 #include "ui/effects/animation_value_f.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
@@ -352,6 +353,12 @@ void SubTabs::paintEvent(QPaintEvent *e) {
 			const auto radius = shiftedGeometry.height() / 2.;
 			p.drawRoundedRect(shiftedGeometry, radius, radius);
 			p.setPen(st::giftBoxTabFgActive);
+		} else if (FA::Ui::Enabled() && button.tab.id == u"add"_q) {
+			p.setBrush(st::windowBgOver);
+			p.setPen(Qt::NoPen);
+			const auto radius = shiftedGeometry.height() / 2.;
+			p.drawRoundedRect(shiftedGeometry, radius, radius);
+			p.setPen(st::windowActiveTextFg);
 		} else {
 			p.setPen(st::giftBoxTabFg);
 		}

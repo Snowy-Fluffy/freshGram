@@ -126,6 +126,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ayu/features/peek/peek_online.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
+#include "ayu/ui/fagram/fagram_design.h"
 #include "ayu/ui/utils/ayu_profile_values.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "styles/style_ayu_styles.h"
@@ -2247,6 +2248,9 @@ BlockPart DetailsFiller::makePersonalChannel(not_null<UserData*> user) {
 				anim::type animated) {
 			const auto &stUserpic = st::infoPersonalChannelUserpic;
 			const auto &stLabeled = st::infoProfilePersonalChannelPadding;
+			const auto textLeft = FA::Ui::Enabled()
+				? st::fagramPersonalChannelTextLeft
+				: stLabeled.left();
 
 			messageChannelWrap->toggle(false, anim::type::instant);
 			clear();
@@ -2325,13 +2329,15 @@ BlockPart DetailsFiller::makePersonalChannel(not_null<UserData*> user) {
 				}
 				state->view.paint(p, preview->rect(), {
 					.st = &st::defaultDialogRow,
-					.currentBg = st::boxBg->b,
+					.currentBg = (FA::Ui::Enabled()
+						? st::windowBgOver
+						: st::boxBg)->b,
 				});
 			}, preview->lifetime());
 
 			line->sizeValue() | rpl::filter_size(
 			) | rpl::on_next([=](const QSize &size) {
-				const auto left = stLabeled.left();
+				const auto left = textLeft;
 				const auto right = st::infoPersonalChannelDateSkip;
 				const auto top = stLabeled.top();
 				date->moveToRight(right, top, size.width());
@@ -2359,7 +2365,7 @@ BlockPart DetailsFiller::makePersonalChannel(not_null<UserData*> user) {
 							rpl::single(item->history()->peer->asChannel())),
 						st::infoLabel),
 					QMargins(
-						st::infoProfilePersonalChannelPadding.left(),
+						textLeft,
 						0,
 						st::infoProfilePersonalChannelPadding.right(),
 						st::infoProfilePersonalChannelPadding.bottom()));

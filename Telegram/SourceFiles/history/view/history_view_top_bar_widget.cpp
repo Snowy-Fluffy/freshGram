@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/features/plugins/plugins_ui.h"
 #include "ayu/secret/secret_bridge.h"
 #include "ayu/secret/secret_peer.h"
+#include "ayu/ui/fagram/fagram_design.h"
 #include "ayu/ui/status_marquee.h"
 #include "history/view/history_view_top_bar_widget.h"
 
@@ -148,8 +149,14 @@ TopBarWidget::TopBarWidget(
 , _search(this, st::topBarSearch)
 , _infoToggle(this, st::topBarInfo)
 , _menuToggle(this, st::topBarMenuToggle)
-, _recentActions(this, st::topBarRecentActions)
-, _admins(this, st::topBarAdmins)
+, _recentActions(
+	this,
+	(FA::Ui::Enabled()
+		? st::fagramTopBarRecentActions
+		: st::topBarRecentActions))
+, _admins(
+	this,
+	FA::Ui::Enabled() ? st::fagramTopBarAdmins : st::topBarAdmins)
 , _peek(this, st::topBarPeek)
 , _titlePeerText(st::windowMinWidth / 3)
 , _onlineUpdater([=] { updateOnlineDisplay(); })

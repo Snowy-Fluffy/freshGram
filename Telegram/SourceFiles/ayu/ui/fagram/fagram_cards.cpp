@@ -65,14 +65,14 @@ struct Overlay {
 
 void CollectButtons(
 		not_null<QWidget*> parent,
-		std::vector<::Ui::SettingsButton*> &buttons) {
+		std::vector<::Ui::RippleButton*> &buttons) {
 	for (const auto child : parent->children()) {
 		const auto widget = qobject_cast<QWidget*>(child);
 		if (!widget || widget->isHidden()) {
 			continue;
 		}
-		if (const auto button = dynamic_cast<::Ui::SettingsButton*>(widget)) {
-			buttons.push_back(button);
+		if (IsRowButton(widget)) {
+			buttons.push_back(static_cast<::Ui::RippleButton*>(widget));
 		} else {
 			CollectButtons(widget, buttons);
 		}
@@ -87,7 +87,7 @@ void ApplyBlockSegments(not_null<QWidget*> block, Segment position) {
 		|| position == Segment::Single);
 	const auto roundBottom = (position == Segment::Bottom
 		|| position == Segment::Single);
-	auto buttons = std::vector<::Ui::SettingsButton*>();
+	auto buttons = std::vector<::Ui::RippleButton*>();
 	CollectButtons(block, buttons);
 	for (const auto button : buttons) {
 		const auto top = button->mapTo(block, QPoint(0, 0)).y();
