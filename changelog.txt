@@ -1,3 +1,7 @@
+8.0.0 (24.12.26)
+
+- Update to Telegram Desktop 7.5.4.
+
 7.5.10 beta (25.10.26)
 
 - Add plugins in Python and C running in a sandbox with granted permissions.
