@@ -979,7 +979,7 @@ namespace {
 	result.replyTo = (action.replyTo.messageId.msg == action.replyTo.topicRootId)
 		? 0
 		: action.replyTo.messageId.msg.bare;
-	result.silent = action.options.silent;
+	result.silent = action.options.sendSilent();
 	result.scheduled = action.options.scheduled;
 	result.text = message.textWithTags.text.toStdString();
 	result.entities = EntitiesOf(message.textWithTags);

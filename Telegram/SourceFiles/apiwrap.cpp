@@ -4285,7 +4285,10 @@ FullMsgId ApiWrap::forwardMessages(
 			if (successCallback) {
 				successCallback();
 			}
-			return;
+			if (sentCallback) {
+				sentCallback({});
+			}
+			return {};
 		}
 	}
 
@@ -4294,7 +4297,10 @@ FullMsgId ApiWrap::forwardMessages(
 		crl::async([=] {
 			AyuForward::forwardMessages(_session, action, false, draft);
 		});
-		return;
+		if (sentCallback) {
+			sentCallback({});
+		}
+		return {};
 	}
 
 	const auto ayuIntelligentForwardNeeded = AyuForward::isAyuForwardNeeded(draft.items);
@@ -4302,7 +4308,10 @@ FullMsgId ApiWrap::forwardMessages(
 		crl::async([=] {
 			AyuForward::intelligentForward(_session, action, draft);
 		});
-		return;
+		if (sentCallback) {
+			sentCallback({});
+		}
+		return {};
 	}
 
 	auto &histories = _session->data().histories();
@@ -4963,14 +4972,13 @@ void ApiWrap::sendRichMessage(
 
 	const auto history = action.history;
 	const auto peer = history->peer;
-	const auto summary = Iv::FlattenRichPageSummary(page).text;
-	applyGhostScheduling(action, summary);
+	applyGhostScheduling(action, summary.text);
 	const auto ephemeral = !action.options.scheduled
 		&& !action.options.shortcutId
 		&& _session->ephemeralMessages().wouldSendMedia(
 			peer,
 			action.replyTo,
-			summary);
+			summary.text);
 	if (!ephemeral) {
 		StripEphemeralReply(_session, action.replyTo);
 	}

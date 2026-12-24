@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_unread_things.h"
 #include "apiwrap.h"
+#include "ayu/data/mention_guard.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/event_filter.h"
 #include "data/data_document.h"

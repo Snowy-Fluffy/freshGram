@@ -106,7 +106,8 @@ DecodedAudio DecodeAudioFile(
 		return result;
 	}
 	auto codec = FFmpeg::MakeCodecPointer({
-		.stream = format->streams[index],
+		.parameters = format->streams[index]->codecpar,
+		.timeBase = format->streams[index]->time_base,
 	});
 	if (!codec) {
 		result.error = u"Unsupported audio codec."_q;

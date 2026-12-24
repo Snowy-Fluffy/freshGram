@@ -48,6 +48,7 @@ private:
 	PhotoData *_streamedPhoto = nullptr;
 	QImage _ellipseMask;
 	QImage _monoforumMask;
+	std::array<QImage, 4> _roundingCorners;
 	PeerData *_peer = nullptr;
 	crl::time _cycleStart = 0;
 	crl::time _lastPosition = 0;

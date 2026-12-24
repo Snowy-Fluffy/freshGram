@@ -118,7 +118,7 @@ void UnsupportedNoticeCard::paintInBubble(
 		RippleAnimation *ripple) const {
 	const auto stm = context.messageStyle();
 	auto bg = stm->msgServiceFg->c;
-	bg.setAlpha(kDefaultBgOpacity * 255);
+	bg.setAlpha(DefaultBgOpacity() * 255);
 	paintColored(p, context, cardRect, ripple, {
 		.bg = bg,
 		.fg = stm->msgServiceFg->c,

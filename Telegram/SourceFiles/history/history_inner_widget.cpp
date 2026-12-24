@@ -3867,7 +3867,6 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 						&& (view->hasVisibleText() || mediaHasTextForCopy)
 						&& item->computeUnavailableReason().isEmpty()) {
 						const auto peer = item->history()->peer;
-						const auto itemId = item->id;
 						// A deleted message does not exist on the server.
 						const auto byText = mediaHasTextForCopy
 							|| item->isDeleted();

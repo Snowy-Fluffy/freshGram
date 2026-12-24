@@ -209,7 +209,7 @@ std::shared_ptr<const twidget::WidgetTheme> BubbleTheme(
 		chat->value(st::defaultActiveButton.textFg)->c,
 		button);
 	auto secondary = stm.msgReplyBarColor->c;
-	secondary.setAlpha(int(Ui::kDefaultBgOpacity * 255));
+	secondary.setAlpha(int(Ui::DefaultBgOpacity() * 255));
 	auto separator = stm.msgDateFg->c;
 	separator.setAlphaF(separator.alphaF() * kSeparatorOpacity);
 	const auto surface = Hex(bg);

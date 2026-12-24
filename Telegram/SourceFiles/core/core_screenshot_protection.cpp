@@ -10,7 +10,40 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/event_filter.h"
 #include "platform/platform_specific.h"
 
+#include <QtWidgets/QApplication>
+
 namespace Core {
+namespace {
+
+class WindowFilter final : public QObject {
+public:
+	explicit WindowFilter(Fn<void(not_null<QWidget*>)> appeared);
+
+protected:
+	bool eventFilter(QObject *watched, QEvent *event) override;
+
+private:
+	Fn<void(not_null<QWidget*>)> _appeared;
+
+};
+
+WindowFilter::WindowFilter(Fn<void(not_null<QWidget*>)> appeared)
+: _appeared(std::move(appeared)) {
+}
+
+bool WindowFilter::eventFilter(QObject *watched, QEvent *event) {
+	const auto type = event->type();
+	if (type == QEvent::WinIdChange || type == QEvent::Show) {
+		if (const auto widget = qobject_cast<QWidget*>(watched)) {
+			if (widget->isWindow()) {
+				_appeared(widget);
+			}
+		}
+	}
+	return QObject::eventFilter(watched, event);
+}
+
+} // namespace
 
 ScreenshotProtection::ScreenshotProtection() = default;
 
@@ -30,6 +63,43 @@ void ScreenshotProtection::addAmbientReason(
 	if (Platform::AmbientScreenshotProtectionSupported()) {
 		addReason(window, std::move(active), lifetime);
 	}
+}
+
+void ScreenshotProtection::addGlobalReason(
+		rpl::producer<bool> active,
+		rpl::lifetime &lifetime) {
+	const auto id = ++_lastReasonId;
+	_globalReasons.emplace(id, false);
+	std::move(
+		active
+	) | rpl::on_next(crl::guard(this, [=](bool value) {
+		_globalReasons[id] = value;
+		refreshGlobal();
+	}), lifetime);
+	lifetime.add(crl::guard(this, [=] {
+		_globalReasons.remove(id);
+		refreshGlobal();
+	}));
+}
+
+void ScreenshotProtection::refreshGlobal() {
+	const auto active = ranges::any_of(_globalReasons, [](const auto &reason) {
+		return reason.second;
+	});
+	if (active == (_globalFilter != nullptr)) {
+		return;
+	}
+	if (active) {
+		_globalFilter = std::make_unique<WindowFilter>([=](
+				not_null<QWidget*> window) {
+			forgetDestroyed();
+			apply(window, true);
+		});
+		qApp->installEventFilter(_globalFilter.get());
+	} else {
+		_globalFilter = nullptr;
+	}
+	refresh();
 }
 
 void ScreenshotProtection::addReason(
@@ -58,6 +128,9 @@ void ScreenshotProtection::addReason(
 }
 
 bool ScreenshotProtection::activeFor(not_null<QWidget*> window) const {
+	if (_globalFilter) {
+		return true;
+	}
 	for (const auto &[id, reason] : _reasons) {
 		if (reason.active && reason.window == window.get()) {
 			return true;
@@ -80,6 +153,16 @@ void ScreenshotProtection::apply(not_null<QWidget*> window, bool force) {
 	}
 }
 
+void ScreenshotProtection::forgetDestroyed() {
+	for (auto i = _applied.begin(); i != _applied.end();) {
+		if (i->second.window.data()) {
+			++i;
+		} else {
+			i = _applied.erase(i);
+		}
+	}
+}
+
 void ScreenshotProtection::refresh() {
 	auto desired = base::flat_map<not_null<QWidget*>, bool>();
 	for (const auto &[id, reason] : _reasons) {
@@ -88,13 +171,12 @@ void ScreenshotProtection::refresh() {
 			state = state || reason.active;
 		}
 	}
-	for (auto i = _applied.begin(); i != _applied.end();) {
-		if (i->second.window.data()) {
-			++i;
-		} else {
-			i = _applied.erase(i);
+	if (_globalFilter) {
+		for (const auto widget : QApplication::topLevelWidgets()) {
+			desired.emplace(widget, true);
 		}
 	}
+	forgetDestroyed();
 	auto windows = desired;
 	for (const auto &[widget, applied] : _applied) {
 		windows.emplace(widget, false);

@@ -32,12 +32,19 @@ public:
 		rpl::producer<bool> active,
 		rpl::lifetime &lifetime);
 
+	// Every window is protected, including the ones shown later.
+	void addGlobalReason(
+		rpl::producer<bool> active,
+		rpl::lifetime &lifetime);
+
 private:
 	void addReason(
 		not_null<QWidget*> window,
 		rpl::producer<bool> active,
 		rpl::lifetime &lifetime);
 	void refresh();
+	void refreshGlobal();
+	void forgetDestroyed();
 	void apply(not_null<QWidget*> window, bool force = false);
 	[[nodiscard]] bool activeFor(not_null<QWidget*> window) const;
 
@@ -50,7 +57,9 @@ private:
 		bool enabled = false;
 	};
 	base::flat_map<uint64, Reason> _reasons;
+	base::flat_map<uint64, bool> _globalReasons;
 	uint64 _lastReasonId = 0;
+	std::unique_ptr<QObject> _globalFilter;
 	base::flat_map<not_null<QWidget*>, Applied> _applied;
 
 };

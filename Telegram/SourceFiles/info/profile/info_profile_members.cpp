@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <rpl/combine.h>
 #include "boxes/peers/add_participants_box.h"
+#include "data/data_channel.h"
 #include "data/data_user.h"
 #include "ayu/ui/fagram/fagram_design.h"
 #include "styles/style_ayu_styles.h"
