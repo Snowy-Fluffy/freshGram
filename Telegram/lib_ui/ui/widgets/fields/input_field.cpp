@@ -3012,7 +3012,9 @@ void InputField::paintEvent(QPaintEvent *e) {
 		auto placeholderLeft = anim::interpolate(0, _st.placeholderShiftLeft, placeholderShiftDegree);
 
 		QRect r(rect().marginsRemoved(margins));
-		r.translate(placeholderLeft, placeholderTop);
+		r.translate(
+			placeholderLeft,
+			_placeholderCustomFontSkip + placeholderTop);
 		if (style::RightToLeft()) r.moveLeft(width() - r.left() - r.width());
 
 		auto placeholderScale = 1. - (1. - _st.placeholderScale) * placeholderShiftDegree;
@@ -4311,9 +4313,7 @@ QMargins InputField::fullTextMargins() const {
 }
 
 QMargins InputField::placeholderPaintMargins() const {
-	return fullTextMargins()
-		+ QMargins(0, _placeholderCustomFontSkip, 0, 0)
-		+ _st.placeholderMargins;
+	return fullTextMargins() + _st.placeholderMargins;
 }
 
 float64 InputField::nonScaledPlaceholderBaseline() const {

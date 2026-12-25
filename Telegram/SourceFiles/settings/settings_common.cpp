@@ -593,7 +593,10 @@ SeparatedToggle AddSeparatedToggle(
 		const style::SettingsButton &st,
 		bool checked) {
 	auto padding = st.padding;
-	padding.setRight(st::rightsButtonToggleWidth + st::lineWidth);
+	const auto toggleWidth = FA::Ui::Enabled()
+		? st::fagramSplitToggleWidth
+		: st::rightsButtonToggleWidth;
+	padding.setRight(toggleWidth + st::lineWidth);
 	button->setPaddingOverride(padding);
 	const auto toggle = Ui::CreateChild<Button>(button.get(), nullptr, st);
 	const auto checkView = button->lifetime().make_state<Ui::ToggleView>(
@@ -607,10 +610,12 @@ SeparatedToggle AddSeparatedToggle(
 		auto p = QPainter(separator);
 		p.fillRect(separator->rect(), bg);
 	}, separator->lifetime());
-	const auto separatorHeight = 2 * st.toggle.border + st.toggle.diameter;
+	const auto separatorHeight = FA::Ui::Enabled()
+		? checkView->getSize().height()
+		: (2 * st.toggle.border + st.toggle.diameter);
 	button->sizeValue(
 	) | rpl::on_next([=](QSize size) {
-		const auto width = st::rightsButtonToggleWidth;
+		const auto width = toggleWidth;
 		toggle->resize(width, size.height());
 		toggle->moveToRight(0, 0, size.width());
 		separator->resize(st::lineWidth, separatorHeight);

@@ -8,9 +8,11 @@ https://github.com/fagramdesktop/fadesktop/blob/dev/LEGAL
 #include "ayu/ui/fagram/fagram_cards.h"
 
 #include "ayu/fresh_card_segment.h"
+#include "ayu/ui/fagram/fagram_design.h"
 #include "ui/painter.h"
 #include "ui/rp_widget.h"
 #include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/wrap/vertical_layout.h"
@@ -79,6 +81,15 @@ void CollectButtons(
 	}
 }
 
+void ApplySegment(not_null<::Ui::RippleButton*> button, Segment segment) {
+	button->setCardSegment(segment);
+	for (const auto child : button->children()) {
+		if (const auto half = dynamic_cast<::Ui::SettingsButton*>(child)) {
+			half->setCardSegment(Segment::Flat);
+		}
+	}
+}
+
 // The buttons inside a block have no background of their own and are
 // rounded only where they touch the rounded corners of the block.
 void ApplyBlockSegments(not_null<QWidget*> block, Segment position) {
@@ -94,7 +105,8 @@ void ApplyBlockSegments(not_null<QWidget*> block, Segment position) {
 		const auto atTop = roundTop && (top <= 1);
 		const auto atBottom = roundBottom
 			&& (top + button->height() >= height - 1);
-		button->setCardSegment(
+		ApplySegment(
+			button,
 			(atTop && atBottom)
 			? Segment::Single
 			: atTop
@@ -151,7 +163,19 @@ void Collect(
 			});
 		} else if (const auto nested = dynamic_cast<::Ui::VerticalLayout*>(
 				inner)) {
+			const auto from = items.size();
 			Collect(root, nested, items, overlays);
+			const auto clipBottom = y + widget->height();
+			for (auto k = from; k < items.size();) {
+				auto &item = items[k];
+				item.top = std::max(item.top, y);
+				item.bottom = std::min(item.bottom, clipBottom);
+				if (item.bottom <= item.top) {
+					items.erase(begin(items) + k);
+				} else {
+					++k;
+				}
+			}
 		} else {
 			items.push_back({
 				.top = y,
@@ -181,6 +205,15 @@ public:
 		container->sizeValue(
 		) | rpl::on_next([=](QSize size) {
 			setGeometry(0, 0, size.width(), size.height());
+			update();
+		}, lifetime());
+		container->events(
+		) | rpl::filter([](not_null<QEvent*> e) {
+			const auto type = e->type();
+			return (type == QEvent::ChildAdded)
+				|| (type == QEvent::ChildRemoved)
+				|| (type == QEvent::LayoutRequest);
+		}) | rpl::on_next([=] {
 			update();
 		}, lifetime());
 		lower();
@@ -236,7 +269,7 @@ protected:
 					ApplyBlockSegments(items[i].row, position);
 				} else if (const auto button = dynamic_cast<
 						::Ui::RippleButton*>(items[i].row)) {
-					button->setCardSegment(position);
+					ApplySegment(button, position);
 				}
 			}
 			from = till;
@@ -276,6 +309,25 @@ void AttachCards(not_null<::Ui::VerticalLayout*> container, int inset) {
 
 void MarkAsBlock(not_null<QWidget*> widget) {
 	widget->setProperty(kBlockProperty, true);
+}
+
+::Ui::VerticalBlocks CreateProfileBlocks(
+		not_null<::Ui::VerticalLayout*> layout,
+		::Ui::VerticalBlocks::Args args) {
+	if (Enabled()) {
+		// The first card stands as far from the actions as cards from each other.
+		::Ui::AddSkip(layout, st::fagramProfileTopSkip);
+		// The profile column is narrow, its cards keep closer to the edges.
+		AttachCards(layout, st::fagramProfileCardInset);
+		args.cards = ::Ui::VerticalBlocks::Cards{
+			.gap = st::fagramDividerGap,
+			.textPadding = st::fagramDescriptionPadding,
+			.preparePart = [](not_null<::Ui::RpWidget*> part) {
+				MarkAsBlock(part);
+			},
+		};
+	}
+	return ::Ui::VerticalBlocks(layout, std::move(args));
 }
 
 bool InCards(not_null<QWidget*> widget) {

@@ -236,6 +236,13 @@ void TopBar::forceButtonVisibility(
 		rpl::producer<bool> shown) {
 	_updateControlCallbacks.erase(button);
 	button->toggleOn(std::move(shown));
+	if (UseFagram()) {
+		button->toggledValue(
+		) | rpl::skip(1) | rpl::on_next([=] {
+			updateControlsGeometry(width());
+			update();
+		}, button->lifetime());
+	}
 }
 
 void TopBar::setSearchField(
@@ -395,6 +402,10 @@ void TopBar::removeButton(not_null<Ui::RpWidget*> button) {
 	_buttons.erase(
 		std::remove(_buttons.begin(), _buttons.end(), button),
 		_buttons.end());
+	if (UseFagram()) {
+		updateControlsGeometry(width());
+		update();
+	}
 }
 
 int TopBar::resizeGetHeight(int newWidth) {
@@ -411,11 +422,23 @@ void TopBar::updateControlsGeometry(int newWidth) {
 void TopBar::updateDefaultControlsGeometry(int newWidth) {
 	auto right = 0;
 	auto left = _back ? _st.back.width : 0;
+	const auto placeBadge = [&] {
+		if (!_badge) {
+			return;
+		}
+		right += _st.badgeSkip;
+		_badge->moveToRight(
+			right,
+			(_st.height - _badge->height()) / 2,
+			newWidth);
+		right += _badge->width() + _st.badgeSkip;
+	};
 	if (UseFagram()) {
 		right = FA::Ui::LayoutTopBarPillButtons(
 			newWidth,
 			_st.height,
 			_buttons);
+		placeBadge();
 		left = FA::Ui::LayoutTopBarBackButton(
 			newWidth,
 			_st.height,
@@ -428,14 +451,7 @@ void TopBar::updateDefaultControlsGeometry(int newWidth) {
 			button->moveToRight(right, 0, newWidth);
 			right += button->width();
 		}
-		if (_badge) {
-			right += _st.badgeSkip;
-			_badge->moveToRight(
-				right,
-				(_st.height - _badge->height()) / 2,
-				newWidth);
-			right += _badge->width() + _st.badgeSkip;
-		}
+		placeBadge();
 		if (_back) {
 			_back->setGeometryToLeft(
 				0,
@@ -572,6 +588,10 @@ void TopBar::updateControlsVisibility(anim::type animated) {
 		} else {
 			++i;
 		}
+	}
+	if (UseFagram()) {
+		updateControlsGeometry(width());
+		update();
 	}
 }
 

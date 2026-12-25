@@ -27,7 +27,13 @@ enum class Neighbor {
 
 class Divider final : public RpWidget {
 public:
-	Divider(QWidget *parent, int skip, bool text);
+	using Cards = VerticalBlocks::Cards;
+
+	Divider(
+		QWidget *parent,
+		int skip,
+		bool text,
+		const std::optional<Cards> &cards);
 
 	[[nodiscard]] FlatLabel *label() const;
 	bool setNeighbors(Neighbor above, Neighbor below);
@@ -44,6 +50,7 @@ private:
 
 	const style::DividerBar &_st;
 	const int _skip = 0;
+	const std::optional<Cards> _cards;
 	object_ptr<FlatLabel> _label = { nullptr };
 	Neighbor _above = Neighbor::Content;
 	Neighbor _below = Neighbor::Content;
@@ -51,10 +58,15 @@ private:
 
 };
 
-Divider::Divider(QWidget *parent, int skip, bool text)
+Divider::Divider(
+	QWidget *parent,
+	int skip,
+	bool text,
+	const std::optional<Cards> &cards)
 : RpWidget(parent)
 , _st(st::defaultDividerLabel.bar)
-, _skip(skip) {
+, _skip(skip)
+, _cards(cards) {
 	if (text) {
 		_label.create(this, st::defaultDividerLabel.label);
 		_label->heightValue() | rpl::on_next([=] {
@@ -98,9 +110,13 @@ int Divider::bottomSkip() const {
 int Divider::resizeGetHeight(int newWidth) {
 	const auto top = topSkip();
 	if (!_label) {
-		return top + st::boxDividerHeight + bottomSkip();
+		return top
+			+ (_cards ? _cards->gap : st::boxDividerHeight)
+			+ bottomSkip();
 	}
-	const auto &padding = st::defaultBoxDividerLabelPadding;
+	const auto &padding = _cards
+		? _cards->textPadding
+		: st::defaultBoxDividerLabelPadding;
 	_resizing = true;
 	_label->resizeToWidth(newWidth - padding.left() - padding.right());
 	_resizing = false;
@@ -113,6 +129,9 @@ int Divider::resizeGetHeight(int newWidth) {
 }
 
 void Divider::paintEvent(QPaintEvent *e) {
+	if (_cards) {
+		return;
+	}
 	auto p = QPainter(this);
 
 	const auto top = topSkip();
@@ -181,6 +200,9 @@ VerticalBlocks::State::State(not_null<VerticalLayout*> layout, Args args)
 }
 
 void VerticalBlocks::State::addPart(Part &&part) {
+	if (args.cards && args.cards->preparePart) {
+		args.cards->preparePart(part.widget.data());
+	}
 	const auto raw = layout->add(std::move(part.widget));
 	const auto index = int(items.size());
 	const auto slide = dynamic_cast<SlideWrap<RpWidget>*>(raw);
@@ -206,7 +228,7 @@ int VerticalBlocks::State::addDivider(Kind kind) {
 	const auto text = (kind != Kind::Separator);
 	const auto wrap = layout->add(object_ptr<SlideWrap<Divider>>(
 		layout,
-		object_ptr<Divider>(layout, args.skip, text)));
+		object_ptr<Divider>(layout, args.skip, text, args.cards)));
 	if (args.duration) {
 		wrap->setDuration(*args.duration);
 	}

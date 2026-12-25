@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/business/settings_working_hours.h"
 
+#include "ayu/ui/fagram/fagram_design.h"
 #include "base/event_filter.h"
 #include "core/application.h"
 #include "data/business/data_business_info.h"
@@ -25,7 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
-
+#include "styles/style_ayu_styles.h"
 #include "styles/style_edit_peer_members.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
@@ -529,7 +530,9 @@ void AddWeekButton(
 	const auto separatorHeight = st.height - 2 * st.toggle.border;
 	button->geometryValue(
 	) | rpl::on_next([=](const QRect &r) {
-		const auto w = st::rightsButtonToggleWidth;
+		const auto w = FA::Ui::Enabled()
+			? st::fagramSplitToggleWidth
+			: st::rightsButtonToggleWidth;
 		toggleButton->setGeometry(
 			r.x() + r.width() - w,
 			r.y(),

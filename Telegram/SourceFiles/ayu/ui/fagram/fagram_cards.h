@@ -7,6 +7,7 @@ https://github.com/fagramdesktop/fadesktop/blob/dev/LEGAL
 */
 #pragma once
 
+#include "ui/wrap/vertical_blocks.h"
 
 namespace Ui {
 class VerticalLayout;
@@ -25,6 +26,10 @@ void AttachCards(not_null<::Ui::VerticalLayout*> container, int inset);
 // Makes the whole widget a single row of the cards, buttons inside it
 // are drawn without a background.
 void MarkAsBlock(not_null<QWidget*> widget);
+
+[[nodiscard]] ::Ui::VerticalBlocks CreateProfileBlocks(
+	not_null<::Ui::VerticalLayout*> layout,
+	::Ui::VerticalBlocks::Args args);
 
 // Is the widget placed inside the layout prepared by AttachCards.
 [[nodiscard]] bool InCards(not_null<QWidget*> widget);

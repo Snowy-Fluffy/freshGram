@@ -1773,13 +1773,12 @@ BlockPart DetailsFiller::makeInfo() {
 
 		const auto phoneLine = addInfoOneLine(
 			tr::lng_info_mobile_label(),
-			PhoneWithSpoilerValue(user, PhoneOrHiddenValue(user)),
+			(user->isSelf()
+				? rpl::single(TextWithEntities()) | rpl::type_erased
+				: PhoneWithSpoilerValue(user, PhoneOrHiddenValue(user))),
 			tr::lng_profile_copy_phone(tr::now),
 			st::infoProfileLabeledPadding,
 			st::popupMenuWithIcons);
-		if (user->isSelf()) {
-			phoneLine.text->parentWidget()->hide();
-		}
 		{
 			const auto phoneLabel = phoneLine.text;
 			const auto hook = [=](Ui::FlatLabel::ContextMenuRequest request) {

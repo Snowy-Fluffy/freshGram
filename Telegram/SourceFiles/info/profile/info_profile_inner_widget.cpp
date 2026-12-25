@@ -51,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_info.h"
 
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/fagram/fagram_cards.h"
 
 
 namespace Info {
@@ -194,7 +195,7 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 
 	const auto skip = st::infoProfileSkip;
 	Ui::AddSkip(result.data(), skip);
-	auto blocks = Ui::VerticalBlocks(result.data(), {
+	auto blocks = FA::Ui::CreateProfileBlocks(result.data(), {
 		.skip = skip,
 		.duration = st::infoSlideDuration,
 	});

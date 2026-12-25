@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/stories/info_stories_inner_widget.h"
 
 #include "apiwrap.h"
+#include "ayu/ui/fagram/fagram_cards.h"
 #include "boxes/share_box.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
@@ -312,7 +313,7 @@ void InnerWidget::createProfileTop() {
 
 	const auto skip = st::infoProfileSkip;
 	Ui::AddSkip(_top, skip);
-	auto blocks = Ui::VerticalBlocks(_top, {
+	auto blocks = FA::Ui::CreateProfileBlocks(_top, {
 		.skip = skip,
 		.duration = st::infoSlideDuration,
 	});
@@ -330,6 +331,7 @@ void InnerWidget::createProfileTop() {
 	blocks.add(makeArchiveButton())->finishAnimating();
 	blocks.add(makeRecentButton())->finishAnimating();
 	Ui::AddSkip(_top, skip);
+	_top->setRowInset(0);
 
 	finalizeTop(false);
 }

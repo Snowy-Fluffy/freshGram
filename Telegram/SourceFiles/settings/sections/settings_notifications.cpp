@@ -66,6 +66,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtSvg/QSvgRenderer>
 
 #include "ayu/ui/ayu_userpic.h"
+#include "ayu/ui/fagram/fagram_design.h"
+#include "styles/style_ayu_styles.h"
 
 
 namespace Settings {
@@ -119,7 +121,10 @@ SplitToggle SetupSplitToggle(
 	if (!icon) {
 		padding.setLeft(st::settingsButtonNoIcon.padding.left());
 	}
-	padding.setRight(st::rightsButtonToggleWidth
+	const auto toggleWidth = FA::Ui::Enabled()
+		? st::fagramSplitToggleWidth
+		: st::rightsButtonToggleWidth;
+	padding.setRight(toggleWidth
 		+ st::lineWidth
 		+ st::settingsNotificationToggleTextSkip);
 	button->setPaddingOverride(padding);
@@ -166,7 +171,7 @@ SplitToggle SetupSplitToggle(
 	const auto separatorHeight = st.height - 2 * st.toggle.border;
 	button->sizeValue(
 	) | rpl::on_next([=](QSize size) {
-		const auto width = st::rightsButtonToggleWidth;
+		const auto width = toggleWidth;
 		toggle->resize(width, size.height());
 		toggle->moveToRight(0, 0, size.width());
 		separator->resize(st::lineWidth, separatorHeight);

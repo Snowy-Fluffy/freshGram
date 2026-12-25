@@ -7,6 +7,7 @@
 #pragma once
 
 #include "base/object_ptr.h"
+#include "ui/style/style_core_types.h"
 #include "ui/text/text_entity.h"
 
 namespace Ui {
@@ -17,10 +18,16 @@ class VerticalLayout;
 
 class VerticalBlocks final {
 public:
+	struct Cards {
+		int gap = 0;
+		style::margins textPadding;
+		Fn<void(not_null<RpWidget*>)> preparePart;
+	};
 	struct Args {
 		int skip = 0;
 		std::optional<int> duration;
 		bool closingDivider = false;
+		std::optional<Cards> cards;
 	};
 	struct Part {
 		object_ptr<RpWidget> widget = { nullptr };

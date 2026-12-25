@@ -249,8 +249,6 @@ set(ayugram_files
         ayu/ui/fagram/fagram_nav_drawer.h
         ayu/ui/fagram/fagram_cards.cpp
         ayu/ui/fagram/fagram_cards.h
-        ayu/ui/fagram/fagram_switch.cpp
-        ayu/ui/fagram/fagram_switch.h
         ayu/ui/fagram/fagram_design.h
         ayu/ui/fagram/fagram_top_bar.cpp
         ayu/ui/fagram/fagram_top_bar.h
@@ -1924,8 +1922,6 @@ PRIVATE
     info/profile/info_profile_share_theme.h
     info/profile/info_profile_shared_media_classic.cpp
     info/profile/info_profile_shared_media_classic.h
-    info/profile/info_profile_section_stack.cpp
-    info/profile/info_profile_section_stack.h
     info/profile/info_profile_status_label.cpp
     info/profile/info_profile_status_label.h
     info/profile/info_profile_top_bar.cpp

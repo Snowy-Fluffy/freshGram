@@ -235,8 +235,9 @@ void TopBarActionButton::paintEvent(QPaintEvent *e) {
 	p.scale(textScale, textScale);
 	p.translate(-textCenter);
 
+	const auto padding = 2 * st::infoProfileTopBarActionButtonTextPadding;
 	const auto available = textRect.width()
-		- 2 * st::infoProfileTopBarActionButtonTextPadding;
+		- (FA::Ui::Enabled() ? std::max(cornerRadius(), padding) : padding);
 	const auto font = FittingFont(_text, available);
 	p.setFont(font);
 	const auto elidedText = font->elided(

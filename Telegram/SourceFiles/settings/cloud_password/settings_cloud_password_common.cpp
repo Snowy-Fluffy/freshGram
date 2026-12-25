@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/cloud_password/settings_cloud_password_common.h"
 
+#include "ayu/ui/fagram/fagram_cards.h"
+#include "ayu/ui/fagram/fagram_design.h"
 #include "base/qt_signal_producer.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
@@ -72,6 +74,9 @@ void OneEdgeBoxContentDivider::skipEdge(Qt::Edge edge, bool skip) {
 }
 
 void OneEdgeBoxContentDivider::paintEvent(QPaintEvent *e) {
+	if (FA::Ui::Enabled() && FA::Ui::InCards(this)) {
+		return;
+	}
 	auto p = QPainter(this);
 	p.fillRect(e->rect(), Ui::BoxContentDivider::color());
 	if (!(_skipEdges & Qt::TopEdge)) {

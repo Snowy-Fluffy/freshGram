@@ -723,7 +723,7 @@ void MainMenu::setupMenu() {
 		const auto result = _menu->add(
 			object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
 				_menu,
-				CreateButtonWithIcon(
+				FA::Ui::CreateMainMenuButton(
 					_menu,
 					rpl::duplicate(text),
 					st::mainMenuButton,
@@ -731,7 +731,7 @@ void MainMenu::setupMenu() {
 		Ui::NewBadge::AddAfterButtonText(
 			result->entity(),
 			std::move(text),
-			st::mainMenuButton,
+			result->entity()->st(),
 			firstPublicReleaseDateWithBadge,
 			badgeExtraDays);
 		result->toggleOn(std::move(shown));
