@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/secret/secret_bridge.h"
 #include "data/data_document.h"
 
@@ -882,6 +883,9 @@ bool DocumentData::thumbnailFailed() const {
 }
 
 void DocumentData::loadThumbnail(Data::FileOrigin origin) {
+	if (FreshHidden::LoadBlocked(origin, this)) {
+		return;
+	}
 	const auto autoLoading = false;
 	const auto finalCheck = [=] {
 		if (const auto active = activeMediaView()) {
@@ -923,6 +927,9 @@ bool DocumentData::videoThumbnailLoading() const {
 }
 
 void DocumentData::loadVideoThumbnail(Data::FileOrigin origin) {
+	if (FreshHidden::LoadBlocked(origin, this)) {
+		return;
+	}
 	const auto autoLoading = false;
 	const auto finalCheck = [=] {
 		if (const auto active = activeMediaView()) {
@@ -1230,6 +1237,12 @@ void DocumentData::save(
 		const QString &toFile,
 		LoadFromCloudSetting fromCloud,
 		bool autoLoading) {
+	if (autoLoading
+		&& !isVoiceMessage()
+		&& !isAudioFile()
+		&& FreshHidden::LoadBlocked(origin, this)) {
+		return;
+	}
 	Test::NotifyDocumentSave(this, toFile, autoLoading);
 	if (const auto media = activeMediaView(); media && media->loaded(true)) {
 		const auto &l = location(true);

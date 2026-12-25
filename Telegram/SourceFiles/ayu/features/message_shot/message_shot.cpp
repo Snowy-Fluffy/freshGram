@@ -7,6 +7,7 @@
 #include "ayu/features/message_shot/message_shot.h"
 
 #include "qguiapplication.h"
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/plugins/plugins_ui.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
@@ -386,7 +387,7 @@ void Make(
 	auto preload = std::make_shared<MediaPreload>();
 
 	for (const auto &message : messages) {
-		if (!message->media()) continue;
+		if (!message->media() || FreshHidden::Hides(message->media())) continue;
 		const auto origin = Data::FileOrigin(message->fullId());
 		if (const auto photo = message->media()->photo()) {
 			auto media = photo->activeMediaView()

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_photo.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "core/application.h"
 #include "data/data_document.h"
 #include "data/data_photo_media.h"
@@ -337,6 +338,9 @@ void PhotoData::load(
 		Data::FileOrigin origin,
 		LoadFromCloudSetting fromCloud,
 		bool autoLoading) {
+	if (FreshHidden::LoadBlocked(origin)) {
+		return;
+	}
 	const auto valid = validSizeIndex(size);
 	const auto existing = existingSizeIndex(size);
 
@@ -541,7 +545,7 @@ bool PhotoData::videoFailed(Data::PhotoSize size) const {
 }
 
 void PhotoData::loadVideo(Data::PhotoSize size, Data::FileOrigin origin) {
-	if (!_videoSizes) {
+	if (!_videoSizes || FreshHidden::LoadBlocked(origin)) {
 		return;
 	}
 	const auto autoLoading = false;

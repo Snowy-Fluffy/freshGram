@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_bot_widget_page.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "apiwrap.h"
 #include "base/timer.h"
 #include "data/data_changes.h"
@@ -80,7 +81,8 @@ constexpr auto kMaxOpenHold = crl::time(950);
 }
 
 [[nodiscard]] bool PageAllowed(not_null<UserData*> bot) {
-	return bot->computeUnavailableReason().isEmpty();
+	return !FreshHidden::WidgetsHidden()
+		&& bot->computeUnavailableReason().isEmpty();
 }
 
 [[nodiscard]] bool WalletAvailable(
@@ -114,7 +116,8 @@ constexpr auto kMaxOpenHold = crl::time(950);
 				| Data::PeerUpdate::Flag::UnavailableReason)
 		) | rpl::to_empty,
 		session->appConfig().ignoredRestrictionReasonsChanges(
-		) | rpl::to_empty);
+		) | rpl::to_empty,
+		FreshHidden::Changes());
 	if (!wallet) {
 		return result;
 	}

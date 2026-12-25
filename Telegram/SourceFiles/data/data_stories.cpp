@@ -30,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "ui/layers/show.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/ayu_settings.h"
 
 
@@ -2643,6 +2644,10 @@ bool Stories::rebuildPreloadSources(StorySourcesList list) {
 }
 
 void Stories::continuePreloading() {
+	if (FreshHidden::MediaHidden()) {
+		_preloading = nullptr;
+		return;
+	}
 	const auto now = _preloading ? _preloading->id() : FullStoryId();
 	if (now) {
 		if (shouldContinuePreload(now)) {

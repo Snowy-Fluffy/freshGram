@@ -3,6 +3,7 @@
 
 #include "ayu/ayu_settings.h"
 #include "data/data_document.h"
+#include "data/data_file_origin.h"
 #include "data/data_media_types.h"
 #include "data/data_photo.h"
 #include "data/data_web_page.h"
@@ -37,10 +38,17 @@ enum class Kind {
 		return Kind::None;
 	} else if (dynamic_cast<const Tgw::WidgetMedia*>(media.get())) {
 		return hideWidgets ? Kind::Widget : Kind::None;
-	} else if (media->game() || media->ttlSeconds() > 0) {
+	} else if (media->game()) {
 		return Kind::None;
-	} else if (media->webpage()) {
-		return (hideMedia && (media->photo() || media->document()))
+	} else if (const auto page = media->webpage()) {
+		const auto document = media->document();
+		const auto sticker = page->stickerSet
+			|| (document && document->sticker());
+		return ((hideStickers && sticker)
+			|| (hideMedia
+				&& (media->photo()
+					|| document
+					|| !page->collage.items.empty())))
 			? Kind::Preview
 			: Kind::None;
 	} else if (const auto invoice = media->invoice()) {
@@ -120,6 +128,27 @@ QString Notice(not_null<const Data::Media*> media) {
 
 bool MediaHidden() {
 	return AyuSettings::getInstance().hideMedia();
+}
+
+bool StickersHidden() {
+	return AyuSettings::getInstance().hideStickers();
+}
+
+bool WidgetsHidden() {
+	return AyuSettings::getInstance().hideHtmlWidgets();
+}
+
+bool LoadBlocked(const Data::FileOrigin &origin) {
+	return MediaHidden()
+		&& (v::is<Data::FileOriginMessage>(origin.data)
+			|| v::is<Data::FileOriginStory>(origin.data)
+			|| v::is<Data::FileOriginWebPage>(origin.data));
+}
+
+bool LoadBlocked(
+		const Data::FileOrigin &origin,
+		not_null<const DocumentData*> document) {
+	return !document->sticker() && LoadBlocked(origin);
 }
 
 bool RichHidden() {

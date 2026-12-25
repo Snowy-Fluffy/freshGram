@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_streaming.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
 #include "data/data_photo.h"
@@ -16,6 +17,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Data {
 namespace {
+
+[[nodiscard]] bool StreamBlocked(
+		not_null<DocumentData*> document,
+		const FileOrigin &origin) {
+	return !document->isVoiceMessage()
+		&& !document->isAudioFile()
+		&& FreshHidden::LoadBlocked(origin, document);
+}
 
 constexpr auto kKeepAliveTimeout = 5 * crl::time(1000);
 
@@ -44,7 +53,7 @@ bool PruneDestroyedAndSet(
 	DocumentData *original,
 	not_null<DocumentData*> quality,
 	HistoryItem *context)
--> std::vector<Media::Streaming::QualityDescriptor> {
+-> std::vector<::Media::Streaming::QualityDescriptor> {
 	if (!original || !context) {
 		return {};
 	}
@@ -52,7 +61,7 @@ bool PruneDestroyedAndSet(
 	if (qualities.empty()) {
 		return {};
 	}
-	auto result = std::vector<Media::Streaming::QualityDescriptor>();
+	auto result = std::vector<::Media::Streaming::QualityDescriptor>();
 	result.reserve(qualities.size());
 	for (const auto &video : qualities) {
 		if (video != quality) {
@@ -71,7 +80,7 @@ bool PruneDestroyedAndSet(
 	DocumentData *original,
 	not_null<PhotoData*> quality,
 	HistoryItem *context)
--> std::vector<Media::Streaming::QualityDescriptor> {
+-> std::vector<::Media::Streaming::QualityDescriptor> {
 	Expects(!original);
 
 	return {};
@@ -188,6 +197,9 @@ std::shared_ptr<Streaming::Reader> Streaming::sharedReader(
 std::shared_ptr<Streaming::Document> Streaming::sharedDocument(
 		not_null<DocumentData*> document,
 		FileOrigin origin) {
+	if (StreamBlocked(document, origin)) {
+		return nullptr;
+	}
 	return sharedDocument(
 		_fileDocuments,
 		_fileReaders,
@@ -202,6 +214,9 @@ std::shared_ptr<Streaming::Document> Streaming::sharedDocument(
 		not_null<DocumentData*> original,
 		HistoryItem *context,
 		FileOrigin origin) {
+	if (StreamBlocked(original, origin)) {
+		return nullptr;
+	}
 	return sharedDocument(
 		_fileDocuments,
 		_fileReaders,
@@ -221,6 +236,9 @@ std::shared_ptr<Streaming::Reader> Streaming::sharedReader(
 std::shared_ptr<Streaming::Document> Streaming::sharedDocument(
 		not_null<PhotoData*> photo,
 		FileOrigin origin) {
+	if (FreshHidden::LoadBlocked(origin)) {
+		return nullptr;
+	}
 	return sharedDocument(
 		_photoDocuments,
 		_photoReaders,

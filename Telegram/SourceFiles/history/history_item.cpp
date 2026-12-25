@@ -5345,9 +5345,6 @@ ItemPreview HistoryItem::toPreview(ToPreviewOptions options) const {
 	if (FiltersController::filtered(const_cast<HistoryItem*>(this))) {
 		return {};
 	}
-	if (FreshHidden::MediaHidden()) {
-		options.generateImages = false;
-	}
 
 	if (isService()) {
 		const_cast<HistoryItem*>(this)->resolveDependent();

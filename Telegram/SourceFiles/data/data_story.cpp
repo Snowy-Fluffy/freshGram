@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_story.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "api/api_text_entities.h"
 #include "base/unixtime.h"
 #include "data/data_changes.h"
@@ -398,6 +399,9 @@ const std::shared_ptr<GroupCall> &Story::call() const {
 }
 
 bool Story::hasReplyPreview() const {
+	if (FreshHidden::MediaHidden()) {
+		return false;
+	}
 	return v::match(_media.data, [](not_null<PhotoData*> photo) {
 		return !photo->isNull();
 	}, [](not_null<DocumentData*> document) {

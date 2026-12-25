@@ -188,6 +188,8 @@ struct AlbumCounts {
 	return square;
 }
 
+constexpr auto kHiddenPreviewKey = uint64(1);
+
 template <typename MediaType>
 [[nodiscard]] uint64 CountCacheKey(
 		not_null<MediaType*> data,
@@ -271,6 +273,9 @@ template <typename MediaType>
 		const std::shared_ptr<PhotoMedia> &media,
 		ImageRoundRadius radius,
 		bool spoiler) {
+	if (FreshHidden::MediaHidden()) {
+		return { QImage(), kHiddenPreviewKey };
+	}
 	auto result = PreparePhotoPreviewImage(item, media, radius, spoiler);
 	if (!result.data.isNull()
 		&& (media->owner()->extendedMediaVideoDuration().has_value()
@@ -285,6 +290,9 @@ template <typename MediaType>
 		const std::shared_ptr<DocumentMedia> &media,
 		ImageRoundRadius radius,
 		bool spoiler) {
+	if (FreshHidden::MediaHidden()) {
+		return { QImage(), kHiddenPreviewKey };
+	}
 	auto result = PrepareFilePreviewImage(item, media, radius, spoiler);
 	const auto document = media->owner();
 	if (!result.data.isNull()
@@ -306,7 +314,7 @@ template <typename MediaType>
 		not_null<MediaType*> data,
 		ImageRoundRadius radius,
 		bool spoiler) {
-	if (!existing) {
+	if (!existing || FreshHidden::MediaHidden()) {
 		return {};
 	}
 	const auto i = ranges::find(
@@ -2207,7 +2215,9 @@ std::unique_ptr<Media> MediaGame::clone(not_null<HistoryItem*> parent) {
 }
 
 bool MediaGame::hasReplyPreview() const {
-	if (const auto document = _game->document) {
+	if (FreshHidden::MediaHidden()) {
+		return false;
+	} else if (const auto document = _game->document) {
 		return document->hasThumbnail();
 	} else if (const auto photo = _game->photo) {
 		return !photo->isNull();
@@ -2329,7 +2339,9 @@ const Invoice *MediaInvoice::invoice() const {
 }
 
 bool MediaInvoice::hasReplyPreview() const {
-	if (const auto photo = _invoice.photo) {
+	if (FreshHidden::MediaHidden()) {
+		return false;
+	} else if (const auto photo = _invoice.photo) {
 		return !photo->isNull();
 	}
 	return false;

@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/secret/secret_bridge.h"
 #include "data/data_document_media.h"
 
@@ -205,6 +206,9 @@ void DocumentMedia::setGoodThumbnail(QImage thumbnail) {
 }
 
 Image *DocumentMedia::thumbnailInline() const {
+	if (!_owner->sticker() && FreshHidden::MediaHidden()) {
+		return nullptr;
+	}
 	if (!_inlineThumbnail && !_owner->inlineThumbnailIsPath()) {
 		const auto bytes = _owner->inlineThumbnailBytes();
 		if (!bytes.isEmpty()) {
@@ -560,6 +564,10 @@ void DocumentMedia::ReadOrGenerateThumbnail(
 		not_null<DocumentData*> document) {
 	if (document->goodThumbnailGenerating()
 		|| document->goodThumbnailNoData()
+		|| (FreshHidden::MediaHidden()
+			&& !document->sticker()
+			&& !document->isWallPaper()
+			&& !document->isTheme())
 		|| !MayHaveGoodThumbnail(document)) {
 		return;
 	}

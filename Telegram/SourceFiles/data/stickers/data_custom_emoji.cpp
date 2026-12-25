@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/stickers/data_custom_emoji.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "apiwrap.h"
 #include "boxes/peers/edit_forum_topic_box.h" // MakeTopicIconEmoji.
 #include "chat_helpers/stickers_emoji_pack.h"
@@ -45,6 +46,48 @@ namespace Data {
 namespace {
 
 constexpr auto kMaxPerRequest = 100;
+
+class HiddenEmoji final : public Ui::Text::CustomEmoji {
+public:
+	HiddenEmoji(QString data, const QString &alt, int width)
+	: _data(std::move(data))
+	, _emoji(Ui::Emoji::Find(alt))
+	, _width(width) {
+	}
+
+	int width() override {
+		return _width;
+	}
+	QString entityData() override {
+		return _data;
+	}
+	void paint(QPainter &p, const Context &context) override {
+		if (_emoji) {
+			const auto size = Ui::Emoji::GetSizeNormal();
+			const auto skip = (_width - size / style::DevicePixelRatio()) / 2;
+			Ui::Emoji::Draw(
+				p,
+				_emoji,
+				size,
+				context.position.x() + skip,
+				context.position.y() + skip);
+		}
+	}
+	void unload() override {
+	}
+	bool ready() override {
+		return true;
+	}
+	bool readyInDefaultState() override {
+		return true;
+	}
+
+private:
+	const QString _data;
+	const EmojiPtr _emoji = nullptr;
+	const int _width = 0;
+
+};
 #if 0 // inject-to-on_main
 constexpr auto kUnsubscribeUpdatesDelay = 3 * crl::time(1000);
 #endif
@@ -481,6 +524,13 @@ std::unique_ptr<Ui::Text::CustomEmoji> CustomEmojiManager::create(
 		SizeTag tag,
 		int sizeOverride,
 		LoaderFactory factory) {
+	if (FreshHidden::CustomEmojiHidden()) {
+		const auto sticker = _owner->document(documentId)->sticker();
+		return std::make_unique<HiddenEmoji>(
+			SerializeCustomEmojiId(documentId),
+			sticker ? sticker->alt : QString(),
+			st::emojiSize + 2 * st::emojiPadding);
+	}
 	auto &instances = _instances[SizeIndex(tag)];
 	auto i = instances.find(documentId);
 	if (i == end(instances)) {

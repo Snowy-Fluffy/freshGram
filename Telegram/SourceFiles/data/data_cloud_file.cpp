@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_cloud_file.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
 #include "main/main_session.h"
@@ -97,6 +98,9 @@ bool CloudImage::loadedOnce() const {
 }
 
 void CloudImage::load(not_null<Main::Session*> session, FileOrigin origin) {
+	if (FreshHidden::LoadBlocked(origin)) {
+		return;
+	}
 	const auto autoLoading = false;
 	const auto finalCheck = [=] {
 		if (const auto active = activeView()) {

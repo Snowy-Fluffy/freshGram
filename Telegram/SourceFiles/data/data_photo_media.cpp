@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_photo_media.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
 #include "history/history.h"
@@ -35,6 +36,9 @@ not_null<PhotoData*> PhotoMedia::owner() const {
 }
 
 Image *PhotoMedia::thumbnailInline() const {
+	if (FreshHidden::MediaHidden()) {
+		return nullptr;
+	}
 	if (!_inlineThumbnail) {
 		const auto bytes = _owner->inlineThumbnailBytes();
 		if (!bytes.isEmpty()) {

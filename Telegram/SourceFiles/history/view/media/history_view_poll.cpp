@@ -82,6 +82,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_polls.h"
 #include "styles/style_widgets.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/ui/ayu_userpic.h"
 
 
@@ -491,7 +492,13 @@ struct PollThumbnailData {
 		Window::SessionController::MessageContext messageContext,
 		Fn<bool()> paused = nullptr) {
 	auto result = PollThumbnailData();
-	if (!media) {
+	const auto document = media.document;
+	const auto sticker = document && document->sticker();
+	const auto sound = document
+		&& (document->isSong() || document->isVoiceMessage());
+	if (!media
+		|| (sticker && FreshHidden::StickersHidden())
+		|| (!sticker && !sound && FreshHidden::MediaHidden())) {
 		return result;
 	}
 	if (media.photo) {

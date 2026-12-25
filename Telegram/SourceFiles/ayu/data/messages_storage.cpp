@@ -11,6 +11,7 @@
 #include "ayu/ayu_settings.h"
 #include "ayu/data/ayu_database.h"
 #include "ayu/data/fresh_vault.h"
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/utils/ayu_mapper.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/flat_set.h"
@@ -462,7 +463,9 @@ void cacheDeletedMedia(not_null<HistoryItem*> item) {
 		return;
 	}
 	const auto media = item->media();
-	if (!media || !AyuSettings::getInstance().deletedMediaMaxSizeMb()) {
+	if (!media
+		|| FreshHidden::Hides(media)
+		|| !AyuSettings::getInstance().deletedMediaMaxSizeMb()) {
 		return;
 	}
 	const auto origin = item->fullId();
