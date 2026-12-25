@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_authorizations.h"
 #include "apiwrap.h"
+#include "ayu/ui/fagram/fagram_cards.h"
 #include "base/timer.h"
 #include "calls/calls_call.h"
 #include "calls/calls_instance.h"
@@ -125,6 +126,7 @@ void InitCaptureButton(
 		st::settingsLevelMeterPadding);
 	const auto state = level->lifetime().make_state<LevelState>();
 	level->resize(QSize(0, st::defaultLevelMeter.height));
+	FA::Ui::MarkAsRow(level);
 
 	state->timer.setCallback([=] {
 		level->animateTo(

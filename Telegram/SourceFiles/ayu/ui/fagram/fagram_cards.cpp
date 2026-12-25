@@ -9,6 +9,7 @@ https://github.com/fagramdesktop/fadesktop/blob/dev/LEGAL
 
 #include "ayu/fresh_card_segment.h"
 #include "ayu/ui/fagram/fagram_design.h"
+#include "boxes/peer_list_box.h"
 #include "ui/painter.h"
 #include "ui/rp_widget.h"
 #include "ui/ui_utility.h"
@@ -29,6 +30,7 @@ using Segment = AyuUiSettings::CardSegment;
 
 constexpr auto kRowProperty = "fa_card_row";
 constexpr auto kBlockProperty = "fa_card_block";
+constexpr auto kSkipProperty = "fa_card_skip";
 
 struct Item {
 	QWidget *row = nullptr;
@@ -45,7 +47,9 @@ struct Overlay {
 };
 
 [[nodiscard]] bool IsRowButton(const QWidget *widget) {
-	if (dynamic_cast<const ::Ui::SettingsButton*>(widget)
+	if (widget->property(kSkipProperty).toBool()) {
+		return false;
+	} else if (dynamic_cast<const ::Ui::SettingsButton*>(widget)
 		|| dynamic_cast<const ::Ui::Checkbox*>(widget)) {
 		return true;
 	}
@@ -61,59 +65,40 @@ struct Overlay {
 
 [[nodiscard]] bool IsRowType(const QWidget *widget) {
 	return IsRowButton(widget)
+		|| dynamic_cast<const PeerListContent*>(widget)
 		|| widget->property(kRowProperty).toBool()
 		|| widget->property(kBlockProperty).toBool();
 }
 
-void CollectButtons(
-		not_null<QWidget*> parent,
-		std::vector<::Ui::RippleButton*> &buttons) {
-	for (const auto child : parent->children()) {
-		const auto widget = qobject_cast<QWidget*>(child);
-		if (!widget || widget->isHidden()) {
+void ApplyCard(
+		not_null<QWidget*> root,
+		not_null<QWidget*> widget,
+		const QRectF &card,
+		Segment position) {
+	const auto local = card.translated(-widget->mapTo(root, QPoint()));
+	if (const auto list = dynamic_cast<PeerListContent*>(widget.get())) {
+		list->setCard(local, position);
+		return;
+	}
+	const auto button = IsRowButton(widget)
+		? dynamic_cast<::Ui::RippleButton*>(widget.get())
+		: nullptr;
+	if (button) {
+		button->setCardSegment(position, local);
+	}
+	for (const auto child : widget->children()) {
+		const auto inner = qobject_cast<QWidget*>(child);
+		if (!inner || inner->isHidden()) {
 			continue;
+		} else if (!button) {
+			ApplyCard(root, inner, card, position);
+		} else if (const auto half = dynamic_cast<::Ui::SettingsButton*>(
+				inner)) {
+			half->setCardSegment(
+				position,
+				card.translated(-half->mapTo(root, QPoint())),
+				(half->width() >= button->width()));
 		}
-		if (IsRowButton(widget)) {
-			buttons.push_back(static_cast<::Ui::RippleButton*>(widget));
-		} else {
-			CollectButtons(widget, buttons);
-		}
-	}
-}
-
-void ApplySegment(not_null<::Ui::RippleButton*> button, Segment segment) {
-	button->setCardSegment(segment);
-	for (const auto child : button->children()) {
-		if (const auto half = dynamic_cast<::Ui::SettingsButton*>(child)) {
-			half->setCardSegment(Segment::Flat);
-		}
-	}
-}
-
-// The buttons inside a block have no background of their own and are
-// rounded only where they touch the rounded corners of the block.
-void ApplyBlockSegments(not_null<QWidget*> block, Segment position) {
-	const auto height = block->height();
-	const auto roundTop = (position == Segment::Top
-		|| position == Segment::Single);
-	const auto roundBottom = (position == Segment::Bottom
-		|| position == Segment::Single);
-	auto buttons = std::vector<::Ui::RippleButton*>();
-	CollectButtons(block, buttons);
-	for (const auto button : buttons) {
-		const auto top = button->mapTo(block, QPoint(0, 0)).y();
-		const auto atTop = roundTop && (top <= 1);
-		const auto atBottom = roundBottom
-			&& (top + button->height() >= height - 1);
-		ApplySegment(
-			button,
-			(atTop && atBottom)
-			? Segment::Single
-			: atTop
-			? Segment::Top
-			: atBottom
-			? Segment::Bottom
-			: Segment::Flat);
 	}
 }
 
@@ -144,28 +129,32 @@ void Collect(
 		not_null<::Ui::VerticalLayout*> layout,
 		std::vector<Item> &items,
 		std::vector<Overlay> &overlays) {
+	const auto start = items.size();
 	auto rows = base::flat_set<QWidget*>();
 	for (auto i = 0, count = layout->count(); i != count; ++i) {
 		const auto widget = layout->widgetAt(i).get();
 		rows.emplace(widget);
-		if (widget->isHidden() || widget->height() <= 0) {
+		// WHY: checkboxes are larger than their place in the layout.
+		const auto extend = widget->getMargins();
+		const auto height = widget->height() - extend.top() - extend.bottom();
+		if (widget->isHidden() || height <= 0) {
 			continue;
 		}
-		const auto y = widget->mapTo(root, QPoint(0, 0)).y();
+		const auto y = widget->mapTo(root, QPoint(0, extend.top())).y();
 		const auto inner = Unwrap(widget);
 		if (IsRowType(inner)) {
 			const auto margin = layout->rowMargin(i);
 			items.push_back({
 				.row = inner,
 				.top = y - margin.top(),
-				.bottom = y + widget->height() + margin.bottom(),
+				.bottom = y + height + margin.bottom(),
 				.isRow = true,
 			});
 		} else if (const auto nested = dynamic_cast<::Ui::VerticalLayout*>(
 				inner)) {
 			const auto from = items.size();
 			Collect(root, nested, items, overlays);
-			const auto clipBottom = y + widget->height();
+			const auto clipBottom = y + height;
 			for (auto k = from; k < items.size();) {
 				auto &item = items[k];
 				item.top = std::max(item.top, y);
@@ -179,7 +168,7 @@ void Collect(
 		} else {
 			items.push_back({
 				.top = y,
-				.bottom = y + widget->height(),
+				.bottom = y + height,
 			});
 		}
 	}
@@ -187,7 +176,26 @@ void Collect(
 		const auto button = dynamic_cast<::Ui::SettingsButton*>(child);
 		if (button && !button->isHidden() && !rows.contains(button)) {
 			const auto y = button->mapTo(root, QPoint(0, 0)).y();
-			overlays.push_back({ button, y + button->height() / 2 });
+			const auto bottom = y + button->height();
+			if (button->width() < layout->width() - 2 * layout->rowInset()) {
+				overlays.push_back({ button, y + button->height() / 2 });
+				continue;
+			}
+			// WHY: labels of the premium features lie over a common button.
+			const auto from = ranges::find_if(
+				begin(items) + start,
+				end(items),
+				[&](const Item &item) { return item.bottom > y; });
+			const auto till = ranges::find_if(
+				from,
+				end(items),
+				[&](const Item &item) { return item.top >= bottom; });
+			items.insert(items.erase(from, till), Item{
+				.row = button,
+				.top = y,
+				.bottom = bottom,
+				.isRow = true,
+			});
 		}
 	}
 }
@@ -265,11 +273,12 @@ protected:
 					width,
 					bottom - top - (first ? 0. : halfGap) - (last ? 0. : halfGap));
 				p.drawPath(AyuUiSettings::CardSegmentPath(rect, position));
-				if (items[i].row->property(kBlockProperty).toBool()) {
-					ApplyBlockSegments(items[i].row, position);
-				} else if (const auto button = dynamic_cast<
-						::Ui::RippleButton*>(items[i].row)) {
-					ApplySegment(button, position);
+				ApplyCard(_container, items[i].row, rect, position);
+				for (const auto &overlay : overlays) {
+					if (items[i].top <= overlay.center
+						&& items[i].bottom > overlay.center) {
+						ApplyCard(_container, overlay.button, rect, position);
+					}
 				}
 			}
 			from = till;
@@ -280,9 +289,9 @@ protected:
 					&& (item.top <= overlay.center)
 					&& (item.bottom > overlay.center);
 			});
-			overlay.button->setCardSegment(inside
-				? Segment::Flat
-				: Segment::None);
+			if (!inside) {
+				overlay.button->setCardSegment(Segment::None);
+			}
 		}
 	}
 
@@ -305,6 +314,24 @@ void AttachCards(not_null<::Ui::VerticalLayout*> container, int inset) {
 	container->setProperty("fa_cards", true);
 	container->setRowInset(inset);
 	::Ui::CreateChild<Backdrop>(container.get(), container, inset);
+}
+
+void MarkAsRow(not_null<QWidget*> widget) {
+	widget->setProperty(kRowProperty, true);
+}
+
+void SkipCard(not_null<QWidget*> widget) {
+	widget->setProperty(kSkipProperty, true);
+}
+
+void PaintCardCorners(QPainter &p, const QRect &rect) {
+	auto corners = QPainterPath();
+	corners.addRect(rect);
+	corners = corners.subtracted(AyuUiSettings::CardSegmentPath(
+		rect,
+		Segment::Single));
+	auto hq = PainterHighQualityEnabler(p);
+	p.fillPath(corners, st::windowBg);
 }
 
 void MarkAsBlock(not_null<QWidget*> widget) {

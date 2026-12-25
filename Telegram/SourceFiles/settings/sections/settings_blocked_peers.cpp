@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_blocked_peers.h"
 #include "apiwrap.h"
+#include "ayu/ui/fagram/fagram_cards.h"
+#include "ayu/ui/fagram/fagram_design.h"
 #include "data/data_changes.h"
 #include "data/data_peer.h"
 #include "lang/lang_keys.h"
@@ -124,6 +126,9 @@ rpl::producer<QString> Blocked::title() {
 base::weak_qptr<Ui::RpWidget> Blocked::createPinnedToTop(
 		not_null<QWidget*> parent) {
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(parent.get());
+	if (FA::Ui::Enabled()) {
+		FA::Ui::AttachCards(content);
+	}
 
 	Ui::AddSkip(content);
 
@@ -163,7 +168,8 @@ base::weak_qptr<Ui::RpWidget> Blocked::createPinnedToTop(
 		std::move(
 			subtitleText
 		) | rpl::on_next([=] {
-			subtitle->entity()->resizeToWidth(content->width());
+			subtitle->entity()->resizeToWidth(
+				content->width() - 2 * content->rowInset());
 		}, subtitle->lifetime());
 	}
 
@@ -173,6 +179,9 @@ base::weak_qptr<Ui::RpWidget> Blocked::createPinnedToTop(
 void Blocked::setupContent() {
 	using namespace rpl::mappers;
 
+	if (FA::Ui::Enabled()) {
+		FA::Ui::AttachCards(_container);
+	}
 	const auto listWrap = _container->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
 			_container,

@@ -377,7 +377,7 @@ void BuildGhostEssentials(SectionBuilder &builder) {
 			) | rpl::on_next([=](QRect r, int width, int natural) {
 				pickerButton->resizeToNaturalWidth(width / 2);
 				pickerButton->moveToRight(
-					st::defaultSubsectionTitlePadding.right() + arrow->width() + st::normalFont->spacew / 2,
+					container->rowInset() + st::defaultSubsectionTitlePadding.right() + arrow->width() + st::normalFont->spacew / 2,
 					r.y() + (r.height() - pickerButton->height()) / 2,
 					width);
 				arrow->moveToLeft(

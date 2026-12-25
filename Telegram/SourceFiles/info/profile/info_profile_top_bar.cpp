@@ -3633,6 +3633,7 @@ void TopBar::setupShowLastSeen(
 			&& !premium
 			&& user->session().premiumPossible();
 		_showLastSeen->toggle(shown, anim::type::instant);
+		updateStatusPosition(_progress.current());
 		if (wasShown && premium && hiddenByMe) {
 			user->updateFullForced();
 		}

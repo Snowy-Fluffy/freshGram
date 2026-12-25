@@ -15,6 +15,7 @@
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/painter.h"
+#include "styles/palette.h"
 #include "ui/rect.h"
 #include "ui/qt_object_factory.h"
 #include "ui/round_rect.h"
@@ -212,9 +213,58 @@ void RippleButton::ensureRipple() {
 	}
 }
 
+void RippleButton::setCardSegment(
+		AyuUiSettings::CardSegment segment,
+		const QRectF &card,
+		bool opaque) {
+	if (_cardSegment != segment || _card != card || _cardOpaque != opaque) {
+		_cardSegment = segment;
+		_card = card;
+		_cardOpaque = opaque;
+		update();
+	}
+}
+
+QRectF RippleButton::cardRect() const {
+	return _card.isEmpty()
+		? AyuUiSettings::CardSegmentRect(size(), _cardSegment)
+		: _card;
+}
+
+bool RippleButton::paintCardOver(
+		QPainter &p,
+		bool over,
+		const QColor &color) const {
+	if (_cardSegment == AyuUiSettings::CardSegment::None) {
+		return false;
+	} else if (!over && !_cardOpaque) {
+		return true;
+	}
+	PainterHighQualityEnabler hq(p);
+	const auto path = AyuUiSettings::CardSegmentPath(
+		cardRect(),
+		_cardSegment);
+	p.setPen(Qt::NoPen);
+	if (_cardOpaque) {
+		p.setBrush(st::windowBgOver);
+		p.drawPath(path);
+	}
+	if (over) {
+		const auto opacity = p.opacity();
+		p.setBrush(color);
+		p.setOpacity(opacity * 0.5);
+		p.drawPath(path);
+		p.setOpacity(opacity);
+	}
+	return true;
+}
+
 QImage RippleButton::prepareRippleMask() const {
 	if (_cardSegment != AyuUiSettings::CardSegment::None) {
-		return AyuUiSettings::CardSegmentMask(size(), _cardSegment);
+		return AyuUiSettings::CardSegmentMask(
+			size(),
+			cardRect(),
+			_cardSegment);
 	}
 	return RippleAnimation::RectMask(size());
 }
@@ -645,6 +695,18 @@ void IconButton::setRippleColorOverride(const style::color *colorOverride) {
 	_rippleColorOverride = colorOverride;
 }
 
+void IconButton::setRippleAreaOverride(QRect area) {
+	_rippleAreaOverride = area;
+}
+
+QRect IconButton::rippleArea() const {
+	return _rippleAreaOverride.isEmpty()
+		? QRect(
+			_st.rippleAreaPosition,
+			QSize(_st.rippleAreaSize, _st.rippleAreaSize))
+		: _rippleAreaOverride;
+}
+
 float64 IconButton::iconOverOpacity() const {
 	return (isDown() || forceRippled())
 		? 1.
@@ -654,7 +716,7 @@ float64 IconButton::iconOverOpacity() const {
 void IconButton::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
-	paintRipple(p, _st.rippleAreaPosition, _rippleColorOverride ? &(*_rippleColorOverride)->c : nullptr);
+	paintRipple(p, rippleArea().topLeft(), _rippleColorOverride ? &(*_rippleColorOverride)->c : nullptr);
 
 	const auto overIconOpacity = iconOverOpacity();
 	const auto overIcon = [&] {
@@ -716,16 +778,16 @@ void IconButton::onStateChanged(State was, StateChangeSource source) {
 }
 
 QPoint IconButton::prepareRippleStartPosition() const {
-	auto result = mapFromGlobal(QCursor::pos())
-		- _st.rippleAreaPosition;
-	auto rect = QRect(0, 0, _st.rippleAreaSize, _st.rippleAreaSize);
+	const auto area = rippleArea();
+	auto result = mapFromGlobal(QCursor::pos()) - area.topLeft();
+	auto rect = QRect(QPoint(), area.size());
 	return rect.contains(result)
 		? result
 		: DisabledRippleStartPosition();
 }
 
 QImage IconButton::prepareRippleMask() const {
-	return RippleAnimation::EllipseMask(QSize(_st.rippleAreaSize, _st.rippleAreaSize));
+	return RippleAnimation::EllipseMask(rippleArea().size());
 }
 
 CrossButton::CrossButton(QWidget *parent, const style::CrossButton &st) : RippleButton(parent, st.ripple)
@@ -999,19 +1061,9 @@ void SettingsButton::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
 	const auto paintOver = (isOver() || isDown()) && !isDisabled();
-	if (const auto segment = cardSegment()
-			; segment == AyuUiSettings::CardSegment::None) {
+	// The card paints the background, the row only marks the hover.
+	if (!paintCardOver(p, paintOver, _st.ripple.color->c)) {
 		paintBg(p, e->rect(), paintOver);
-	} else if (paintOver) {
-		// The card paints the background, the row only marks the hover.
-		PainterHighQualityEnabler hq(p);
-		p.setPen(Qt::NoPen);
-		p.setBrush(_st.ripple.color);
-		p.setOpacity(0.5);
-		p.drawPath(AyuUiSettings::CardSegmentPath(
-			AyuUiSettings::CardSegmentRect(size(), segment),
-			segment));
-		p.setOpacity(1.);
 	}
 
 	paintRipple(p, 0, 0);

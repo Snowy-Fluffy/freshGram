@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "ayu/fresh_card_segment.h"
 #include "base/timer.h"
 #include "ui/layers/box_content.h"
 #include "ui/empty_userpic.h"
@@ -704,6 +705,10 @@ struct PeerListState {
 
 class PeerListContent : public Ui::RpWidget {
 public:
+	void setCard(
+		const QRectF &card,
+		AyuUiSettings::CardSegment position);
+
 	PeerListContent(
 		QWidget *parent,
 		not_null<PeerListController*> controller);
@@ -966,6 +971,8 @@ private:
 	rpl::variable<int> _selectedIndex = -1;
 	bool _mouseSelection = false;
 	bool _inCards = false;
+	QRectF _card;
+	AyuUiSettings::CardSegment _cardPosition = {};
 	std::optional<QPoint> _lastMousePosition;
 	Qt::MouseButton _pressButton = Qt::LeftButton;
 	std::optional<QPoint> _trackPressStart;

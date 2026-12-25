@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang_auto.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/ui/components/saved_music.h"
+#include "ayu/ui/fagram/fagram_cards.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "data/data_document.h"
 #include "styles/style_menu_icons.h"
@@ -94,6 +95,7 @@ rpl::producer<bool> SetupSavedMusic(
 							window->showSection(Info::Saved::MakeMusic(peer));
 						})));
 
+				FA::Ui::SkipCard(musicButton->entity());
 				musicButton->hide(anim::type::instant);
 				musicButton->ease = anim::easeOutCubic;
 				musicButton->setDuration(250);

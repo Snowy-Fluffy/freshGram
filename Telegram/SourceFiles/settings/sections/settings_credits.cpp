@@ -300,7 +300,8 @@ void Credits::setupSubscriptions(not_null<Ui::VerticalLayout*> container) {
 		Ui::AddSkip(inner);
 		Ui::AddDivider(inner);
 
-		inner->resizeToWidth(container->width());
+		inner->resizeToWidth(
+			container->width() - 2 * container->rowInset());
 	};
 
 	const auto apiLifetime = content->lifetime().make_state<rpl::lifetime>();
@@ -465,7 +466,8 @@ void Credits::setupHistory(not_null<Ui::VerticalLayout*> container) {
 		Ui::AddSkip(inner);
 		Ui::AddSkip(inner);
 
-		inner->resizeToWidth(container->width());
+		inner->resizeToWidth(
+			container->width() - 2 * container->rowInset());
 	};
 
 	const auto replace = [=](

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_chat.h"
 
+#include "ayu/ui/fagram/fagram_cards.h"
 #include "base/platform/base_platform_info.h"
 #include "base/timer_rpl.h"
 #include "boxes/peers/edit_peer_color_box.h"
@@ -1247,6 +1248,14 @@ void SetupMessages(
 			std::move(wrap),
 			QMargins(0, skip, 0, skip)));
 
+	const auto cardPadding = [&](style::margins padding) {
+		if (FA::Ui::InCards(container)) {
+			padding.setTop(st::settingsCheckboxPadding.top());
+			padding.setBottom(st::settingsCheckboxPadding.bottom());
+		}
+		return padding;
+	};
+
 	const auto groupSend = std::make_shared<Ui::RadioenumGroup<SendByType>>(
 		Core::App().settings().sendSubmitWay());
 	const auto addSend = [&](SendByType value, const QString &text) {
@@ -1257,7 +1266,7 @@ void SetupMessages(
 				value,
 				text,
 				st::settingsSendType),
-			st::settingsSendKeyPadding);
+			cardPadding(st::settingsSendKeyPadding));
 	};
 	const auto sendEnter = addSend(
 		SendByType::Enter,
@@ -1301,7 +1310,7 @@ void SetupMessages(
 				value,
 				text,
 				st::settingsSendType),
-			st::settingsSendTypePadding);
+			cardPadding(st::settingsSendTypePadding));
 	};
 	addQuick(Quick::Reply, tr::lng_settings_chat_quick_action_reply(tr::now));
 	const auto react = addQuick(

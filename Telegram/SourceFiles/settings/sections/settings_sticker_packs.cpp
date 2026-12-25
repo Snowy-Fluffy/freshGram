@@ -437,7 +437,9 @@ void PackRow::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	const auto &st = st::stickersRowItem;
 	const auto over = isOver() || isDown();
-	paintBg(p, e->rect(), over);
+	if (!paintCardOver(p, over, this->st().ripple.color->c)) {
+		paintBg(p, e->rect(), over);
+	}
 	paintRipple(p, 0, 0);
 	if (!_requested) {
 		_requested = true;

@@ -38,8 +38,9 @@ int CardSegmentHalfGap() {
 }
 
 QPainterPath CardSegmentPath(const QRectF &r, CardSegment position) {
-	const auto large = double(CardRadius());
-	const auto small = double(CardSegmentRadius());
+	const auto limit = std::max(r.height() / 2., 0.);
+	const auto large = std::min(double(CardRadius()), limit);
+	const auto small = std::min(double(CardSegmentRadius()), limit);
 	const auto flat = (position == CardSegment::Flat);
 	const auto top = (position == CardSegment::Top
 		|| position == CardSegment::Single);
@@ -80,14 +81,15 @@ QRectF CardSegmentRect(const QSize &size, CardSegment position) {
 	return QRectF(0., top, size.width(), size.height() - top - bottom);
 }
 
-QImage CardSegmentMask(const QSize &size, CardSegment position) {
+QImage CardSegmentMask(
+		const QSize &size,
+		const QRectF &card,
+		CardSegment position) {
 	return Ui::RippleAnimation::MaskByDrawer(size, false, [&](QPainter &p) {
 		PainterHighQualityEnabler hq(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(Qt::white);
-		p.drawPath(CardSegmentPath(
-			CardSegmentRect(size, position),
-			position));
+		p.drawPath(CardSegmentPath(card, position));
 	});
 }
 

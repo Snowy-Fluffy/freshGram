@@ -307,7 +307,7 @@ void FilterRowButton::paintEvent(QPaintEvent *e) {
 
 	const auto over = isOver() || isDown();
 	if (_state == State::Normal) {
-		if (over) {
+		if (!paintCardOver(p, over, st::windowBgRipple->c) && over) {
 			p.fillRect(e->rect(), st::windowBgOver);
 		}
 		RippleButton::paintRipple(p, 0, 0);
@@ -576,7 +576,8 @@ not_null<Ui::VerticalLayout*> SetupFoldersList(
 			}, button->lifetime());
 		}
 
-		wrap->resizeToWidth(container->width());
+		wrap->resizeToWidth(
+			container->width() - 2 * container->rowInset());
 
 		return button;
 	};
@@ -855,7 +856,8 @@ void SetupRecommendedSection(
 		state->rows.push_back({ button, filter });
 		state->count = state->rows.size();
 
-		filtersWrap->resizeToWidth(container->width());
+		filtersWrap->resizeToWidth(
+			container->width() - 2 * container->rowInset());
 		return button;
 	};
 
@@ -925,7 +927,8 @@ void SetupRecommendedSection(
 				delete button;
 			}, button->lifetime());
 		}
-		aboutRows->resizeToWidth(container->width());
+		aboutRows->resizeToWidth(
+			container->width() - 2 * container->rowInset());
 		Ui::AddSkip(aboutRows, st::defaultVerticalListSkip);
 	}, aboutRows->lifetime());
 

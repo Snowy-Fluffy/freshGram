@@ -115,6 +115,11 @@ void PlaceInSlot(not_null<::Ui::RpWidget*> wrapped) {
 		top,
 		buttonWidth - left,
 		pillHeight - top);
+	button->setRippleAreaOverride(QRect(
+		(buttonWidth - pillHeight) / 2 - left,
+		-top,
+		pillHeight,
+		pillHeight));
 }
 
 } // namespace

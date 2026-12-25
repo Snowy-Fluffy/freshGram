@@ -4737,7 +4737,8 @@ void AddMainMenuItems(
 			});
 		}
 		if (container->width() > 0) {
-			inner->resizeToWidth(container->width());
+			inner->resizeToWidth(
+				container->width() - 2 * container->rowInset());
 		}
 	};
 	rebuild();

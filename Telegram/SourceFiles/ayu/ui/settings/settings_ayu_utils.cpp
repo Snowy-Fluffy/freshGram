@@ -513,7 +513,7 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 	container->widthValue(
 	) | on_next([=](int w)
 						{
-							raw->resizeToWidth(w);
+							raw->resizeToWidth(w - 2 * container->rowInset());
 						},
 						raw->lifetime());
 

@@ -1781,6 +1781,16 @@ void PeerListContent::paintEvent(QPaintEvent *e) {
 	}
 }
 
+void PeerListContent::setCard(
+		const QRectF &card,
+		AyuUiSettings::CardSegment position) {
+	if (_card != card || _cardPosition != position) {
+		_card = card;
+		_cardPosition = position;
+		update();
+	}
+}
+
 int PeerListContent::resizeGetHeight(int newWidth) {
 	const auto rowsCount = shownRowsCount();
 	const auto hideAll = !rowsCount && _hideEmpty;
@@ -2209,6 +2219,17 @@ void PeerListContent::paintRowContent(
 		}
 	});
 
+	const auto card = (_inCards && !_card.isEmpty())
+		? AyuUiSettings::CardSegmentPath(
+			_card.translated(0, -getRowTop(index)),
+			_cardPosition)
+		: QPainterPath();
+	const auto clipped = !card.isEmpty()
+		&& !card.contains(QRectF(0, 0, outerWidth, _rowHeight));
+	if (clipped) {
+		p.save();
+		p.setClipPath(card, Qt::IntersectClip);
+	}
 	if (!_inCards) {
 		p.fillRect(0, 0, outerWidth, _rowHeight, bg);
 	} else if (selected) {
@@ -2217,6 +2238,9 @@ void PeerListContent::paintRowContent(
 		p.setOpacity(opacity);
 	}
 	row->paintRipple(p, st, 0, 0, outerWidth);
+	if (clipped) {
+		p.restore();
+	}
 	row->paintUserpic(
 		p,
 		st,

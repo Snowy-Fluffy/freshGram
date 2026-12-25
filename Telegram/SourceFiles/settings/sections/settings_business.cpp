@@ -395,7 +395,8 @@ void BuildSponsoredSection(
 			}, inner->lifetime());
 
 			Ui::ToggleChildrenVisibility(sponsoredWrap->entity(), true);
-			sponsoredWrap->entity()->resizeToWidth(content->width());
+			sponsoredWrap->entity()->resizeToWidth(
+				content->width() - 2 * content->rowInset());
 		};
 
 		Data::AmPremiumValue(session) | rpl::on_next([=](bool isPremium) {

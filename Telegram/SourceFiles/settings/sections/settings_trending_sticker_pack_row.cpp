@@ -322,7 +322,10 @@ void TrendingStickerPackRow::paintPreview(
 
 void TrendingStickerPackRow::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
-	paintBg(p, e->rect(), isOver() || isDown());
+	const auto over = isOver() || isDown();
+	if (!paintCardOver(p, over, st().ripple.color->c)) {
+		paintBg(p, e->rect(), over);
+	}
 	paintRipple(p, 0, 0);
 	const auto padding = st::settingsTrendingStickerPackPadding;
 	const auto available = std::max(

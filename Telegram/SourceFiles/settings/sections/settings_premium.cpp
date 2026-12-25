@@ -1970,7 +1970,7 @@ PremiumSummaryRow AddPremiumSummaryRow(
 
 	label->geometryValue(
 	) | rpl::on_next([=](const QRect &r) {
-		dummy->moveToLeft(0, r.y() + (r.height() - labelAscent));
+		dummy->moveToLeft(content->rowInset(), r.y() + (r.height() - labelAscent));
 	}, dummy->lifetime());
 
 	rpl::combine(
@@ -1984,7 +1984,7 @@ PremiumSummaryRow AddPremiumSummaryRow(
 			int topHeight,
 			int bottomHeight) {
 		button->resize(
-			width,
+			width - 2 * content->rowInset(),
 			topPadding.top()
 				+ topHeight
 				+ topPadding.bottom()
@@ -1994,7 +1994,7 @@ PremiumSummaryRow AddPremiumSummaryRow(
 	}, button->lifetime());
 	label->topValue(
 	) | rpl::on_next([=, padding = titlePadding.top()](int top) {
-		button->moveToLeft(0, top - padding);
+		button->moveToLeft(content->rowInset(), top - padding);
 	}, button->lifetime());
 	const auto arrow = Ui::CreateChild<Ui::IconButton>(
 		button,

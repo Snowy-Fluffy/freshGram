@@ -66,6 +66,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtSvg/QSvgRenderer>
 
 #include "ayu/ui/ayu_userpic.h"
+#include "ayu/ui/fagram/fagram_cards.h"
 #include "ayu/ui/fagram/fagram_design.h"
 #include "styles/style_ayu_styles.h"
 
@@ -940,6 +941,9 @@ NotifyViewCheckboxes SetupNotifyViewOptions(
 			p,
 			st::notifyPreviewMargins.left(),
 			st::notifyPreviewMargins.top());
+		if (FA::Ui::InCards(widget)) {
+			FA::Ui::PaintCardCorners(p, widget->rect());
+		}
 	}, widget->lifetime());
 
 	name->checkedChanges(

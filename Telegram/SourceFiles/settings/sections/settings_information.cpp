@@ -77,7 +77,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QGuiApplication>
 
 #include "ayu/ui/ayu_userpic.h"
+#include "ayu/ui/fagram/fagram_cards.h"
 #include "ayu/ui/fagram/fagram_design.h"
+#include "ayu/ui/fagram/fagram_nav_drawer.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "styles/style_ayu_styles.h"
 #include "styles/style_info.h"
@@ -836,6 +838,17 @@ void SetupAccountsWrap(
 	return (modifiers & Qt::ShiftModifier) && (modifiers & Qt::AltModifier);
 }
 
+[[nodiscard]] bool InNavDrawer(not_null<QWidget*> parent) {
+	return FA::Ui::Enabled() && !FA::Ui::InCards(parent);
+}
+
+[[nodiscard]] int AccountIconLeft(bool drawer) {
+	return drawer
+		? (FA::Ui::NavDrawerButton::IconLeft()
+			+ (st::menuIconProfile.width() - st::settingsIconAdd.width()) / 2)
+		: st::mainMenuAddAccountButton.iconLeft;
+}
+
 [[nodiscard]] object_ptr<Ui::SettingsButton> MakeAccountButton(
 		QWidget *parent,
 		not_null<Window::SessionController*> window,
@@ -853,10 +866,16 @@ void SetupAccountsWrap(
 	) | rpl::map([=] {
 		return user->name();
 	}));
-	auto result = object_ptr<Ui::SettingsButton>(
-		parent,
-		rpl::duplicate(text),
-		st::mainMenuAddAccountButton);
+	const auto drawer = InNavDrawer(parent);
+	auto result = drawer
+		? FA::Ui::CreateMainMenuButton(
+			parent,
+			rpl::duplicate(text),
+			st::mainMenuAddAccountButton)
+		: object_ptr<Ui::SettingsButton>(
+			parent,
+			rpl::duplicate(text),
+			st::mainMenuAddAccountButton);
 	const auto raw = result.data();
 
 	{
@@ -890,7 +909,7 @@ void SetupAccountsWrap(
 		+ userpicSkip * 2;
 	raw->heightValue(
 	) | rpl::on_next([=](int height) {
-		const auto left = st::mainMenuAddAccountButton.iconLeft
+		const auto left = AccountIconLeft(drawer)
 			+ (st::settingsIconAdd.width() - userpicSize) / 2;
 		const auto top = (height - userpicSize) / 2;
 		state->userpic.setGeometry(left, top, userpicSize, userpicSize);
@@ -1049,18 +1068,33 @@ void AccountsList::setup() {
 
 
 not_null<Ui::SlideWrap<Ui::SettingsButton>*> AccountsList::setupAdd() {
+	const auto drawer = InNavDrawer(_outer);
+	auto icon = IconDescriptor{
+		&st::settingsIconAdd,
+		IconType::Round,
+		Settings::RoundAddIconBg()
+	};
+	auto created = drawer
+		? FA::Ui::CreateMainMenuButton(
+			_outer.get(),
+			tr::lng_menu_add_account(),
+			st::mainMenuAddAccountButton)
+		: CreateButtonWithIcon(
+			_outer.get(),
+			tr::lng_menu_add_account(),
+			st::mainMenuAddAccountButton,
+			std::move(icon));
+	if (drawer) {
+		const auto raw = created.data();
+		const auto st = raw->lifetime().make_state<style::SettingsButton>(
+			st::mainMenuAddAccountButton);
+		st->iconLeft = AccountIconLeft(drawer);
+		AddButtonIcon(raw, *st, std::move(icon));
+	}
 	const auto result = _outer->add(
 		object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
 			_outer.get(),
-			CreateButtonWithIcon(
-				_outer.get(),
-				tr::lng_menu_add_account(),
-				st::mainMenuAddAccountButton,
-				{
-					&st::settingsIconAdd,
-					IconType::Round,
-					Settings::RoundAddIconBg()
-				})))->setDuration(0);
+			std::move(created)))->setDuration(0);
 	const auto button = result->entity();
 
 	using Environment = MTP::Environment;
@@ -1200,7 +1234,8 @@ void AccountsList::rebuild() {
 				nextIsLocked)));
 		}
 	}
-	inner->resizeToWidth(_outer->width());
+	inner->resizeToWidth(
+		_outer->width() - 2 * _outer->rowInset());
 
 	const auto count = int(list.size());
 

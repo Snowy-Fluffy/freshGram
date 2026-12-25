@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_passkeys.h"
 
+#include "ayu/ui/fagram/fagram_cards.h"
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "core/ui_integration.h"
@@ -193,6 +194,7 @@ void Passkeys::setupContent() {
 				const auto button = passkeysListContainer->add(
 					object_ptr<Ui::AbstractButton>(passkeysListContainer));
 				button->resize(button->width(), st.height);
+				FA::Ui::MarkAsRow(button);
 				const auto menu = Ui::CreateChild<Ui::IconButton>(
 					button,
 					st::themesMenuToggle);
@@ -325,7 +327,8 @@ void Passkeys::setupContent() {
 				button->showChildren();
 			}
 			passkeysListContainer->showChildren();
-			passkeysListContainer->resizeToWidth(container->width());
+			passkeysListContainer->resizeToWidth(
+				container->width() - 2 * container->rowInset());
 		};
 
 		session->passkeys().requestList(

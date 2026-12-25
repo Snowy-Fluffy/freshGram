@@ -181,8 +181,8 @@ void TopBarActionButton::paintEvent(QPaintEvent *e) {
 			p.drawRoundedRect(
 				QRectF(rect()).marginsRemoved(
 					{ half, half, half, half }),
-				st::boxRadius - half,
-				st::boxRadius - half);
+				cornerRadius() - half,
+				cornerRadius() - half);
 		}
 	}
 
