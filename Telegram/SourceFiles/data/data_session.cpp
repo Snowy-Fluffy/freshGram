@@ -4863,7 +4863,9 @@ void Session::webpageApplyFields(
 	const auto cachedPage = data.vcached_page();
 	const auto ivPhoto = photo ? processPhoto(*photo).get() : nullptr;
 	const auto ivDocument = document ? processDocument(*document).get() : nullptr;
-	const auto richPage = (cachedPage && !IgnoreIv(type))
+	const auto richPage = (cachedPage
+		&& !IgnoreIv(type)
+		&& !FreshHidden::InstantViewHidden())
 		? Iv::ParseRichPage(_session, data)
 		: nullptr;
 	auto iv = richPage

@@ -1078,3 +1078,15 @@
 "fresh_HiddenAlbum" = "Medien ausgeblendet";
 "fresh_HiddenSticker" = "Sticker ausgeblendet";
 "fresh_HiddenWidget" = "Widget ausgeblendet";
+"fresh_HideAvatars" = "Profilfotos ausblenden";
+"fresh_HideChatWallpapers" = "Chat-Hintergründe und -Designs ausblenden";
+"fresh_HideAudio" = "Sprachnachrichten und Musik nicht abspielen";
+"fresh_HideMarkdownContent" = "Markdown-Nachrichten ganz ausblenden";
+"fresh_HideAdMedia" = "Bilder in Werbung ausblenden";
+"fresh_OpenFilesOutside" = "Dateien und Videos in System-Apps öffnen";
+"fresh_HideMiniApps" = "Mini-Apps blockieren";
+"fresh_HideInstantView" = "Instant View ausschalten";
+"fresh_HiddenFormatted" = "Formatierte Nachricht ausgeblendet";
+"fresh_HiddenContentBlocked" = "In den Chat-Einstellungen unter „Ausgeblendete Inhalte“ blockiert.";
+"fresh_HiddenContentRestart" = "Bereits geladene Inhalte bleiben im Speicher, bis freshGram neu startet. Jetzt neu starten?";
+"fresh_HiddenContentRestartButton" = "Zum Anwenden neu starten";

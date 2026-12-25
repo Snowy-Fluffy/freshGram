@@ -1237,10 +1237,7 @@ void DocumentData::save(
 		const QString &toFile,
 		LoadFromCloudSetting fromCloud,
 		bool autoLoading) {
-	if (autoLoading
-		&& !isVoiceMessage()
-		&& !isAudioFile()
-		&& FreshHidden::LoadBlocked(origin, this)) {
+	if (autoLoading && FreshHidden::PlayBlocked(origin, this)) {
 		return;
 	}
 	Test::NotifyDocumentSave(this, toFile, autoLoading);

@@ -10858,3 +10858,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "fresh_HiddenAlbum" = "Media hidden";
 "fresh_HiddenSticker" = "Sticker hidden";
 "fresh_HiddenWidget" = "Widget hidden";
+"fresh_HideAvatars" = "Hide profile photos";
+"fresh_HideChatWallpapers" = "Hide chat wallpapers and themes";
+"fresh_HideAudio" = "Don't play voice messages and music";
+"fresh_HideMarkdownContent" = "Hide Markdown messages entirely";
+"fresh_HideAdMedia" = "Hide images in ads";
+"fresh_OpenFilesOutside" = "Open files and videos in system apps";
+"fresh_HideMiniApps" = "Block mini apps";
+"fresh_HideInstantView" = "Turn off Instant View";
+"fresh_HiddenFormatted" = "Formatted message hidden";
+"fresh_HiddenContentBlocked" = "Blocked in chat settings, \"Hidden Content\".";
+"fresh_HiddenContentRestart" = "Content that is already loaded stays in memory until freshGram restarts. Restart now?";
+"fresh_HiddenContentRestartButton" = "Restart to apply";

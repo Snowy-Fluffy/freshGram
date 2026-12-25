@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_streamed_drafts.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
 #include "chat_helpers/stickers_lottie.h"
@@ -23,6 +24,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 
 namespace {
+
+[[nodiscard]] Iv::RichParseMode DraftParseMode() {
+	return FreshHidden::RichContentHidden()
+		? Iv::RichParseMode::Quotable
+		: Iv::RichParseMode::Normal;
+}
 
 constexpr auto kClearTimeout = 30 * crl::time(1000);
 
@@ -155,7 +162,8 @@ HistoryStreamedDrafts::DraftContent HistoryStreamedDrafts::prepareContent(
 	auto content = DraftContent{
 		.richPage = Iv::ParseRichPage(
 			&_history->session(),
-			data.vrich_message()),
+			data.vrich_message(),
+			DraftParseMode()),
 		.kind = DraftKind::Rich,
 		.canStop = data.is_can_stop(),
 		.keepOnStop = data.is_keep_on_stop(),
@@ -401,7 +409,10 @@ HistoryItem *HistoryStreamedDrafts::adoptIncoming(
 	if (const auto richMessage = data.vrich_message()) {
 		incomingKind = DraftKind::Rich;
 		incomingText = Iv::FlattenRichPageSummary(
-			Iv::ParseRichPage(&_history->session(), *richMessage)).text;
+			Iv::ParseRichPage(
+				&_history->session(),
+				*richMessage,
+				DraftParseMode())).text;
 	}
 	auto best = end(_drafts);
 	for (const auto rootId : { keys.primary, keys.secondary }) {

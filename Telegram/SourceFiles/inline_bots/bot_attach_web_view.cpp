@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "inline_bots/bot_attach_web_view.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "api/api_blocked_peers.h"
 #include "api/api_common.h"
 #include "api/api_sending.h"
@@ -2935,6 +2936,9 @@ void AttachWebView::resolveUsername(
 
 void AttachWebView::open(WebViewDescriptor &&descriptor) {
 	if (Core::App().passcodeLocked()) {
+		return;
+	} else if (FreshHidden::MiniAppsHidden()) {
+		Ui::Toast::Show(tr::fresh_HiddenContentBlocked(tr::now));
 		return;
 	}
 	for (const auto &instance : _instances) {

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/localstorage.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "base/platform/base_platform_info.h"
 #include "base/random.h"
 #include "core/application.h"
@@ -924,6 +925,9 @@ protected:
 };
 
 void countVoiceWaveform(not_null<Data::DocumentMedia*> media) {
+	if (FreshHidden::AudioHidden()) {
+		return;
+	}
 	const auto document = media->owner();
 	if (const auto voice = document->voice()) {
 		if (_localLoader) {

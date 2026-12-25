@@ -416,6 +416,14 @@ public:
 	[[nodiscard]] bool hideHtmlWidgets() const { return _hideHtmlWidgets.current(); }
 	[[nodiscard]] bool hideMarkdownMessages() const { return _hideMarkdownMessages.current(); }
 	[[nodiscard]] bool hideCustomEmoji() const { return _hideCustomEmoji.current(); }
+	[[nodiscard]] bool hideAvatars() const { return _hideAvatars.current(); }
+	[[nodiscard]] bool hideChatWallpapers() const { return _hideChatWallpapers.current(); }
+	[[nodiscard]] bool hideAudio() const { return _hideAudio.current(); }
+	[[nodiscard]] bool hideMarkdownContent() const { return _hideMarkdownContent.current(); }
+	[[nodiscard]] bool hideAdMedia() const { return _hideAdMedia.current(); }
+	[[nodiscard]] bool openFilesOutside() const { return _openFilesOutside.current(); }
+	[[nodiscard]] bool hideMiniApps() const { return _hideMiniApps.current(); }
+	[[nodiscard]] bool hideInstantView() const { return _hideInstantView.current(); }
 	[[nodiscard]] bool replaceBottomInfoWithIcons() const { return _replaceBottomInfoWithIcons.current(); }
 	[[nodiscard]] const QString &deletedMark() const { return _deletedMark.current(); }
 	[[nodiscard]] const QString &editedMark() const { return _editedMark.current(); }
@@ -613,6 +621,14 @@ public:
 	void setHideHtmlWidgets(bool val);
 	void setHideMarkdownMessages(bool val);
 	void setHideCustomEmoji(bool val);
+	void setHideAvatars(bool val);
+	void setHideChatWallpapers(bool val);
+	void setHideAudio(bool val);
+	void setHideMarkdownContent(bool val);
+	void setHideAdMedia(bool val);
+	void setOpenFilesOutside(bool val);
+	void setHideMiniApps(bool val);
+	void setHideInstantView(bool val);
 	void setReplaceBottomInfoWithIcons(bool val);
 	void setDeletedMark(const QString &val);
 	void setEditedMark(const QString &val);
@@ -812,6 +828,7 @@ public:
 	[[nodiscard]] rpl::producer<bool> hideHtmlWidgetsChanges() const { return _hideHtmlWidgets.changes(); }
 	[[nodiscard]] rpl::producer<bool> hideMarkdownMessagesChanges() const { return _hideMarkdownMessages.changes(); }
 	[[nodiscard]] rpl::producer<bool> hideCustomEmojiChanges() const { return _hideCustomEmoji.changes(); }
+	[[nodiscard]] rpl::producer<bool> hideMarkdownContentChanges() const { return _hideMarkdownContent.changes(); }
 	[[nodiscard]] rpl::producer<bool> replaceBottomInfoWithIconsValue() const { return _replaceBottomInfoWithIcons.value(); }
 	[[nodiscard]] rpl::producer<bool> replaceBottomInfoWithIconsChanges() const { return _replaceBottomInfoWithIcons.changes(); }
 	[[nodiscard]] rpl::producer<QString> deletedMarkValue() const { return _deletedMark.value(); }
@@ -1054,6 +1071,14 @@ private:
 	rpl::variable<bool> _hideHtmlWidgets = false;
 	rpl::variable<bool> _hideMarkdownMessages = false;
 	rpl::variable<bool> _hideCustomEmoji = false;
+	rpl::variable<bool> _hideAvatars = false;
+	rpl::variable<bool> _hideChatWallpapers = false;
+	rpl::variable<bool> _hideAudio = false;
+	rpl::variable<bool> _hideMarkdownContent = false;
+	rpl::variable<bool> _hideAdMedia = false;
+	rpl::variable<bool> _openFilesOutside = false;
+	rpl::variable<bool> _hideMiniApps = false;
+	rpl::variable<bool> _hideInstantView = false;
 	rpl::variable<bool> _replaceBottomInfoWithIcons = true;
 	rpl::variable<QString> _deletedMark = QString::fromUtf8("🧹");
 	rpl::variable<QString> _editedMark;

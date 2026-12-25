@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ayu/features/streamer_mode/streamer_mode.h"
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/secret/secret_bridge.h"
 #include "ayu/secret/secret_peer.h"
 #include "data/data_peer.h"
@@ -481,7 +482,9 @@ Ui::PeerUserpicView PeerData::createUserpicView() {
 		return {};
 	}
 	auto result = _userpic.createView();
-	_userpic.load(&session(), userpicPhotoOrigin());
+	if (!FreshHidden::AvatarsHidden()) {
+		_userpic.load(&session(), userpicPhotoOrigin());
+	}
 	return { .cloud = result };
 }
 

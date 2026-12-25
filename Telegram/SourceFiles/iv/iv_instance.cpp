@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/iv_instance.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "base/platform/base_platform_info.h"
@@ -1134,6 +1135,10 @@ void Instance::openWithIvPreferred(
 			UrlClickHandler::Open(uri, updated);
 		}
 	};
+	if (FreshHidden::InstantViewHidden()) {
+		openExternal();
+		return;
+	}
 	const auto parts = uri.split('#');
 	if (parts.isEmpty() || parts[0].isEmpty()) {
 		return;

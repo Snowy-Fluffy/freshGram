@@ -1104,3 +1104,15 @@
 "fresh_HiddenAlbum" = "Медиа скрыты";
 "fresh_HiddenSticker" = "Стикер скрыт";
 "fresh_HiddenWidget" = "Виджет скрыт";
+"fresh_HideAvatars" = "Не отображать фото профилей";
+"fresh_HideChatWallpapers" = "Не отображать обои и темы чатов";
+"fresh_HideAudio" = "Не воспроизводить голосовые и музыку";
+"fresh_HideMarkdownContent" = "Скрывать Markdown-сообщения целиком";
+"fresh_HideAdMedia" = "Не отображать картинки в рекламе";
+"fresh_OpenFilesOutside" = "Открывать файлы и видео в системных приложениях";
+"fresh_HideMiniApps" = "Блокировать мини-приложения";
+"fresh_HideInstantView" = "Отключить Instant View";
+"fresh_HiddenFormatted" = "Сообщение с разметкой скрыто";
+"fresh_HiddenContentBlocked" = "Заблокировано в настройках чатов, раздел «Скрытие содержимого».";
+"fresh_HiddenContentRestart" = "Уже загруженное содержимое остаётся в памяти, пока freshGram не перезапустится. Перезапустить сейчас?";
+"fresh_HiddenContentRestartButton" = "Перезапустить, чтобы применить";

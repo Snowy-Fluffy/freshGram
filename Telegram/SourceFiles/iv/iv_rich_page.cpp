@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/iv_rich_page.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "base/algorithm.h"
 #include "base/flat_map.h"
 #include "base/qthelp_url.h"
@@ -3085,6 +3086,15 @@ std::shared_ptr<const RichPage> ParseRichPage(
 		const MTPRichMessage &message,
 		RichParseMode mode) {
 	auto result = std::make_shared<RichPage>();
+	if (mode == RichParseMode::Quotable && FreshHidden::RichContentHidden()) {
+		// WHY: a partial page is requested again in full before editing or forwarding.
+		result->part = true;
+		result->blocks.push_back(Block{
+			.kind = BlockKind::Paragraph,
+			.text = { tr::fresh_HiddenFormatted(tr::now, tr::marked) },
+		});
+		return result;
+	}
 	auto recorder = std::optional<RichQuoteRecorder>();
 	auto context = ParseContext(session, ParseSource::RichMessage);
 	context.displayTextDiff = (mode == RichParseMode::DisplayTextDiff);

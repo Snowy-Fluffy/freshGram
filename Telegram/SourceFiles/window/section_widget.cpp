@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/section_widget.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "boxes/premium_preview_box.h"
 #include "core/application.h"
 #include "data/data_changes.h"
@@ -82,7 +83,7 @@ struct ResolvedPaper {
 		const auto single = [](std::optional<ResolvedPaper> value) {
 			return rpl::single(std::move(value));
 		};
-		if (!paper) {
+		if (!paper || FreshHidden::WallpapersHidden()) {
 			return single({});
 		}
 		const auto document = paper->document();
@@ -112,6 +113,9 @@ struct ResolvedPaper {
 		peer
 	) | rpl::map([=](const QString &token)
 	-> rpl::producer<std::optional<Data::CloudTheme>> {
+		if (FreshHidden::WallpapersHidden()) {
+			return rpl::single(std::optional<Data::CloudTheme>());
+		}
 		return peer->owner().cloudThemes().themeForTokenValue(token);
 	}) | rpl::flatten_latest();
 }

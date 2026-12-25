@@ -338,7 +338,7 @@ void PhotoData::load(
 		Data::FileOrigin origin,
 		LoadFromCloudSetting fromCloud,
 		bool autoLoading) {
-	if (FreshHidden::LoadBlocked(origin)) {
+	if (FreshHidden::LoadBlocked(origin, this)) {
 		return;
 	}
 	const auto valid = validSizeIndex(size);
@@ -545,7 +545,7 @@ bool PhotoData::videoFailed(Data::PhotoSize size) const {
 }
 
 void PhotoData::loadVideo(Data::PhotoSize size, Data::FileOrigin origin) {
-	if (!_videoSizes || FreshHidden::LoadBlocked(origin)) {
+	if (!_videoSizes || FreshHidden::LoadBlocked(origin, this)) {
 		return;
 	}
 	const auto autoLoading = false;

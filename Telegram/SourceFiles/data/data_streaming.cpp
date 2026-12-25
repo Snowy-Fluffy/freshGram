@@ -18,14 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Data {
 namespace {
 
-[[nodiscard]] bool StreamBlocked(
-		not_null<DocumentData*> document,
-		const FileOrigin &origin) {
-	return !document->isVoiceMessage()
-		&& !document->isAudioFile()
-		&& FreshHidden::LoadBlocked(origin, document);
-}
-
 constexpr auto kKeepAliveTimeout = 5 * crl::time(1000);
 
 template <typename Object, typename Data>
@@ -197,7 +189,7 @@ std::shared_ptr<Streaming::Reader> Streaming::sharedReader(
 std::shared_ptr<Streaming::Document> Streaming::sharedDocument(
 		not_null<DocumentData*> document,
 		FileOrigin origin) {
-	if (StreamBlocked(document, origin)) {
+	if (FreshHidden::PlayBlocked(origin, document)) {
 		return nullptr;
 	}
 	return sharedDocument(
@@ -214,7 +206,7 @@ std::shared_ptr<Streaming::Document> Streaming::sharedDocument(
 		not_null<DocumentData*> original,
 		HistoryItem *context,
 		FileOrigin origin) {
-	if (StreamBlocked(original, origin)) {
+	if (FreshHidden::PlayBlocked(origin, original)) {
 		return nullptr;
 	}
 	return sharedDocument(
@@ -236,7 +228,7 @@ std::shared_ptr<Streaming::Reader> Streaming::sharedReader(
 std::shared_ptr<Streaming::Document> Streaming::sharedDocument(
 		not_null<PhotoData*> photo,
 		FileOrigin origin) {
-	if (FreshHidden::LoadBlocked(origin)) {
+	if (FreshHidden::LoadBlocked(origin, photo)) {
 		return nullptr;
 	}
 	return sharedDocument(

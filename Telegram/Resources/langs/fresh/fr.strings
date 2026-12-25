@@ -1086,3 +1086,15 @@
 "fresh_HiddenAlbum" = "Médias masqués";
 "fresh_HiddenSticker" = "Sticker masqué";
 "fresh_HiddenWidget" = "Widget masqué";
+"fresh_HideAvatars" = "Masquer les photos de profil";
+"fresh_HideChatWallpapers" = "Masquer les fonds et thèmes des chats";
+"fresh_HideAudio" = "Ne pas lire les messages vocaux ni la musique";
+"fresh_HideMarkdownContent" = "Masquer entièrement les messages Markdown";
+"fresh_HideAdMedia" = "Masquer les images des publicités";
+"fresh_OpenFilesOutside" = "Ouvrir les fichiers et vidéos dans les applis du système";
+"fresh_HideMiniApps" = "Bloquer les mini-applications";
+"fresh_HideInstantView" = "Désactiver Instant View";
+"fresh_HiddenFormatted" = "Message mis en forme masqué";
+"fresh_HiddenContentBlocked" = "Bloqué dans les paramètres des chats, « Contenu masqué ».";
+"fresh_HiddenContentRestart" = "Le contenu déjà chargé reste en mémoire jusqu’au redémarrage de freshGram. Redémarrer maintenant ?";
+"fresh_HiddenContentRestartButton" = "Redémarrer pour appliquer";

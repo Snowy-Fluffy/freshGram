@@ -1065,3 +1065,15 @@
 "fresh_HiddenAlbum" = "媒体已隐藏";
 "fresh_HiddenSticker" = "贴纸已隐藏";
 "fresh_HiddenWidget" = "小组件已隐藏";
+"fresh_HideAvatars" = "隐藏头像";
+"fresh_HideChatWallpapers" = "隐藏聊天壁纸和主题";
+"fresh_HideAudio" = "不播放语音消息和音乐";
+"fresh_HideMarkdownContent" = "完全隐藏 Markdown 消息";
+"fresh_HideAdMedia" = "隐藏广告中的图片";
+"fresh_OpenFilesOutside" = "用系统应用打开文件和视频";
+"fresh_HideMiniApps" = "屏蔽小程序";
+"fresh_HideInstantView" = "关闭即时预览";
+"fresh_HiddenFormatted" = "带格式的消息已隐藏";
+"fresh_HiddenContentBlocked" = "已在聊天设置的“隐藏内容”中屏蔽。";
+"fresh_HiddenContentRestart" = "已加载的内容会保留在内存中，直到 freshGram 重启。现在重启吗？";
+"fresh_HiddenContentRestartButton" = "重启以应用";

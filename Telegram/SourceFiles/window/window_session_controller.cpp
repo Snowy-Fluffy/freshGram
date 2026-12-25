@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ayu/features/plugins/plugins_service.h"
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/secret/secret_bridge.h"
 #include "ayu/secret/secret_peer.h"
 #include "window/window_session_controller.h"
@@ -3837,7 +3838,15 @@ void SessionController::openDocument(
 		FreshSecret::BridgeFor(&session()).mediaOpened(item);
 	}
 	if (showInMediaView) {
-		if (OptionExternalMediaViewer.value()
+		const auto outside = FreshHidden::FilesOutside();
+		if (outside
+			&& (document->isTheme()
+				|| HasSavingRestriction(item)
+				|| (item && item->isFreshSecret()))) {
+			showToast(tr::fresh_HiddenContentBlocked(tr::now));
+			return;
+		}
+		if ((outside || OptionExternalMediaViewer.value())
 			&& !document->isTheme()
 			&& !HasSavingRestriction(item)) {
 			if (Core::App().passcodeLocked()) {

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/player/media_player_instance.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "base/options.h"
 #include "base/power_save_blocker.h"
 #include "base/random.h"
@@ -27,7 +28,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h"
 #include "main/main_account.h" // session->account().sessionChanges().
 #include "main/main_domain.h" // Domain::activeSessionValue.
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "ui/toast/toast.h"
 #include "mainwindow.h"
 #include "media/audio/media_audio.h"
 #include "media/audio/media_audio_capture.h"
@@ -932,6 +935,9 @@ void Instance::play(
 			document,
 			audioId.contextId());
 		if (!shared) {
+			if (FreshHidden::AudioHidden()) {
+				Ui::Toast::Show(tr::fresh_HiddenContentBlocked(tr::now));
+			}
 			return;
 		}
 		if (audioId.type() == AudioMsgId::Type::Voice) {

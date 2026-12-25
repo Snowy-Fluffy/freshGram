@@ -36,7 +36,8 @@ not_null<PhotoData*> PhotoMedia::owner() const {
 }
 
 Image *PhotoMedia::thumbnailInline() const {
-	if (FreshHidden::MediaHidden()) {
+	if (FreshHidden::MediaHidden()
+		|| (_owner->peer && FreshHidden::AvatarsHidden())) {
 		return nullptr;
 	}
 	if (!_inlineThumbnail) {

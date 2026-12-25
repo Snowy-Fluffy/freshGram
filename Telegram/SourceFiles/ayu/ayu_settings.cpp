@@ -1160,6 +1160,54 @@ void AyuSettings::setHideCustomEmoji(bool val) {
 	save();
 }
 
+void AyuSettings::setHideAvatars(bool val) {
+	if (_hideAvatars.current() == val) return;
+	_hideAvatars = val;
+	save();
+}
+
+void AyuSettings::setHideChatWallpapers(bool val) {
+	if (_hideChatWallpapers.current() == val) return;
+	_hideChatWallpapers = val;
+	save();
+}
+
+void AyuSettings::setHideAudio(bool val) {
+	if (_hideAudio.current() == val) return;
+	_hideAudio = val;
+	save();
+}
+
+void AyuSettings::setHideMarkdownContent(bool val) {
+	if (_hideMarkdownContent.current() == val) return;
+	_hideMarkdownContent = val;
+	save();
+}
+
+void AyuSettings::setHideAdMedia(bool val) {
+	if (_hideAdMedia.current() == val) return;
+	_hideAdMedia = val;
+	save();
+}
+
+void AyuSettings::setOpenFilesOutside(bool val) {
+	if (_openFilesOutside.current() == val) return;
+	_openFilesOutside = val;
+	save();
+}
+
+void AyuSettings::setHideMiniApps(bool val) {
+	if (_hideMiniApps.current() == val) return;
+	_hideMiniApps = val;
+	save();
+}
+
+void AyuSettings::setHideInstantView(bool val) {
+	if (_hideInstantView.current() == val) return;
+	_hideInstantView = val;
+	save();
+}
+
 void AyuSettings::setReplaceBottomInfoWithIcons(bool val) {
 	if (_replaceBottomInfoWithIcons.current() == val) return;
 	_replaceBottomInfoWithIcons = val;
@@ -2056,6 +2104,14 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"hideHtmlWidgets", s._hideHtmlWidgets.current()},
 		{"hideMarkdownMessages", s._hideMarkdownMessages.current()},
 		{"hideCustomEmoji", s._hideCustomEmoji.current()},
+		{"hideAvatars", s._hideAvatars.current()},
+		{"hideChatWallpapers", s._hideChatWallpapers.current()},
+		{"hideAudio", s._hideAudio.current()},
+		{"hideMarkdownContent", s._hideMarkdownContent.current()},
+		{"hideAdMedia", s._hideAdMedia.current()},
+		{"openFilesOutside", s._openFilesOutside.current()},
+		{"hideMiniApps", s._hideMiniApps.current()},
+		{"hideInstantView", s._hideInstantView.current()},
 		{"replaceBottomInfoWithIcons", s._replaceBottomInfoWithIcons.current()},
 		{"deletedMark", s._deletedMark.current()},
 		{"editedMark", s._editedMark.current()},
@@ -2259,6 +2315,14 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._hideHtmlWidgets = j.value("hideHtmlWidgets", defaults._hideHtmlWidgets.current());
 	s._hideMarkdownMessages = j.value("hideMarkdownMessages", defaults._hideMarkdownMessages.current());
 	s._hideCustomEmoji = j.value("hideCustomEmoji", defaults._hideCustomEmoji.current());
+	s._hideAvatars = j.value("hideAvatars", defaults._hideAvatars.current());
+	s._hideChatWallpapers = j.value("hideChatWallpapers", defaults._hideChatWallpapers.current());
+	s._hideAudio = j.value("hideAudio", defaults._hideAudio.current());
+	s._hideMarkdownContent = j.value("hideMarkdownContent", defaults._hideMarkdownContent.current());
+	s._hideAdMedia = j.value("hideAdMedia", defaults._hideAdMedia.current());
+	s._openFilesOutside = j.value("openFilesOutside", defaults._openFilesOutside.current());
+	s._hideMiniApps = j.value("hideMiniApps", defaults._hideMiniApps.current());
+	s._hideInstantView = j.value("hideInstantView", defaults._hideInstantView.current());
 	s._replaceBottomInfoWithIcons = j.value("replaceBottomInfoWithIcons", defaults._replaceBottomInfoWithIcons.current());
 	s._deletedMark = j.value("deletedMark", defaults._deletedMark.current());
 	s._editedMark = j.value("editedMark", defaults._editedMark.current());

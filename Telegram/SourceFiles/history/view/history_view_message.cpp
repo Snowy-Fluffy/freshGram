@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_message.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "api/api_suggest_post.h"
 #include "api/api_transcribes.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -6014,7 +6015,8 @@ void Message::updateViewButtonExistence() {
 			colorIndex(),
 			[=] { repaint(); });
 	};
-	if (const auto richPage = item->richPage(); richPage && richPage->part) {
+	if (const auto richPage = item->richPage()
+		; richPage && richPage->part && !FreshHidden::RichContentHidden()) {
 		const auto itemId = item->fullId();
 		if (_viewButton && _viewButton->matches(itemId)) {
 			return;

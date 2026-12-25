@@ -1086,3 +1086,15 @@
 "fresh_HiddenAlbum" = "Media nascosti";
 "fresh_HiddenSticker" = "Sticker nascosto";
 "fresh_HiddenWidget" = "Widget nascosto";
+"fresh_HideAvatars" = "Nascondi le foto profilo";
+"fresh_HideChatWallpapers" = "Nascondi sfondi e temi delle chat";
+"fresh_HideAudio" = "Non riprodurre messaggi vocali e musica";
+"fresh_HideMarkdownContent" = "Nascondi del tutto i messaggi Markdown";
+"fresh_HideAdMedia" = "Nascondi le immagini negli annunci";
+"fresh_OpenFilesOutside" = "Apri file e video nelle app di sistema";
+"fresh_HideMiniApps" = "Blocca le mini app";
+"fresh_HideInstantView" = "Disattiva Instant View";
+"fresh_HiddenFormatted" = "Messaggio formattato nascosto";
+"fresh_HiddenContentBlocked" = "Bloccato nelle impostazioni delle chat, «Contenuti nascosti».";
+"fresh_HiddenContentRestart" = "I contenuti già caricati restano in memoria fino al riavvio di freshGram. Riavviare ora?";
+"fresh_HiddenContentRestartButton" = "Riavvia per applicare";
