@@ -409,7 +409,9 @@ void Make(
 		}
 	}
 
-	const auto background = shotSettings.background();
+	const auto background = config.transparent
+		? MessageShotSettings::Background::Transparent
+		: shotSettings.background();
 	const auto padding = paddingValue(shotSettings.padding());
 	const auto contentWidthValue = contentWidth(shotSettings.width());
 	const auto ratio = (pixelRatio > 0) ? pixelRatio : style::DevicePixelRatio();
@@ -473,10 +475,10 @@ void Make(
 			if (displayUserpic) {
 				const auto picX = st::msgMargin.left();
 				const auto picY = y + view->height() - st::msgPhotoSize;
-
-				if (const auto from = message->displayFrom()) {
 				const auto baseOpacity = p.opacity();
 				p.setOpacity(baseOpacity * view->deletedOpacity());
+
+				if (const auto from = message->displayFrom()) {
 					paintUserpic(p, picX, picY, ratio, privacy, [&](
 							QPainter &q,
 							int left,
@@ -507,9 +509,9 @@ void Make(
 						});
 					}
 				}
+				p.setOpacity(baseOpacity);
 			}
 
-				p.setOpacity(baseOpacity);
 			y += view->height();
 		}
 

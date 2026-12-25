@@ -1080,6 +1080,13 @@
 "fresh_MessageShotSaved" = "Скриншот сохранён";
 "fresh_MessageShotSaveFailed" = "Не удалось сохранить скриншот";
 "fresh_MessageShotCopied" = "Скриншот скопирован в буфер обмена";
+"fresh_MessageShotSendImage" = "Отправить как изображение";
+"fresh_MessageShotSendSticker" = "Отправить как стикер";
+"fresh_MessageShotSticker" = "Стикер";
+"fresh_MessageShotStickerCurrent" = "Текущий чат";
+"fresh_MessageShotStickerOther" = "Другой чат";
+"fresh_MessageShotStickerSent" = "Стикер отправлен";
+"fresh_MessageShotStickerFailed" = "Не удалось создать стикер";
 "fresh_PluginsActionLog" = "Журнал действий";
 "fresh_PluginsActionLogEmpty" = "Действий плагинов пока не было.";
 "fresh_HiddenContent" = "Скрытие содержимого";

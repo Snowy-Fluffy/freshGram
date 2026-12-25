@@ -662,6 +662,38 @@ void OpenSavedStickerSet(
 	show->showBox(std::move(box), Ui::LayerOption::CloseOther);
 }
 
+void ChooseSetThenCreate(
+		std::shared_ptr<ChatHelpers::Show> show,
+		QImage image,
+		Data::StickersType type,
+		std::vector<EmojiPtr> emoji,
+		Fn<void()> added = nullptr) {
+	auto selected = std::make_shared<std::vector<EmojiPtr>>(emoji);
+	const auto chosen = [=](StickerSetIdentifier set, QString title) {
+		auto args = CreateMediaArgs{
+			.show = show,
+			.target = {
+				.set = set,
+				.newSetTitle = title,
+				.done = [=](MTPmessages_StickerSet result) {
+					if (added) {
+						added();
+					}
+					OpenSavedStickerSet(show, result);
+				},
+			},
+			.image = image,
+			.type = type,
+			.emoji = *selected,
+			.back = [=](std::vector<EmojiPtr> value) {
+				*selected = std::move(value);
+			},
+		};
+		show->showBox(Box(CreateMediaBox, std::move(args)));
+	};
+	ChooseStickerDestination(show, chosen);
+}
+
 void ShowEditorThenCreate(
 		std::shared_ptr<ChatHelpers::Show> show,
 		CreateMediaTarget target,
@@ -670,27 +702,7 @@ void ShowEditorThenCreate(
 		std::vector<EmojiPtr> emoji) {
 	const auto edited = [=](QImage &&prepared) {
 		if (!target.set && !target.prepared) {
-			auto selected = std::make_shared<std::vector<EmojiPtr>>(emoji);
-			const auto chosen = [=](StickerSetIdentifier set, QString title) {
-				auto args = CreateMediaArgs{
-					.show = show,
-					.target = {
-						.set = set,
-						.newSetTitle = title,
-						.done = [=](MTPmessages_StickerSet result) {
-							OpenSavedStickerSet(show, result);
-						},
-					},
-					.image = prepared,
-					.type = type,
-					.emoji = *selected,
-					.back = [=](std::vector<EmojiPtr> value) {
-						*selected = std::move(value);
-					},
-				};
-				show->showBox(Box(CreateMediaBox, std::move(args)));
-			};
-			ChooseStickerDestination(show, chosen);
+			ChooseSetThenCreate(show, prepared, type, emoji);
 			return;
 		}
 		auto args = CreateMediaArgs{
@@ -937,6 +949,18 @@ void CreateStickerFromImage(
 		{},
 		std::move(image),
 		Data::StickersType::Stickers);
+}
+
+void AddReadyStickerToSet(
+		std::shared_ptr<ChatHelpers::Show> show,
+		QImage image,
+		Fn<void()> added) {
+	ChooseSetThenCreate(
+		std::move(show),
+		std::move(image),
+		Data::StickersType::Stickers,
+		{},
+		std::move(added));
 }
 
 void OpenCreateEmojiFlow(

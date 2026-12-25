@@ -517,7 +517,8 @@ FileLoadTask::FileLoadTask(Args &&args)
 , _animationJob(std::move(args.animationJob))
 , _animationAsGif(args.animationAsGif)
 , _archive(std::move(args.archive))
-, _temporaryPath(std::move(args.temporaryPath)) {
+, _temporaryPath(std::move(args.temporaryPath))
+, _stickerEmoji(std::move(args.stickerEmoji)) {
 	Expects(_to.options.scheduled
 		|| _to.options.shortcutId
 		|| !_to.replaceMediaOf
@@ -1202,7 +1203,7 @@ void FileLoadTask::process(ProcessArgs &&args) {
 			if (isSticker) {
 				attributes.push_back(MTP_documentAttributeSticker(
 					MTP_flags(0),
-					MTP_string(),
+					MTP_string(_stickerEmoji),
 					MTP_inputStickerSetEmpty(),
 					MTPMaskCoords()));
 				if (isAnimation && args.generateGoodThumbnail) {

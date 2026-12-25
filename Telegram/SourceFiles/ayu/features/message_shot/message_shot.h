@@ -20,6 +20,7 @@ struct ShotConfig
 	not_null<Window::SessionController*> controller;
 	std::shared_ptr<Ui::ChatStyle> st;
 	std::vector<not_null<HistoryItem*>> messages;
+	bool transparent = false;
 };
 
 enum RenderPart

@@ -8,10 +8,13 @@
 
 #include "lang_auto.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/features/message_shot/message_shot_sticker.h"
 #include "ayu/ui/boxes/theme_selector_box.h"
 #include "ayu/ui/components/image_view.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "boxes/abstract_box.h"
+#include "boxes/sticker_creator_box.h"
+#include "chat_helpers/compose/compose_show.h"
 #include "core/file_utilities.h"
 #include "data/data_chat.h"
 #include "data/data_channel.h"
@@ -25,12 +28,15 @@
 #include "settings/settings_common.h"
 #include "styles/style_ayu_styles.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
+#include "styles/style_widgets.h"
 #include "ui/boxes/single_choice_box.h"
 #include "ui/layers/generic_box.h"
 #include "ui/painter.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
@@ -46,6 +52,7 @@ namespace {
 
 constexpr auto kJpegQuality = 95;
 constexpr auto kFileNameLimit = 32;
+constexpr auto kStickerRenderScale = 2;
 
 [[nodiscard]] QString DefaultFileNamePrefix(
 		const AyuFeatures::MessageShot::ShotConfig &config) {
@@ -658,48 +665,121 @@ void MessageShotBox::setupContent() {
 					  closeBox();
 				  });
 			  });
-	addLeftButton(tr::fresh_MessageShotSend(),
-			  [=]
-			  {
-				  exportImage([=](QImage image)
-				  {
-					  if (image.isNull()) {
-						  return;
-					  }
-					  const auto controller = _config.controller;
-					  auto chosen = [=](not_null<Data::Thread*> thread)
-					  {
-						  const auto weakThread = base::make_weak(thread);
-						  const auto weakController = base::make_weak(controller);
-						  crl::on_main([=]
-						  {
-							  const auto strongController = weakController.get();
-							  const auto strong = weakThread.get();
-							  if (!strongController || !strong) {
-								  return;
-							  }
-							  // open the chat and its send files box with the shot
-							  auto data = std::make_unique<QMimeData>();
-							  data->setImageData(image);
-							  strongController->content()->filesOrForwardDrop(
-								  strong,
-								  data.get(),
-								  true);
-						  });
-						  if (weak) {
-							  _tookShot = true;
-							  closeBox();
-						  }
-						  return true;
-					  };
-					  controller->show(
-						  Window::PrepareChooseRecipientBox(
-							  &controller->session(),
-							  std::move(chosen),
-							  tr::fresh_MessageShotSend()),
-						  Ui::LayerOption::KeepOther);
-				  });
-			  });
+	const auto sendImage = [=]
+	{
+		exportImage([=](QImage image)
+		{
+			if (image.isNull()) {
+				return;
+			}
+			const auto controller = _config.controller;
+			auto chosen = [=](not_null<Data::Thread*> thread)
+			{
+				const auto weakThread = base::make_weak(thread);
+				const auto weakController = base::make_weak(controller);
+				crl::on_main([=]
+				{
+					const auto strongController = weakController.get();
+					const auto strong = weakThread.get();
+					if (!strongController || !strong) {
+						return;
+					}
+					// open the chat and its send files box with the shot
+					auto data = std::make_unique<QMimeData>();
+					data->setImageData(image);
+					strongController->content()->filesOrForwardDrop(
+						strong,
+						data.get(),
+						true);
+				});
+				if (weak) {
+					_tookShot = true;
+					closeBox();
+				}
+				return true;
+			};
+			controller->show(
+				Window::PrepareChooseRecipientBox(
+					&controller->session(),
+					std::move(chosen),
+					tr::fresh_MessageShotSend()),
+				Ui::LayerOption::KeepOther);
+		});
+	};
+
+	const auto makeSticker = [=](Fn<void(QImage)> done)
+	{
+		if (*exporting) {
+			return;
+		}
+		*exporting = true;
+		auto config = _config;
+		config.transparent = true;
+		AyuFeatures::MessageShot::Make(this, config, [=](const QImage &image, bool final)
+		{
+			if (!weak || !final) {
+				return;
+			}
+			*exporting = false;
+			if (image.isNull()) {
+				showToast(tr::fresh_MessageShotStickerFailed(tr::now));
+				return;
+			}
+			done(image);
+		}, kStickerRenderScale);
+	};
+
+	const auto shared = crl::guard(this, [=]
+	{
+		_tookShot = true;
+		closeBox();
+	});
+	const auto menu = content->lifetime().make_state<
+		base::unique_qptr<Ui::PopupMenu>>();
+	const auto share = std::make_shared<QPointer<Ui::RoundButton>>();
+	*share = addLeftButton(tr::lng_background_share(), [=]
+	{
+		const auto button = share->data();
+		*menu = base::make_unique_q<Ui::PopupMenu>(
+			button,
+			st::popupMenuWithIcons);
+		(*menu)->addAction(
+			tr::fresh_MessageShotSendImage(tr::now),
+			sendImage,
+			&st::menuIconPhoto);
+		(*menu)->addAction(
+			tr::fresh_MessageShotSendSticker(tr::now),
+			[=]
+			{
+				makeSticker([=](QImage image)
+				{
+					_config.controller->show(
+						Box(
+							AyuFeatures::MessageShot::SendStickerBox,
+							_config.controller,
+							std::move(image),
+							shared),
+						Ui::LayerOption::KeepOther);
+				});
+			},
+			&st::menuIconStickers);
+		(*menu)->addAction(
+			tr::lng_stickers_add_to_set(tr::now),
+			[=]
+			{
+				makeSticker([=](QImage image)
+				{
+					image.setDevicePixelRatio(1.);
+					Api::AddReadyStickerToSet(
+						_config.controller->uiShow(),
+						std::move(image),
+						shared);
+				});
+			},
+			&st::menuIconStickerCreate);
+		(*menu)->setForcedOrigin(Ui::PanelAnimation::Origin::BottomLeft);
+		(*menu)->popup(button->mapToGlobal(QPoint()));
+	});
 
 	updatePreview();
 	firstPreviewLatch->await(std::chrono::seconds(1));

@@ -4880,7 +4880,8 @@ void ApiWrap::sendFiles(
 void ApiWrap::sendFile(
 		const QByteArray &fileContent,
 		SendMediaType type,
-		const SendAction &action) {
+		const SendAction &action,
+		const QString &stickerEmoji) {
 	if (FreshSecret::SendBytes(fileContent, action)) {
 		return;
 	}
@@ -4899,7 +4900,8 @@ void ApiWrap::sendFile(
 		.spoiler = spoiler,
 		.album = nullptr,
 		.forceFile = false,
-		.idOverride = 0
+		.idOverride = 0,
+		.stickerEmoji = stickerEmoji,
 	}));
 }
 

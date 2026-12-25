@@ -278,6 +278,7 @@ public:
 		uint64 idOverride = 0;
 		QString displayName;
 		std::shared_ptr<const QString> temporaryPath;
+		QString stickerEmoji;
 	};
 
 	struct VoiceArgs {
@@ -357,6 +358,7 @@ private:
 	bool _animationAsGif = true;
 	std::shared_ptr<Ui::PreparedFileArchive> _archive;
 	std::shared_ptr<const QString> _temporaryPath;
+	QString _stickerEmoji;
 
 	std::shared_ptr<FilePrepareResult> _result;
 

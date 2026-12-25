@@ -772,7 +772,10 @@ void EmojiPickerOverlay::toggleEmoji(EmojiPtr emoji, bool fromGrid) {
 	if (it != _selectedList.end()) {
 		_selectedList.erase(it);
 	} else {
-		if (_maxSelected > 0 && int(_selectedList.size()) >= _maxSelected) {
+		if (_maxSelected == 1) {
+			_selectedList.clear();
+		} else if (_maxSelected > 0
+			&& int(_selectedList.size()) >= _maxSelected) {
 			return;
 		}
 		_selectedList.push_back(emoji);

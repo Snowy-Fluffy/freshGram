@@ -55,6 +55,11 @@ void CreateStickerFromImage(
 	std::shared_ptr<ChatHelpers::Show> show,
 	QImage image);
 
+void AddReadyStickerToSet(
+	std::shared_ptr<ChatHelpers::Show> show,
+	QImage image,
+	Fn<void()> added);
+
 void OpenCreateEmojiFlow(
 	std::shared_ptr<ChatHelpers::Show> show,
 	StickerSetIdentifier set,

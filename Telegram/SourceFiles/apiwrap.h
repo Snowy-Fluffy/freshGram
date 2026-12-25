@@ -434,7 +434,8 @@ public:
 	void sendFile(
 		const QByteArray &fileContent,
 		SendMediaType type,
-		const SendAction &action);
+		const SendAction &action,
+		const QString &stickerEmoji = QString());
 
 	void editMedia(
 		Ui::PreparedList &&list,

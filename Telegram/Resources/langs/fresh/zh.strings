@@ -1041,6 +1041,13 @@
 "fresh_MessageShotSaved" = "截图已保存";
 "fresh_MessageShotSaveFailed" = "无法保存截图";
 "fresh_MessageShotCopied" = "截图已复制到剪贴板";
+"fresh_MessageShotSendImage" = "以图片发送";
+"fresh_MessageShotSendSticker" = "以贴纸发送";
+"fresh_MessageShotSticker" = "贴纸";
+"fresh_MessageShotStickerCurrent" = "当前聊天";
+"fresh_MessageShotStickerOther" = "其他聊天";
+"fresh_MessageShotStickerSent" = "贴纸已发送";
+"fresh_MessageShotStickerFailed" = "无法创建贴纸";
 "fresh_PluginsActionLog" = "操作日志";
 "fresh_PluginsActionLogEmpty" = "暂无插件操作。";
 "fresh_HiddenContent" = "隐藏内容";

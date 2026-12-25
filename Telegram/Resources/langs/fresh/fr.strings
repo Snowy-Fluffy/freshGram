@@ -1062,6 +1062,13 @@
 "fresh_MessageShotSaved" = "Capture enregistrée";
 "fresh_MessageShotSaveFailed" = "Impossible d’enregistrer la capture";
 "fresh_MessageShotCopied" = "Capture copiée dans le presse-papiers";
+"fresh_MessageShotSendImage" = "Envoyer comme image";
+"fresh_MessageShotSendSticker" = "Envoyer comme sticker";
+"fresh_MessageShotSticker" = "Sticker";
+"fresh_MessageShotStickerCurrent" = "Chat actuel";
+"fresh_MessageShotStickerOther" = "Autre chat";
+"fresh_MessageShotStickerSent" = "Sticker envoyé";
+"fresh_MessageShotStickerFailed" = "Impossible de créer le sticker";
 "fresh_PluginsActionLog" = "Journal des actions";
 "fresh_PluginsActionLogEmpty" = "Aucune action de plugin pour l’instant.";
 "fresh_HiddenContent" = "Contenu masqué";
