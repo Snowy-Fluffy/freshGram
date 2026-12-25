@@ -1054,3 +1054,5 @@
 "fresh_MessageShotSaved" = "Screenshot gespeichert";
 "fresh_MessageShotSaveFailed" = "Screenshot konnte nicht gespeichert werden";
 "fresh_MessageShotCopied" = "Screenshot in die Zwischenablage kopiert";
+"fresh_PluginsActionLog" = "Aktionsprotokoll";
+"fresh_PluginsActionLogEmpty" = "Noch keine Plugin-Aktionen.";

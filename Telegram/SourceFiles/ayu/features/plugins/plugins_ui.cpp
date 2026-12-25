@@ -4,6 +4,7 @@
 #include "lang/lang_keys.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
+#include "ayu/features/plugins/plugins_action_log.h"
 #include "ayu/features/plugins/plugins_data.h"
 #include "ayu/features/plugins/plugins_log_view.h"
 #include "ayu/features/plugins/plugins_runtime.h"
@@ -1976,6 +1977,82 @@ void FillLogBox(
 	});
 }
 
+[[nodiscard]] QString PluginName(const std::string &id);
+
+[[nodiscard]] QString LogTime(crl::time when) {
+	const auto date = QDateTime::fromMSecsSinceEpoch(when);
+	return date.toString((date.date() == QDate::currentDate())
+		? u"HH:mm:ss"_q
+		: u"dd.MM.yyyy HH:mm:ss"_q);
+}
+
+[[nodiscard]] ConsoleLine ActionLineOf(
+		const ActionEvent &event,
+		const QString &name) {
+	const auto gap = u"  "_q;
+	const auto failed = event.failed();
+	auto parts = std::vector<ConsolePart>{
+		{ LogTime(event.when) + gap, ConsoleColor::Dim },
+	};
+	if (!name.isEmpty()) {
+		parts.push_back({ PadRight(name, 12) + gap });
+	}
+	parts.push_back({ event.action.leftJustified(22, ' ') + gap });
+	parts.push_back({
+		(failed ? event.outcome : u"OK"_q).leftJustified(6, ' '),
+		failed ? ConsoleColor::Bad : ConsoleColor::Good,
+	});
+	if (!event.details.isEmpty()) {
+		parts.push_back({ gap + event.details });
+	}
+	if (event.count > 1) {
+		parts.push_back({
+			gap + QChar(0xD7) + QString::number(event.count),
+			ConsoleColor::Dim,
+		});
+	}
+	return { .parts = std::move(parts), .problem = failed };
+}
+
+void FillActionLogBox(
+		not_null<Ui::GenericBox*> box,
+		QString plugin,
+		QString name) {
+	FillConsoleBox(box, {
+		.title = plugin.isEmpty()
+			? tr::fresh_PluginsActionLog()
+			: rpl::single(tr::fresh_PluginBadge(
+				tr::now,
+				lt_title,
+				tr::fresh_PluginsActionLog(tr::now),
+				lt_plugin,
+				name)),
+		.problemsTab = tr::fresh_PluginsNetworkLogTabErrors(tr::now),
+		.empty = tr::fresh_PluginsActionLogEmpty(tr::now),
+		.lines = [=] {
+			auto names = base::flat_map<QString, QString>();
+			auto result = std::vector<ConsoleLine>();
+			for (const auto &event : ActionLog(plugin)) {
+				auto shown = QString();
+				if (plugin.isEmpty()) {
+					auto i = names.find(event.plugin);
+					if (i == end(names)) {
+						i = names.emplace(
+							event.plugin,
+							PluginName(event.plugin.toStdString())).first;
+					}
+					shown = i->second;
+				}
+				result.push_back(ActionLineOf(event, shown));
+			}
+			return result;
+		},
+		.clear = [=] {
+			ClearActionLog(plugin);
+		},
+	});
+}
+
 [[nodiscard]] QString ContributionSummary(const fgpl::Contribution &entry) {
 	auto parts = QStringList();
 	if (!entry.menus.empty()) {
@@ -2420,6 +2497,14 @@ void BuildDetails(
 	)->addClickHandler([=] {
 		controller->show(Box(FillLogBox, plugin, name));
 	});
+	Settings::AddButtonWithIcon(
+		content,
+		tr::fresh_PluginsActionLog(),
+		st::settingsButton,
+		{ &st::menuIconInfo }
+	)->addClickHandler([=] {
+		controller->show(Box(FillActionLogBox, Utf8(plugin), name));
+	});
 	if (UsesNetwork(*info)) {
 		Settings::AddButtonWithIcon(
 			content,
@@ -2831,8 +2916,7 @@ void ShowPluginPanel(
 	const auto details = numeric ? QString() : event.result;
 	const auto gap = u"  "_q;
 	auto parts = std::vector<ConsolePart>{
-		{ QDateTime::fromMSecsSinceEpoch(event.when).toString(u"HH:mm:ss"_q)
-			+ gap, ConsoleColor::Dim },
+		{ LogTime(event.when) + gap, ConsoleColor::Dim },
 		{ PadRight(PluginName(event.plugin.toStdString()), 12) + gap },
 		{ PadRight(https ? event.action : (event.kind + ' ' + event.action), 9)
 			+ gap },
@@ -4415,6 +4499,10 @@ void ShowNetworkLog(not_null<Window::SessionController*> controller) {
 	controller->show(Box(FillNetworkLogBox));
 }
 
+void ShowActionLog(not_null<Window::SessionController*> controller) {
+	controller->show(Box(FillActionLogBox, QString(), QString()));
+}
+
 void ShowNetworkPanel(not_null<Window::SessionController*> controller) {
 	controller->show(Box(FillNetworkBox, controller));
 }
@@ -4919,6 +5007,9 @@ QString TrayItemsKey() {
 }
 
 void ShowNetworkLog(not_null<Window::SessionController*>) {
+}
+
+void ShowActionLog(not_null<Window::SessionController*>) {
 }
 
 void ShowNetworkPanel(not_null<Window::SessionController*>) {

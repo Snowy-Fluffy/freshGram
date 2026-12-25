@@ -909,6 +909,10 @@ struct BrokerServices {
 	std::function<int64_t()> clockMs;
 	std::function<void(std::string_view line)> log;
 	std::function<void(std::string_view op, std::string_view outcome)> audit;
+	std::function<void(
+		std::string_view op,
+		std::string_view details,
+		std::string_view outcome)> action;
 	std::function<bool(std::string_view kind, const cbor::Value &payload)> ui;
 	std::function<void()> unload;
 	std::function<std::string(const std::string &to, cbor::Value data)> sendToPlugin;
@@ -940,6 +944,9 @@ struct BrokerServices {
 [[nodiscard]] std::optional<cbor::Value> FilterEvent(
 	const Grants &grants,
 	const cbor::Value &event);
+
+// Names what a call touches: ids, hosts and sizes, never the content.
+[[nodiscard]] std::string DescribeCall(const cbor::Value *args);
 
 class SocketWorker;
 

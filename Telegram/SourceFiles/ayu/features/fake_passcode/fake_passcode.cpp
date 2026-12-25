@@ -3,6 +3,7 @@
 
 #include "ayu/data/messages_storage.h"
 #include "ayu/features/passcode_guard/lock_background.h"
+#include "ayu/features/plugins/plugins_action_log.h"
 #include "base/random.h"
 #include "base/timer.h"
 #include "base/weak_ptr.h"
@@ -457,6 +458,7 @@ void WipeSecretChatFiles() {
 
 void WipePluginFiles() {
 	QDir(BasePath() + u"plugins/store"_q).removeRecursively();
+	FreshPlugins::ForgetLogs();
 }
 
 void WipeSessionFiles() {

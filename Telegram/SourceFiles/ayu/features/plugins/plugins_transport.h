@@ -67,6 +67,7 @@ void SetNetworkPolicy(NetworkPolicy policy);
 [[nodiscard]] std::vector<NetworkEvent> NetworkLog();
 [[nodiscard]] uint64 NetworkLogVersion();
 void ClearNetworkLog();
+void RestoreNetworkLog(std::vector<NetworkEvent> list);
 [[nodiscard]] std::vector<ConnectionView> Connections();
 void CloseConnection(int64 id);
 

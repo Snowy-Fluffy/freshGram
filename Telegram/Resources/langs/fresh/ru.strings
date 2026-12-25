@@ -1080,3 +1080,5 @@
 "fresh_MessageShotSaved" = "Скриншот сохранён";
 "fresh_MessageShotSaveFailed" = "Не удалось сохранить скриншот";
 "fresh_MessageShotCopied" = "Скриншот скопирован в буфер обмена";
+"fresh_PluginsActionLog" = "Журнал действий";
+"fresh_PluginsActionLogEmpty" = "Действий плагинов пока не было.";

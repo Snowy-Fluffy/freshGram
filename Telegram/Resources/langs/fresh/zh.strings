@@ -1041,3 +1041,5 @@
 "fresh_MessageShotSaved" = "截图已保存";
 "fresh_MessageShotSaveFailed" = "无法保存截图";
 "fresh_MessageShotCopied" = "截图已复制到剪贴板";
+"fresh_PluginsActionLog" = "操作日志";
+"fresh_PluginsActionLogEmpty" = "暂无插件操作。";

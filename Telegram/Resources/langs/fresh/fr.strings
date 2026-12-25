@@ -1062,3 +1062,5 @@
 "fresh_MessageShotSaved" = "Capture enregistrée";
 "fresh_MessageShotSaveFailed" = "Impossible d’enregistrer la capture";
 "fresh_MessageShotCopied" = "Capture copiée dans le presse-papiers";
+"fresh_PluginsActionLog" = "Journal des actions";
+"fresh_PluginsActionLogEmpty" = "Aucune action de plugin pour l’instant.";
