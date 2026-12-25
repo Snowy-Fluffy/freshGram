@@ -444,6 +444,7 @@ void Restore(
 		}
 	}
 	history->setFreshKeptTime(row.lastMessageDate);
+	history->setFreshSnapshotTime(row.lost ? row.lastMessageDate : 0);
 	history->setFreshKept(true);
 	if (!history->folderKnown()) {
 		history->clearFolder();
@@ -562,6 +563,7 @@ void markLost(not_null<History*> history) {
 	}
 	// The chat stays in the list where it was when it was lost.
 	history->setFreshKeptTime(base::unixtime::now());
+	history->setFreshSnapshotTime(history->freshKeptTime());
 	history->setFreshKept(true);
 	SaveSnapshot(history);
 	AyuDatabase::saveKeptDialog(MakeRow(history, true));

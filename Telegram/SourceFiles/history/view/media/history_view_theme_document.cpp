@@ -338,6 +338,7 @@ void ThemeDocument::draw(QPainter &p, const PaintContext &context) const {
 				p.setBrush(over ? st->msgDateImgBgOver() : st->msgDateImgBg());
 			}
 
+			const auto baseOpacity = p.opacity();
 			p.setOpacity(radialOpacity * p.opacity());
 
 			{
@@ -345,12 +346,12 @@ void ThemeDocument::draw(QPainter &p, const PaintContext &context) const {
 				p.drawEllipse(inner);
 			}
 
-			p.setOpacity(radialOpacity);
+			p.setOpacity(baseOpacity * radialOpacity);
 			const auto &icon = (radial || _data->loading())
 				? sti->historyFileThumbCancel
 				: sti->historyFileThumbDownload;
 			icon.paintInCenter(p, inner);
-			p.setOpacity(1);
+			p.setOpacity(baseOpacity);
 			if (radial) {
 				QRect rinner(inner.marginsRemoved(QMargins(st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine)));
 				_animation->radial.draw(p, rinner, st::msgFileRadialLine, sti->historyFileThumbRadialFg);

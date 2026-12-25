@@ -294,7 +294,7 @@ void ServiceBox::draw(QPainter &p, const PaintContext &context) const {
 		p.setPen(context.st->msgServiceFg());
 		if (_button.ripple) {
 			const auto opacity = p.opacity();
-			p.setOpacity(st::historyPollRippleOpacity);
+			p.setOpacity(opacity * st::historyPollRippleOpacity);
 			_button.ripple->paint(
 				p,
 				0,

@@ -94,6 +94,7 @@ void VideoMessageSeek::paint(
 		return;
 	}
 	auto hq = PainterHighQualityEnabler(p);
+	const auto baseOpacity = p.opacity();
 	const auto opacity = std::clamp(amount, 0., 1.);
 	if (opacity > 0.) {
 		paintShadow(p, rthumb, opacity);
@@ -113,11 +114,11 @@ void VideoMessageSeek::paint(
 		+ (seekInset - normalInset) * amount;
 	const auto arcRect = QRectF(rthumb) - Margins(stepInside);
 	if (opacity > 0.) {
-		p.setOpacity(kTrackOpacity * opacity);
+		p.setOpacity(baseOpacity * kTrackOpacity * opacity);
 		p.drawArc(arcRect, 0, arc::kFullLength);
 	}
 	const auto paintArc = [&](float64 progress, float64 alpha) {
-		p.setOpacity(st::historyVideoMessageProgressOpacity * alpha);
+		p.setOpacity(baseOpacity * st::historyVideoMessageProgressOpacity * alpha);
 		const auto len = std::round(arc::kFullLength
 			* (inTTLViewer ? (1. - progress) : -progress));
 		p.drawArc(arcRect, from, len);
@@ -143,14 +144,14 @@ void VideoMessageSeek::paint(
 		const auto center = arcRect.center();
 		const auto cx = center.x() + radius * cos(angle);
 		const auto cy = center.y() - radius * sin(angle);
-		p.setOpacity(opacity);
+		p.setOpacity(baseOpacity * opacity);
 		p.setPen(Qt::NoPen);
 		p.setBrush(st->historyVideoMessageProgressFg());
 		p.drawEllipse(QPointF(cx, cy), dotSize / 2., dotSize / 2.);
 	}
 	p.setBrush(Qt::NoBrush);
 	p.setPen(was);
-	p.setOpacity(1.);
+	p.setOpacity(baseOpacity);
 }
 
 void VideoMessageSeek::validateShadow(QSize size) const {
@@ -181,9 +182,10 @@ void VideoMessageSeek::paintShadow(
 		QRect rthumb,
 		float64 shown) const {
 	validateShadow(rthumb.size());
-	p.setOpacity(shown);
+	const auto baseOpacity = p.opacity();
+	p.setOpacity(baseOpacity * shown);
 	p.drawImage(rthumb, _shadow);
-	p.setOpacity(1.);
+	p.setOpacity(baseOpacity);
 }
 
 void VideoMessageSeek::unloadHeavyPart() {

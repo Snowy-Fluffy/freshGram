@@ -186,6 +186,7 @@ void MessagePreview::paintEvent(QPaintEvent *e) {
 			size,
 			size);
 		p.setPen(Qt::NoPen);
+		p.setOpacity(view->deletedOpacity());
 		p.setBrush(context.st->msgServiceBg());
 		p.drawEllipse(shareRect);
 		context.st->historyFastShareIcon().paintInCenter(

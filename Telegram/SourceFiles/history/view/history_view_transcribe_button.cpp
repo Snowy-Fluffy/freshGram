@@ -271,7 +271,7 @@ void TranscribeButton::paint(
 				_st->bg);
 		} else if (state.arcLength < arc::kFullLength) {
 			const auto opacity = p.opacity();
-			p.setOpacity(state.shown * (1. - opened));
+			p.setOpacity(opacity * state.shown * (1. - opened));
 			p.drawArc(r, state.arcFrom, state.arcLength);
 			p.setOpacity(opacity);
 		}
@@ -314,7 +314,7 @@ void TranscribeButton::paint(
 	if (opened > 0.) {
 		if (opened != 1.) {
 			p.save();
-			p.setOpacity(opened);
+			p.setOpacity(p.opacity() * opened);
 			p.translate(r.center());
 			p.scale(opened, opened);
 			p.translate(-r.center());
@@ -327,7 +327,7 @@ void TranscribeButton::paint(
 	if (opened < 1.) {
 		if (opened != 0.) {
 			p.save();
-			p.setOpacity(1. - opened);
+			p.setOpacity(p.opacity() * (1. - opened));
 			p.translate(r.center());
 			p.scale(1. - opened, 1. - opened);
 			p.translate(-r.center());
@@ -349,7 +349,6 @@ void TranscribeButton::paint(
 			p.restore();
 		}
 	}
-	p.setOpacity(1.);
 }
 
 void TranscribeButton::setOpened(bool opened, Fn<void()> update) {

@@ -4525,10 +4525,9 @@ void HistoryItem::setDeleted() {
 	if (isService()) {
 		const auto &settings = AyuSettings::getInstance();
 		setAyuHint(settings.deletedMark());
-	} else {
-		history()->owner().requestItemViewRefresh(this);
-		history()->owner().requestItemResize(this);
 	}
+	history()->owner().requestItemViewRefresh(this);
+	history()->owner().requestItemResize(this);
 }
 
 bool HistoryItem::isDeleted() const {

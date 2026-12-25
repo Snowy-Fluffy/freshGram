@@ -144,11 +144,12 @@ void BirthdayTable::draw(
 	};
 
 	p.setPen(context.st->msgServiceFg()->c);
+	const auto baseOpacity = p.opacity();
 	for (const auto &part : _parts) {
-		p.setOpacity(0.7);
+		p.setOpacity(baseOpacity * 0.7);
 		paint(part.label, part.labelLeft);
 
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 		paint(
 			part.value,
 			part.valueLeft,

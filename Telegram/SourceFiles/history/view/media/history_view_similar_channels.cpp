@@ -215,7 +215,8 @@ void SimilarChannels::draw(QPainter &p, const PaintContext &context) const {
 		if (channel.more) {
 			channel.ripple.reset();
 		} else if (channel.ripple) {
-			q->setOpacity(st::historyPollRippleOpacity);
+			const auto baseOpacity = q->opacity();
+			q->setOpacity(baseOpacity * st::historyPollRippleOpacity);
 			channel.ripple->paint(
 				*q,
 				geometry.x(),
@@ -225,7 +226,7 @@ void SimilarChannels::draw(QPainter &p, const PaintContext &context) const {
 			if (channel.ripple->empty()) {
 				channel.ripple.reset();
 			}
-			q->setOpacity(1.);
+			q->setOpacity(baseOpacity);
 		}
 
 		auto pen = stm->msgBg->p;

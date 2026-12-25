@@ -540,6 +540,7 @@ public:
 	[[nodiscard]] virtual bool isHidden() const;
 
 	[[nodiscard]] float64 deletedOpacity() const;
+	[[nodiscard]] float64 deletedCaptionOpacity() const;
 	void startDeletedAnimation();
 	[[nodiscard]] Ui::Animations::Simple takeDeletedAnimation();
 

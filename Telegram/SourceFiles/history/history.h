@@ -117,6 +117,8 @@ public:
 	// The place in the chats list of a kept chat, zero follows the last message.
 	[[nodiscard]] TimeId freshKeptTime() const;
 	void setFreshKeptTime(TimeId time);
+	[[nodiscard]] TimeId freshSnapshotTime() const;
+	void setFreshSnapshotTime(TimeId time);
 	void restoreFreshKept();
 	void freshRestoreMarkStale();
 	void freshRestoreThread(MsgId rootId);
@@ -724,6 +726,7 @@ private:
 	bool _freshKept = false;
 	TimeId _freshKeptTime = 0;
 
+	TimeId _freshSnapshotTime = 0;
 	std::optional<Data::Folder*> _folder;
 	Data::CommunityInfo *_communityInfo = nullptr;
 

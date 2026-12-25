@@ -1550,7 +1550,10 @@ float64 Element::deletedOpacity() const {
 		return 1.;
 	}
 	if (_data->isDeleted()) {
-		if (const auto group = history()->owner().groups().find(_data)) {
+		const auto group = dynamic_cast<GroupedMedia*>(_media.get())
+			? history()->owner().groups().find(_data)
+			: nullptr;
+		if (group) {
 			// animation works weirdly on grouped messages, so only a fixed opacity here
 			const auto allDeleted = ranges::all_of(
 				group->items,
@@ -1567,6 +1570,20 @@ float64 Element::deletedOpacity() const {
 		return opacity;
 	}
 	return 1.;
+}
+
+float64 Element::deletedCaptionOpacity() const {
+	const auto item = textItem();
+	const auto shown = (_context != Context::AdminLog)
+		|| AyuFeatures::MessageShot::isTakingShot();
+	return (shown
+		&& item
+		&& item->isDeleted()
+		&& AyuSettings::getInstance().semiTransparentDeletedMessages()
+		&& dynamic_cast<GroupedMedia*>(_media.get())
+		&& deletedOpacity() == 1.)
+		? 0.7
+		: 1.;
 }
 
 void Element::startDeletedAnimation() {

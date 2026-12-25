@@ -4445,6 +4445,7 @@ void History::setFreshKept(bool kept) {
 	_freshKept = kept;
 	if (!kept) {
 		_freshKeptTime = 0;
+		_freshSnapshotTime = 0;
 		updateChatListSortPosition();
 	}
 	updateChatListExistence();
@@ -4462,6 +4463,14 @@ void History::setFreshKeptTime(TimeId time) {
 	_freshKeptTime = time;
 	updateChatListSortPosition();
 	updateChatListEntryPostponed();
+}
+
+TimeId History::freshSnapshotTime() const {
+	return _freshSnapshotTime;
+}
+
+void History::setFreshSnapshotTime(TimeId time) {
+	_freshSnapshotTime = time;
 }
 
 HistoryItem *History::freshRestored(

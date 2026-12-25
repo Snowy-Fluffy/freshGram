@@ -179,9 +179,10 @@ void Photo::Enlarge::paint(
 		st::historyPageEnlargeRadius,
 		st::historyPageEnlargeRadius);
 	if (ripple) {
-		p.setOpacity(st::historyPageEnlargeRippleOpacity);
+		const auto baseOpacity = p.opacity();
+		p.setOpacity(baseOpacity * st::historyPageEnlargeRippleOpacity);
 		ripple->paint(p, r.x(), r.y(), r.width(), &rippleColor);
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 		if (ripple->empty()) {
 			ripple.reset();
 		}
@@ -484,10 +485,11 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 			p.drawImage(rthumb, _imageCache);
 		}
 		if (revealed < 1.) {
-			p.setOpacity(1. - revealed);
+			const auto baseOpacity = p.opacity();
+			p.setOpacity(baseOpacity * (1. - revealed));
 			p.drawImage(rthumb, _spoiler->background);
 			fillImageSpoiler(p, _spoiler.get(), rthumb, context);
-			p.setOpacity(1.);
+			p.setOpacity(baseOpacity);
 		}
 		if (context.selected()) {
 			fillImageOverlay(p, rthumb, rounding, context);
@@ -523,6 +525,7 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 		const auto innerSize = st::msgFileLayout.thumbSize;
 		QRect inner(rthumb.x() + (rthumb.width() - innerSize) / 2, rthumb.y() + (rthumb.height() - innerSize) / 2, innerSize, innerSize);
 
+		const auto baseOpacity = p.opacity();
 		p.setOpacity(radialOpacity * p.opacity());
 
 		{
@@ -530,7 +533,7 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 			p.drawEllipse(inner);
 		}
 
-		p.setOpacity(radialOpacity);
+		p.setOpacity(baseOpacity * radialOpacity);
 		if (radial || _data->loading()) {
 			sti->historyFileThumbCancel.paintInCenter(p, inner);
 		} else if (ttlCovered) {
@@ -539,7 +542,7 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 		} else {
 			sti->historyFileThumbDownload.paintInCenter(p, inner);
 		}
-		p.setOpacity(1);
+		p.setOpacity(baseOpacity);
 		if (radial) {
 			QRect rinner(inner.marginsRemoved(QMargins(st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine)));
 			_animation->radial.draw(p, rinner, st::msgFileRadialLine, sti->historyFileThumbRadialFg);
@@ -982,22 +985,24 @@ void Photo::drawGrouped(
 		p.drawPixmap(geometry, *cache);
 	}
 	if (revealed < 1.) {
-		p.setOpacity(1. - revealed);
+		const auto baseOpacity = p.opacity();
+		p.setOpacity(baseOpacity * (1. - revealed));
 		p.drawImage(geometry, _spoiler->background);
 		fillImageSpoiler(p, _spoiler.get(), geometry, context);
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 
 	const auto overlayOpacity = context.selected()
 		? (1. - highlightOpacity)
 		: highlightOpacity;
 	if (overlayOpacity > 0.) {
-		p.setOpacity(overlayOpacity);
+		const auto baseOpacity = p.opacity();
+		p.setOpacity(baseOpacity * overlayOpacity);
 		fillImageOverlay(p, geometry, rounding, context);
 		if (!context.selected()) {
 			fillImageOverlay(p, geometry, rounding, context);
 		}
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 
 	const auto ttlCovered = _ttlCover
@@ -1033,6 +1038,7 @@ void Photo::drawGrouped(
 			p.setBrush(over ? st->msgDateImgBgOver() : st->msgDateImgBg());
 		}
 
+		const auto baseOpacity = p.opacity();
 		p.setOpacity(backOpacity * p.opacity());
 
 		{
@@ -1048,7 +1054,7 @@ void Photo::drawGrouped(
 		const auto previous = _data->waitingForAlbum()
 			? &sti->historyFileThumbCancel
 			: nullptr;
-		p.setOpacity(backOpacity);
+		p.setOpacity(baseOpacity * backOpacity);
 		const auto ttlIdle = ttlCovered
 			&& !radial
 			&& !_data->loading()
@@ -1061,7 +1067,7 @@ void Photo::drawGrouped(
 		} else {
 			icon.paintInCenter(p, inner);
 		}
-		p.setOpacity(1);
+		p.setOpacity(baseOpacity);
 		if (radial) {
 			const auto line = st::historyGroupRadialLine;
 			const auto rinner = inner.marginsRemoved({ line, line, line, line });

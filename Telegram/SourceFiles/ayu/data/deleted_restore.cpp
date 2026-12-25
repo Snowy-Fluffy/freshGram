@@ -531,6 +531,12 @@ HistoryItem *State::create(Row &row) {
 		row.localId = MsgId();
 	}
 	const auto &message = row.message;
+	// WHY: a lost chat also stores a snapshot of messages nobody deleted.
+	const auto snapshotTime = _history->freshSnapshotTime();
+	const auto wasDeleted = peer->isUser()
+		|| !_history->freshKept()
+		|| !snapshotTime
+		|| (message.entityCreateDate < snapshotTime);
 	if (owner.message(peer, MsgId(message.messageId))
 		|| AyuState::isHidden(peer->id, MsgId(message.messageId))) {
 		return nullptr;
@@ -544,7 +550,7 @@ HistoryItem *State::create(Row &row) {
 		}, PreparedServiceText{
 			.text = TextWithEntities{ QString::fromStdString(message.text) },
 		});
-		if (peer->isUser() || !_history->freshKept()) {
+		if (wasDeleted) {
 			service->setDeleted();
 			service->freshSetDeletedAt(message.entityCreateDate);
 			service->markDeletedAnimated();
@@ -647,7 +653,7 @@ HistoryItem *State::create(Row &row) {
 			? QString::fromStdString(row.rank)
 			: LiveRank(_history, from ? from->id : PeerId()));
 	}
-	if (peer->isUser() || !_history->freshKept()) {
+	if (wasDeleted) {
 		item->setDeleted();
 		item->freshSetDeletedAt(message.entityCreateDate);
 		item->markDeletedAnimated();

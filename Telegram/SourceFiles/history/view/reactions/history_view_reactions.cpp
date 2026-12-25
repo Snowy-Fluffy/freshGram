@@ -477,6 +477,7 @@ void InlineList::paint(
 	const auto tags = areTags();
 	const auto inbubble = (_data.flags & Data::Flag::InBubble);
 	const auto flipped = (_data.flags & Data::Flag::Flipped);
+	const auto baseOpacity = p.opacity();
 	p.setFont(tags ? st::reactionInlineTagFont : st::semiboldFont);
 	for (const auto &button : _buttons) {
 		if (context.reactionInfo
@@ -544,14 +545,14 @@ void InlineList::paint(
 				flipped ? 0 : bubbleSkip,
 				0,
 			});
-			p.setOpacity(opacity);
+			p.setOpacity(baseOpacity * opacity);
 			if (tags) {
 				paintTagBg(p, fill, color);
 			} else {
 				st->paintReactionBackground(p, fill, color);
 			}
 			if (inbubble && !chosen) {
-				p.setOpacity(bubbleProgress);
+				p.setOpacity(baseOpacity * bubbleProgress);
 			}
 		}
 		if (!button.custom && button.image.isNull()) {
@@ -576,7 +577,7 @@ void InlineList::paint(
 				_ripple.reset();
 			} else {
 				const auto savedOpacity = p.opacity();
-				p.setOpacity(1.);
+				p.setOpacity(baseOpacity);
 				auto rippleColor = textFg.color();
 				rippleColor.setAlpha(25);
 				_ripple->paint(
@@ -614,7 +615,7 @@ void InlineList::paint(
 			});
 		}
 		if ((tags && !button.textWidth) || bubbleProgress == 0.) {
-			p.setOpacity(1.);
+			p.setOpacity(baseOpacity);
 			continue;
 		}
 		resolveUserpicsImage(button);
@@ -647,7 +648,7 @@ void InlineList::paint(
 			p.drawText(textLeft, textTop + font->ascent, button.text);
 		}
 		if (!bubbleReady) {
-			p.setOpacity(1.);
+			p.setOpacity(baseOpacity);
 		}
 	}
 	if (!animations.empty()

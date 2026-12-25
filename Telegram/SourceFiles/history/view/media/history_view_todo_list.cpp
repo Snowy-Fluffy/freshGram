@@ -549,7 +549,8 @@ int TodoList::paintTask(
 		- st::historyChecklistTaskPadding.right();
 
 	if (task.ripple) {
-		p.setOpacity(st::historyPollRippleOpacity);
+		const auto baseOpacity = p.opacity();
+		p.setOpacity(baseOpacity * st::historyPollRippleOpacity);
 		task.ripple->paint(
 			p,
 			left - st::msgPadding.left(),
@@ -559,7 +560,7 @@ int TodoList::paintTask(
 		if (task.ripple->empty()) {
 			task.ripple.reset();
 		}
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 
 	if (canComplete()) {
@@ -664,7 +665,7 @@ void TodoList::paintRadio(
 			radio.diameter - 2 * skip);
 		if (checkmark < 1.) {
 			p.save();
-			p.setOpacity(checkmark);
+			p.setOpacity(o * checkmark);
 			p.translate(QRectF(userpic).center());
 			const auto ratio = 0.4 + 0.6 * checkmark;
 			p.scale(ratio, ratio);

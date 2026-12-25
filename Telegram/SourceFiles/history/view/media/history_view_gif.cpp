@@ -783,7 +783,8 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 	}
 
 	if (revealed < 1.) {
-		p.setOpacity(1. - revealed);
+		const auto baseOpacity = p.opacity();
+		p.setOpacity(baseOpacity * (1. - revealed));
 		if (!isRound) {
 			p.drawImage(rthumb, _spoiler->background);
 			fillImageSpoiler(p, _spoiler.get(), rthumb, context);
@@ -795,7 +796,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 			}
 			p.drawImage(rthumb.topLeft(), Images::Circle(std::move(frame)));
 		}
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 	if (context.selected()) {
 		if (isRound) {
@@ -839,6 +840,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 				(_data->loading() || _data->uploading()) ? _cancell : _savel);
 			p.setBrush(over ? st->msgDateImgBgOver() : st->msgDateImgBg());
 		}
+		const auto baseOpacity = p.opacity();
 		p.setOpacity(radialOpacity * p.opacity());
 
 		{
@@ -846,7 +848,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 			p.drawEllipse(inner);
 		}
 
-		p.setOpacity(radialOpacity);
+		p.setOpacity(baseOpacity * radialOpacity);
 		const auto icon = [&]() -> const style::icon * {
 			switch (currentAction(true)) {
 			case Action::None:
@@ -869,7 +871,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 		} else if (icon) {
 			icon->paintInCenter(p, inner);
 		}
-		p.setOpacity(radialRevealed);
+		p.setOpacity(baseOpacity * radialRevealed);
 		if (radial) {
 			QRect rinner(inner.marginsRemoved(QMargins(st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine)));
 			if (streamedForWaiting && !_data->uploading()) {
@@ -889,7 +891,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 					sti->historyFileThumbRadialFg);
 			}
 		}
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 		if (ttlRoundTransfer) {
 			PaintTtlSingleViewBadge(p, inner, _realParent, context);
 		}
@@ -1902,22 +1904,24 @@ void Gif::drawGrouped(
 	}
 
 	if (revealed < 1.) {
-		p.setOpacity(1. - revealed);
+		const auto baseOpacity = p.opacity();
+		p.setOpacity(baseOpacity * (1. - revealed));
 		p.drawImage(geometry, _spoiler->background);
 		fillImageSpoiler(p, _spoiler.get(), geometry, context);
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 
 	const auto overlayOpacity = context.selected()
 		? (1. - highlightOpacity)
 		: highlightOpacity;
 	if (overlayOpacity > 0.) {
-		p.setOpacity(overlayOpacity);
+		const auto baseOpacity = p.opacity();
+		p.setOpacity(baseOpacity * overlayOpacity);
 		fillImageOverlay(p, geometry, rounding, context);
 		if (!context.selected()) {
 			fillImageOverlay(p, geometry, rounding, context);
 		}
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 
 	const auto paintInCenter = !_sensitiveSpoiler
@@ -1952,6 +1956,7 @@ void Gif::drawGrouped(
 				(_data->loading() || _data->uploading()) ? _cancell : _savel);
 			p.setBrush(over ? st->msgDateImgBgOver() : st->msgDateImgBg());
 		}
+		const auto baseOpacity = p.opacity();
 		p.setOpacity(radialOpacity * p.opacity());
 
 		{
@@ -1959,7 +1964,7 @@ void Gif::drawGrouped(
 			p.drawEllipse(inner);
 		}
 
-		p.setOpacity(radialOpacity);
+		p.setOpacity(baseOpacity * radialOpacity);
 		const auto icon = [&]() -> const style::icon * {
 			if (_data->waitingForAlbum()) {
 				return &sti->historyFileThumbWaiting;
@@ -1983,7 +1988,7 @@ void Gif::drawGrouped(
 				icon->paintInCenter(p, inner);
 			}
 		}
-		p.setOpacity(radialRevealed);
+		p.setOpacity(baseOpacity * radialRevealed);
 		if (radial) {
 			const auto line = st::historyGroupRadialLine;
 			const auto rinner = inner.marginsRemoved({ line, line, line, line });
@@ -2004,7 +2009,7 @@ void Gif::drawGrouped(
 					sti->historyFileThumbRadialFg);
 			}
 		}
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 	if (!_smallGroupPart && !mediaEditor) {
 		drawCornerStatus(p, context, geometry.topLeft());

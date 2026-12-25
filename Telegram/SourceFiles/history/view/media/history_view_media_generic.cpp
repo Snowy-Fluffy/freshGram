@@ -570,11 +570,12 @@ void TextDelimeterPart::draw(
 		const auto stroke = st::lineWidth;
 		const auto top = _margins.top()
 			+ st::chatGiveawayPrizesWithLineTop;
-		p.setOpacity(kAdditionalPrizesWithLineOpacity);
+		const auto baseOpacity = p.opacity();
+		p.setOpacity(baseOpacity * kAdditionalPrizesWithLineOpacity);
 		p.fillRect(_margins.left(), top, fill, stroke, stm->msgDateFg);
 		const auto start = outerWidth - _margins.right() - fill;
 		p.fillRect(start, top, fill, stroke, stm->msgDateFg);
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 }
 

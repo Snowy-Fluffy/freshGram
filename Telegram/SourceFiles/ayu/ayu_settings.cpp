@@ -886,6 +886,8 @@ void AyuSettings::setSemiTransparentDeletedMessages(bool val) {
 	if (_semiTransparentDeletedMessages.current() == val) return;
 	_semiTransparentDeletedMessages = val;
 	save();
+
+	repaintApp();
 }
 
 void AyuSettings::setInvertSwipeGestures(bool val) {

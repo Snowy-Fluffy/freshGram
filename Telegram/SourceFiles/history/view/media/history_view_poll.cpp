@@ -985,7 +985,8 @@ void Poll::Footer::draw(
 	}
 
 	if (_linkRipple && !layout.compact) {
-		p.setOpacity(st::historyPollRippleOpacity);
+		const auto baseOpacity = p.opacity();
+		p.setOpacity(baseOpacity * st::historyPollRippleOpacity);
 		_linkRipple->paint(
 			p,
 			left - st::msgPadding.left() - _linkRippleShift,
@@ -995,7 +996,7 @@ void Poll::Footer::draw(
 		if (_linkRipple->empty()) {
 			_linkRipple.reset();
 		}
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 
 	switch (layout.kind) {
@@ -1294,7 +1295,8 @@ void Poll::AddOption::draw(
 	const auto textTop = padding.top();
 
 	if (_addOptionRipple) {
-		p.setOpacity(st::historyPollRippleOpacity);
+		const auto baseOpacity = p.opacity();
+		p.setOpacity(baseOpacity * st::historyPollRippleOpacity);
 		_addOptionRipple->paint(
 			p,
 			left - st::msgPadding.left(),
@@ -1304,7 +1306,7 @@ void Poll::AddOption::draw(
 		if (_addOptionRipple->empty()) {
 			_addOptionRipple.reset();
 		}
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 
 	const auto color = stm->msgDateFg->c;
@@ -3604,7 +3606,7 @@ void Poll::Header::paintShowSolution(
 		p.save();
 		p.translate(x + icon.width() / 2, y + icon.height() / 2);
 		p.scale(shown, shown);
-		p.setOpacity(shown);
+		p.setOpacity(p.opacity() * shown);
 		icon.paint(p, -icon.width() / 2, -icon.height() / 2, _owner->width());
 		p.restore();
 	}
@@ -3787,8 +3789,9 @@ void Poll::Options::paintAnswer(
 		: 0;
 	const auto barContentWidth = std::max(1, awidth - anyMediaWidth);
 
+	const auto baseOpacity = p.opacity();
 	if (answer.ripple) {
-		p.setOpacity(st::historyPollRippleOpacity);
+		p.setOpacity(baseOpacity * st::historyPollRippleOpacity);
 		answer.ripple->paint(
 			p,
 			left - st::msgPadding.left(),
@@ -3798,7 +3801,7 @@ void Poll::Options::paintAnswer(
 		if (answer.ripple->empty()) {
 			answer.ripple.reset();
 		}
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 
 	const auto paintVotesCount = [&](float64 opacity = 1.) {
@@ -3838,7 +3841,7 @@ void Poll::Options::paintAnswer(
 				? (textContentHeight
 					- (votesExtraHeight ? 0 : st::normalFont->height))
 				: 0);
-		p.setOpacity(opacity);
+		p.setOpacity(baseOpacity * opacity);
 		p.setFont(st::normalFont);
 		p.setPen(stm->msgDateFg);
 		Ui::DrawTextLeft(
@@ -3860,7 +3863,7 @@ void Poll::Options::paintAnswer(
 	if (animation) {
 		const auto opacity = animation->opacity.current();
 		if (opacity < 1.) {
-			p.setOpacity(1. - opacity);
+			p.setOpacity(baseOpacity * (1. - opacity));
 			paintRadio(p, answer, left, top, textPadding, context);
 		}
 		if (opacity > 0.) {
@@ -3868,7 +3871,7 @@ void Poll::Options::paintAnswer(
 				int(base::SafeRound(animation->percent.current()))) + '%';
 			const auto percentWidth = st::historyPollPercentFont->width(
 				percent);
-			p.setOpacity(opacity);
+			p.setOpacity(baseOpacity * opacity);
 			paintPercent(
 				p,
 				percent,
@@ -3879,7 +3882,7 @@ void Poll::Options::paintAnswer(
 				outerWidth,
 				context);
 			paintVotesCount(opacity);
-			p.setOpacity(sqrt(opacity));
+			p.setOpacity(baseOpacity * sqrt(opacity));
 			paintFilling(
 				p,
 				animation->chosen,
@@ -3892,7 +3895,7 @@ void Poll::Options::paintAnswer(
 				barContentWidth,
 				fillingContentHeight,
 				context);
-			p.setOpacity(1.);
+			p.setOpacity(baseOpacity);
 		}
 	} else if (!_owner->showVotes()) {
 		paintRadio(p, answer, left, top, textPadding, context);

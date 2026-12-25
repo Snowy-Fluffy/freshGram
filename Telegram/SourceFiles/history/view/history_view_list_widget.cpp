@@ -3818,6 +3818,8 @@ void ListWidget::paintUserpics(
 						st::msgPhotoSize + std::abs(shift),
 						st::msgPhotoSize));
 			}
+			const auto baseOpacity = p.opacity();
+			p.setOpacity(baseOpacity * view->deletedOpacity());
 			if (const auto from = view->displayFrom()) {
 				Dialogs::Ui::PaintUserpic(
 					p,
@@ -3853,6 +3855,7 @@ void ListWidget::paintUserpics(
 			} else {
 				Unexpected("Corrupt forwarded information in message.");
 			}
+			p.setOpacity(baseOpacity);
 			if (shift) {
 				p.translate(-shift, 0);
 			}

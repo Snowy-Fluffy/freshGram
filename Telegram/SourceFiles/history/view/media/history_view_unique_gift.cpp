@@ -179,13 +179,14 @@ void TextBubblePart::draw(
 		int outerWidth) const {
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
-	p.setOpacity(0.5);
+	const auto baseOpacity = p.opacity();
+	p.setOpacity(baseOpacity * 0.5);
 	p.setBrush(_backdrop.patternColor);
 	const auto radius = height() / 2.;
 	const auto left = (outerWidth - width()) / 2;
 	const auto r = QRect(left, 0, width(), height());
 	p.drawRoundedRect(r, radius, radius);
-	p.setOpacity(1.);
+	p.setOpacity(baseOpacity);
 
 	MediaGenericTextPart::draw(p, owner, context, outerWidth);
 }
@@ -389,7 +390,7 @@ void ButtonPart::draw(
 		const auto ripple = customColors
 			? anim::with_alpha(fg, .3)
 			: context.messageStyle()->msgWaveformInactive->c;
-		p.setOpacity(st::historyPollRippleOpacity);
+		p.setOpacity(opacity * st::historyPollRippleOpacity);
 		_ripple->paint(
 			p,
 			0,

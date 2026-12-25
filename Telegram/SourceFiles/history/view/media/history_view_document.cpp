@@ -878,6 +878,7 @@ void Document::draw(
 			const auto backOpacity = (loaded && !_data->uploading()) ? radialOpacity : 1.;
 			p.setPen(Qt::NoPen);
 			p.setBrush(sti->msgDateImgBg);
+			const auto baseOpacity = p.opacity();
 			p.setOpacity(backOpacity * p.opacity());
 
 			{
@@ -893,13 +894,13 @@ void Document::draw(
 			const auto previous = _data->waitingForAlbum()
 				? &sti->historyFileThumbCancel
 				: nullptr;
-			p.setOpacity(backOpacity);
+			p.setOpacity(baseOpacity * backOpacity);
 			if (previous && radialOpacity > 0. && radialOpacity < 1.) {
 				PaintInterpolatedIcon(p, icon, *previous, radialOpacity, inner);
 			} else {
 				icon.paintInCenter(p, inner);
 			}
-			p.setOpacity(1.);
+			p.setOpacity(baseOpacity);
 			if (radial) {
 				QRect rinner(inner.marginsRemoved(QMargins(st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine)));
 				_animation->radial.draw(p, rinner, st::msgFileRadialLine, sti->historyFileThumbRadialFg);

@@ -473,20 +473,21 @@ void Location::draw(QPainter &p, const PaintContext &context) const {
 	const auto paintPrevious = !mediaEditor
 		&& _live
 		&& !_live->previous.isNull();
+	const auto baseOpacity = p.opacity();
 	auto opacity = _imageCache.isNull() ? 0. : 1.;
 	if (paintPrevious) {
 		opacity = _live->crossfade.value(opacity);
 		if (opacity < 1.) {
 			p.drawImage(rthumb.topLeft(), _live->previousCache);
 			if (opacity > 0.) {
-				p.setOpacity(opacity);
+				p.setOpacity(baseOpacity * opacity);
 			}
 		}
 	}
 	if (!_imageCache.isNull() && opacity > 0.) {
 		p.drawImage(rthumb.topLeft(), _imageCache);
 		if (opacity < 1.) {
-			p.setOpacity(1.);
+			p.setOpacity(baseOpacity);
 		}
 	} else if (!bubble && !paintPrevious) {
 		Ui::PaintBubble(

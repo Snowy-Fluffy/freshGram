@@ -475,6 +475,8 @@ void Make(
 				const auto picY = y + view->height() - st::msgPhotoSize;
 
 				if (const auto from = message->displayFrom()) {
+				const auto baseOpacity = p.opacity();
+				p.setOpacity(baseOpacity * view->deletedOpacity());
 					paintUserpic(p, picX, picY, ratio, privacy, [&](
 							QPainter &q,
 							int left,
@@ -507,6 +509,7 @@ void Make(
 				}
 			}
 
+				p.setOpacity(baseOpacity);
 			y += view->height();
 		}
 

@@ -393,7 +393,8 @@ void Media::drawSpoilerTag(
 	if (revealed == 1.) {
 		return;
 	}
-	p.setOpacity(1. - revealed);
+	const auto baseOpacity = p.opacity();
+	p.setOpacity(baseOpacity * (1. - revealed));
 	const auto st = context.st;
 	const auto darken = st->msgDateImgBg()->c;
 	const auto fg = st->msgDateImgFg()->c;
@@ -487,7 +488,7 @@ void Media::drawSpoilerTag(
 			radius,
 			radius);
 	}
-	p.setOpacity(1.);
+	p.setOpacity(baseOpacity);
 }
 
 void Media::setupSpoilerTag(std::unique_ptr<MediaSpoilerTag> &tag) const {

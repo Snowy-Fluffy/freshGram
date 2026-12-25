@@ -740,6 +740,9 @@ void Service::draw(QPainter &p, PaintContext context) const {
 
 	paintHighlight(p, context, g.height());
 
+	const auto baseOpacity = p.opacity();
+	p.setOpacity(baseOpacity * deletedOpacity());
+
 	const auto gestureShift = context.gestureHorizontal.visualTranslationFor(
 		data()->id.bare);
 	const auto block = g;
@@ -887,6 +890,7 @@ void Service::draw(QPainter &p, PaintContext context) const {
 			p.restore();
 		}
 	}
+	p.setOpacity(baseOpacity);
 	if (gestureShift) {
 		p.translate(-gestureShift, 0);
 		if (context.reactionInfo && context.reactionInfo->effectPaint) {

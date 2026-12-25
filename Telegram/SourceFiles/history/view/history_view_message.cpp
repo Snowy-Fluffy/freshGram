@@ -2248,7 +2248,10 @@ void Message::draw(QPainter &p, PaintContext context) const {
 			auto copy = context;
 			copy.selection = textSelection;
 			copy.highlight.range = highlightRange;
+			const auto o = p.opacity();
+			p.setOpacity(o * deletedCaptionOpacity());
 			paintText(p, trect, copy);
+			p.setOpacity(o);
 		}
 		if (drawOnlyText) {
 			p.restore();
@@ -2312,7 +2315,7 @@ void Message::draw(QPainter &p, PaintContext context) const {
 			}
 			if (_comments) {
 				const auto o = p.opacity();
-				p.setOpacity(0.3);
+				p.setOpacity(o * 0.3);
 				p.fillRect(g.left(), g.top() + g.height() - st::historyCommentsButtonHeight - st::lineWidth, g.width(), st::lineWidth, stm->msgDateFg);
 				p.setOpacity(o);
 			}
@@ -2339,7 +2342,7 @@ void Message::draw(QPainter &p, PaintContext context) const {
 			if (size) {
 				const auto o = p.opacity();
 				if (selectionModeResult.progress > 0) {
-					p.setOpacity(1. - selectionModeResult.progress);
+					p.setOpacity(o * (1. - selectionModeResult.progress));
 				}
 				drawRightAction(
 					p,
@@ -3180,7 +3183,7 @@ void Message::paintForwardedInfo(
 					p.save();
 					p.translate(x + icon.width() / 2, y + icon.height() / 2);
 					p.scale(shown, shown);
-					p.setOpacity(shown);
+					p.setOpacity(p.opacity() * shown);
 					icon.paint(p, -icon.width() / 2, -icon.height() / 2, width());
 					p.restore();
 				}
