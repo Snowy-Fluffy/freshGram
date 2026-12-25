@@ -109,6 +109,7 @@ private:
 	mutable bool _hasPlainLinkAtBegin = false;
 	mutable bool _unreadMedia = false;
 	mutable bool _spoilered = false;
+	mutable int _hiddenState = 0;
 	mutable bool _quoteTargetMissing = false;
 
 };

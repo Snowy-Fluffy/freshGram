@@ -1128,6 +1128,36 @@ void AyuSettings::setHideFastShare(bool val) {
 	save();
 }
 
+void AyuSettings::setHideMedia(bool val) {
+	if (_hideMedia.current() == val) return;
+	_hideMedia = val;
+	save();
+}
+
+void AyuSettings::setHideStickers(bool val) {
+	if (_hideStickers.current() == val) return;
+	_hideStickers = val;
+	save();
+}
+
+void AyuSettings::setHideHtmlWidgets(bool val) {
+	if (_hideHtmlWidgets.current() == val) return;
+	_hideHtmlWidgets = val;
+	save();
+}
+
+void AyuSettings::setHideMarkdownMessages(bool val) {
+	if (_hideMarkdownMessages.current() == val) return;
+	_hideMarkdownMessages = val;
+	save();
+}
+
+void AyuSettings::setHideCustomEmoji(bool val) {
+	if (_hideCustomEmoji.current() == val) return;
+	_hideCustomEmoji = val;
+	save();
+}
+
 void AyuSettings::setReplaceBottomInfoWithIcons(bool val) {
 	if (_replaceBottomInfoWithIcons.current() == val) return;
 	_replaceBottomInfoWithIcons = val;
@@ -2019,6 +2049,11 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"appIcon", s._appIcon.current()},
 		{"simpleQuotesAndReplies", s._simpleQuotesAndReplies.current()},
 		{"hideFastShare", s._hideFastShare.current()},
+		{"hideMedia", s._hideMedia.current()},
+		{"hideStickers", s._hideStickers.current()},
+		{"hideHtmlWidgets", s._hideHtmlWidgets.current()},
+		{"hideMarkdownMessages", s._hideMarkdownMessages.current()},
+		{"hideCustomEmoji", s._hideCustomEmoji.current()},
 		{"replaceBottomInfoWithIcons", s._replaceBottomInfoWithIcons.current()},
 		{"deletedMark", s._deletedMark.current()},
 		{"editedMark", s._editedMark.current()},
@@ -2217,6 +2252,11 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._appIcon = j.value("appIcon", defaults._appIcon.current());
 	s._simpleQuotesAndReplies = j.value("simpleQuotesAndReplies", defaults._simpleQuotesAndReplies.current());
 	s._hideFastShare = j.value("hideFastShare", defaults._hideFastShare.current());
+	s._hideMedia = j.value("hideMedia", defaults._hideMedia.current());
+	s._hideStickers = j.value("hideStickers", defaults._hideStickers.current());
+	s._hideHtmlWidgets = j.value("hideHtmlWidgets", defaults._hideHtmlWidgets.current());
+	s._hideMarkdownMessages = j.value("hideMarkdownMessages", defaults._hideMarkdownMessages.current());
+	s._hideCustomEmoji = j.value("hideCustomEmoji", defaults._hideCustomEmoji.current());
 	s._replaceBottomInfoWithIcons = j.value("replaceBottomInfoWithIcons", defaults._replaceBottomInfoWithIcons.current());
 	s._deletedMark = j.value("deletedMark", defaults._deletedMark.current());
 	s._editedMark = j.value("editedMark", defaults._editedMark.current());

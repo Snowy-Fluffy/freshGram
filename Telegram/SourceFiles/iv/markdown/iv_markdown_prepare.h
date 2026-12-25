@@ -847,6 +847,7 @@ struct NativeInstantViewPrepareRequest {
 	bool editMode = false;
 	bool unsupportedBlockNotices = false;
 	bool disableButtons = false;
+	bool plainEmoji = false;
 };
 
 struct PreparedTextReplacement {

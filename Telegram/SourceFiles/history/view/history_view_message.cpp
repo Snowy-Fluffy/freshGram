@@ -7592,7 +7592,9 @@ bool Message::hasVisibleText() const {
 	const auto media = this->media();
 	if (hasRichPage()) {
 		return !media || !media->hideMessageText();
-	} else if (textItem->emptyText() && !unavailableReasonShown()) {
+	} else if (textItem->emptyText()
+		&& !unavailableReasonShown()
+		&& !hiddenContentShown()) {
 		if (const auto media = textItem->media()) {
 			return media->storyExpired() || media->storyUnsupported();
 		}
@@ -7622,7 +7624,9 @@ void Message::refreshInfoSkipBlock(HistoryItem *textItem) {
 	const auto media = this->media();
 	const auto hasTextSkipBlock = [&] {
 		if (!textItem
-			|| (textItem->_text.empty() && !unavailableReasonShown())) {
+			|| (textItem->_text.empty()
+				&& !unavailableReasonShown()
+				&& !hiddenContentShown())) {
 			if (const auto media = data()->media()) {
 				return media->storyExpired() || media->storyUnsupported();
 			}

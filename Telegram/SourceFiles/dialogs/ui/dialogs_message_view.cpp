@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/dialogs_message_view.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
 
 #include "core/ui_integration.h"
@@ -98,7 +99,7 @@ namespace Dialogs::Ui {
 
 TextWithEntities DialogsPreviewText(TextWithEntities text) {
 	auto result = Ui::Text::Filtered(
-		std::move(text),
+		FreshHidden::FilterEmoji(std::move(text)),
 		{
 			EntityType::Pre,
 			EntityType::Code,
@@ -156,6 +157,7 @@ bool MessageView::prepared(
 	return (_textCachedFor == item.get())
 		&& (_unreadMedia == item->isUnreadMedia())
 		&& (_spoilered == AyuFeatures::StreamerMode::spoilersActive())
+		&& (_hiddenState == FreshHidden::State())
 		&& (!_quoteTargetMissing || !QuoteTargetLoaded(item))
 		&& ((!forum && !monoforum)
 			|| (_topics
@@ -171,6 +173,7 @@ void MessageView::prepare(
 		Fn<void()> customEmojiRepaint,
 		ToPreviewOptions options) {
 	const auto spoilered = AyuFeatures::StreamerMode::spoilersActive();
+	const auto hiddenState = FreshHidden::State();
 	if (!forum && !monoforum) {
 		_topics = nullptr;
 	} else if (!_topics
@@ -191,11 +194,13 @@ void MessageView::prepare(
 	}
 	if (_textCachedFor == item.get()
 		&& _spoilered == spoilered
+		&& _hiddenState == hiddenState
 		&& (!_quoteTargetMissing || !QuoteTargetLoaded(item))) {
 		_unreadMedia = item->isUnreadMedia();
 		return;
 	}
 	_spoilered = spoilered;
+	_hiddenState = hiddenState;
 	options.existing = &_imagesCache;
 	options.ignoreTopic = true;
 	options.spoilerLoginCode = true;

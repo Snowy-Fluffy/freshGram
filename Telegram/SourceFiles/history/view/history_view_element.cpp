@@ -84,6 +84,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_groups.h"
 #include "ui/chat/message_bubble.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "styles/style_ayu_styles.h"
@@ -1901,12 +1902,30 @@ void Element::refreshMedia(Element *replacing) {
 		_media = nullptr;
 		return;
 	}
+	const auto resetText = [&] {
+		_text = Ui::Text::String(st::msgMinWidth);
+		invalidateTextSizeCache();
+	};
+	if (hiddenContentShown()) {
+		_flags &= ~Flag::HiddenContentShown;
+		resetText();
+	}
+	const auto hideContent = [&] {
+		_media = nullptr;
+		_flags |= Flag::HiddenContentShown;
+		resetText();
+	};
 	if (const auto media = item->media()) {
 		if (media->canBeGrouped()) {
 			if (const auto group = history()->owner().groups().find(item)) {
 				if (group->items.front() != item) {
 					_media = nullptr;
 					_flags |= Flag::HiddenByGroup;
+				} else if (!FreshHidden::Notice(media).isEmpty()) {
+					hideContent();
+					if (!pendingResize()) {
+						history()->owner().requestViewResize(this);
+					}
 				} else {
 					_media = std::make_unique<GroupedMedia>(
 						this,
@@ -1918,7 +1937,13 @@ void Element::refreshMedia(Element *replacing) {
 				return;
 			}
 		}
-		_media = media->createView(this, replacing);
+		if (!FreshHidden::Notice(media).isEmpty()) {
+			hideContent();
+		} else if (FreshHidden::Hides(media)) {
+			_media = nullptr;
+		} else {
+			_media = media->createView(this, replacing);
+		}
 	} else if (item->Has<HistoryServiceGramTransfer>()) {
 		_media = CreateGramTransferMedia(this, replacing);
 	} else if (item->showSimilarChannels()) {
@@ -1935,7 +1960,9 @@ void Element::refreshMedia(Element *replacing) {
 		const auto emoji = isolatedEmoji();
 		const auto emojiStickers = &history()->session().emojiStickersPack();
 		const auto skipPremiumEffect = false;
-		if (const auto sticker = emojiStickers->stickerForEmoji(emoji)) {
+		if (const auto sticker = FreshHidden::CustomEmojiHidden()
+			? decltype(emojiStickers->stickerForEmoji(emoji))()
+			: emojiStickers->stickerForEmoji(emoji)) {
 			auto content = std::make_unique<Sticker>(
 				this,
 				sticker.document,
@@ -2338,6 +2365,7 @@ void Element::validateText() {
 				richLimits),
 			.unsupportedBlockNotices = true,
 			.disableButtons = _textItem->hideLinks(),
+			.plainEmoji = FreshHidden::CustomEmojiHidden(),
 		});
 		if (!prepared.supported()) {
 			clearRichPage();
@@ -2428,6 +2456,35 @@ void Element::validateText() {
 		_flags &= ~Flag::SummaryShown;
 	}
 
+	if (hiddenContentShown()) {
+		_textItem = item;
+		const auto group = history()->owner().groups().find(item);
+		if (group) {
+			const auto i = ranges::find_if(group->items, [](
+					not_null<HistoryItem*> part) {
+				return !part->emptyText();
+			});
+			if (i != end(group->items)) {
+				_textItem = *i;
+			}
+		}
+		if (_text.isEmpty() || summaryShownChanged || unavailableReasonShown()) {
+			// WHY: the notice goes last, so that quote offsets in the caption stay right.
+			auto text = _textItem->translatedTextWithLocalEntities();
+			if (!text.empty()) {
+				text.append('\n');
+			}
+			const auto media = item->media();
+			setTextWithLinks(text.append(tr::italic((group && group->items.size() > 1)
+				? tr::fresh_HiddenAlbum(tr::now)
+				: media
+				? FreshHidden::Notice(media)
+				: QString())));
+		}
+		clearRichPage();
+		return;
+	}
+
 	if (!_textItem) {
 		if (!_text.isEmpty()) {
 			setTextWithLinks({});
@@ -2470,7 +2527,7 @@ void Element::validateText() {
 	} else {
 		setTextWithLinks(_textItem->translatedTextWithLocalEntities());
 	}
-	ensureRichPage((_flags & Flag::ServiceMessage)
+	ensureRichPage(((_flags & Flag::ServiceMessage) || FreshHidden::RichHidden())
 		? nullptr
 		: _textItem->translatedRichPage());
 }
@@ -2495,7 +2552,11 @@ void Element::setTextWithLinks(
 		const auto item = data();
 		const auto &options = Ui::ItemTextOptions(item);
 		clearSpecialOnlyEmoji();
-		_text.setMarkedText(st::messageTextStyle, text, options, context);
+		_text.setMarkedText(
+			st::messageTextStyle,
+			FreshHidden::FilterEmoji(text),
+			options,
+			context);
 		if (!item->_text.empty() && _text.isEmpty()){
 			// If server has allowed some text that we've trim-ed entirely,
 			// just replace it with something so that UI won't look buggy.

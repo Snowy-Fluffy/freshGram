@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_polls.h"
 
 #include "ayu/ayu_settings.h"
+#include "ayu/features/hidden_content/hidden_content.h"
 
 
 namespace HistoryView {
@@ -471,7 +472,7 @@ void Reply::update(
 		: TextWithEntities();
 	_text.setMarkedText(
 		st::defaultTextStyle,
-		text,
+		FreshHidden::FilterEmoji(text),
 		_multiline ? Ui::ItemTextDefaultOptions() : Ui::DialogTextOptions(),
 		helper.context());
 	if (view->context() == Context::MediaEditor) {

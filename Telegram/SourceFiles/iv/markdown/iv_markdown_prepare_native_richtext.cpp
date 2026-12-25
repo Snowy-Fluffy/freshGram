@@ -291,17 +291,33 @@ void RememberCanonicalInlineFormula(
 	return result;
 }
 
+[[nodiscard]] TextWithEntities WithPlainEmoji(TextWithEntities text) {
+	text.entities.erase(ranges::remove_if(text.entities, [&](
+			const EntityInText &entity) {
+		return (entity.type() == EntityType::CustomEmoji)
+			&& entity.data().toULongLong()
+			&& QStringView(text.text).mid(
+				entity.offset(),
+				entity.length()) != u"@"_q;
+	}), text.entities.end());
+	return text;
+}
+
 void AppendCanonicalNativeIvRichText(
 		const Iv::RichPage::RichText &text,
 		PreparedIvRichText *result,
 		NativeIvPrepareState *state,
 		NativeIvRichTextContext context) {
+	const auto plain = state->plainEmoji
+		? std::make_optional(WithPlainEmoji(text.text))
+		: std::nullopt;
+	const auto &initial = plain ? *plain : text.text;
 	auto disabled = std::optional<TextWithEntities>();
 	if (state->disableButtons) {
-		disabled = WithDisabledInlineButtons(text.text);
+		disabled = WithDisabledInlineButtons(initial);
 		state->buttonsDisabled |= disabled.has_value();
 	}
-	const auto &canonical = disabled ? *disabled : text.text;
+	const auto &canonical = disabled ? *disabled : initial;
 	// A link-styled inline button stops being an object here: its normalized
 	// label becomes real characters of this text and, when it is actionable,
 	// one ordinary rich-page link over exactly those characters. The label's

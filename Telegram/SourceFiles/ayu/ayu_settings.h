@@ -411,6 +411,11 @@ public:
 	[[nodiscard]] const QString &appIcon() const { return _appIcon.current(); }
 	[[nodiscard]] bool simpleQuotesAndReplies() const { return _simpleQuotesAndReplies.current(); }
 	[[nodiscard]] bool hideFastShare() const { return _hideFastShare.current(); }
+	[[nodiscard]] bool hideMedia() const { return _hideMedia.current(); }
+	[[nodiscard]] bool hideStickers() const { return _hideStickers.current(); }
+	[[nodiscard]] bool hideHtmlWidgets() const { return _hideHtmlWidgets.current(); }
+	[[nodiscard]] bool hideMarkdownMessages() const { return _hideMarkdownMessages.current(); }
+	[[nodiscard]] bool hideCustomEmoji() const { return _hideCustomEmoji.current(); }
 	[[nodiscard]] bool replaceBottomInfoWithIcons() const { return _replaceBottomInfoWithIcons.current(); }
 	[[nodiscard]] const QString &deletedMark() const { return _deletedMark.current(); }
 	[[nodiscard]] const QString &editedMark() const { return _editedMark.current(); }
@@ -603,6 +608,11 @@ public:
 	void setAppIcon(const QString &val);
 	void setSimpleQuotesAndReplies(bool val);
 	void setHideFastShare(bool val);
+	void setHideMedia(bool val);
+	void setHideStickers(bool val);
+	void setHideHtmlWidgets(bool val);
+	void setHideMarkdownMessages(bool val);
+	void setHideCustomEmoji(bool val);
 	void setReplaceBottomInfoWithIcons(bool val);
 	void setDeletedMark(const QString &val);
 	void setEditedMark(const QString &val);
@@ -791,7 +801,17 @@ public:
 	[[nodiscard]] rpl::producer<bool> simpleQuotesAndRepliesValue() const { return _simpleQuotesAndReplies.value(); }
 	[[nodiscard]] rpl::producer<bool> simpleQuotesAndRepliesChanges() const { return _simpleQuotesAndReplies.changes(); }
 	[[nodiscard]] rpl::producer<bool> hideFastShareValue() const { return _hideFastShare.value(); }
+	[[nodiscard]] rpl::producer<bool> hideMediaValue() const { return _hideMedia.value(); }
+	[[nodiscard]] rpl::producer<bool> hideStickersValue() const { return _hideStickers.value(); }
+	[[nodiscard]] rpl::producer<bool> hideHtmlWidgetsValue() const { return _hideHtmlWidgets.value(); }
+	[[nodiscard]] rpl::producer<bool> hideMarkdownMessagesValue() const { return _hideMarkdownMessages.value(); }
+	[[nodiscard]] rpl::producer<bool> hideCustomEmojiValue() const { return _hideCustomEmoji.value(); }
 	[[nodiscard]] rpl::producer<bool> hideFastShareChanges() const { return _hideFastShare.changes(); }
+	[[nodiscard]] rpl::producer<bool> hideMediaChanges() const { return _hideMedia.changes(); }
+	[[nodiscard]] rpl::producer<bool> hideStickersChanges() const { return _hideStickers.changes(); }
+	[[nodiscard]] rpl::producer<bool> hideHtmlWidgetsChanges() const { return _hideHtmlWidgets.changes(); }
+	[[nodiscard]] rpl::producer<bool> hideMarkdownMessagesChanges() const { return _hideMarkdownMessages.changes(); }
+	[[nodiscard]] rpl::producer<bool> hideCustomEmojiChanges() const { return _hideCustomEmoji.changes(); }
 	[[nodiscard]] rpl::producer<bool> replaceBottomInfoWithIconsValue() const { return _replaceBottomInfoWithIcons.value(); }
 	[[nodiscard]] rpl::producer<bool> replaceBottomInfoWithIconsChanges() const { return _replaceBottomInfoWithIcons.changes(); }
 	[[nodiscard]] rpl::producer<QString> deletedMarkValue() const { return _deletedMark.value(); }
@@ -1029,6 +1049,11 @@ private:
 	rpl::variable<QString> _appIcon;
 	rpl::variable<bool> _simpleQuotesAndReplies = false;
 	rpl::variable<bool> _hideFastShare = false;
+	rpl::variable<bool> _hideMedia = false;
+	rpl::variable<bool> _hideStickers = false;
+	rpl::variable<bool> _hideHtmlWidgets = false;
+	rpl::variable<bool> _hideMarkdownMessages = false;
+	rpl::variable<bool> _hideCustomEmoji = false;
 	rpl::variable<bool> _replaceBottomInfoWithIcons = true;
 	rpl::variable<QString> _deletedMark = QString::fromUtf8("🧹");
 	rpl::variable<QString> _editedMark;

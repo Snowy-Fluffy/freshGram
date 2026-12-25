@@ -37,6 +37,45 @@ struct PreviewState {
 	MessagePreview *widget = nullptr;
 };
 
+void BuildHiddenContent(SectionBuilder &builder, AyuSectionBuilder &ayu) {
+	builder.addSubsectionTitle(tr::fresh_HiddenContent());
+
+	ayu.addSettingToggle({
+		.id = u"ayu/hideMedia"_q,
+		.title = tr::fresh_HideMedia(),
+		.getter = &AyuSettings::hideMedia,
+		.setter = &AyuSettings::setHideMedia,
+	});
+	ayu.addSettingToggle({
+		.id = u"ayu/hideStickers"_q,
+		.title = tr::fresh_HideStickers(),
+		.getter = &AyuSettings::hideStickers,
+		.setter = &AyuSettings::setHideStickers,
+	});
+	ayu.addSettingToggle({
+		.id = u"ayu/hideHtmlWidgets"_q,
+		.title = tr::fresh_HideHtmlWidgets(),
+		.getter = &AyuSettings::hideHtmlWidgets,
+		.setter = &AyuSettings::setHideHtmlWidgets,
+	});
+	ayu.addSettingToggle({
+		.id = u"ayu/hideMarkdownMessages"_q,
+		.title = tr::fresh_HideMarkdownMessages(),
+		.getter = &AyuSettings::hideMarkdownMessages,
+		.setter = &AyuSettings::setHideMarkdownMessages,
+	});
+	ayu.addSettingToggle({
+		.id = u"ayu/hideCustomEmoji"_q,
+		.title = tr::fresh_HideCustomEmoji(),
+		.getter = &AyuSettings::hideCustomEmoji,
+		.setter = &AyuSettings::setHideCustomEmoji,
+	});
+
+	builder.addSkip();
+	builder.addDividerText(tr::fresh_HiddenContentAbout());
+	builder.addSkip();
+}
+
 void BuildStickersAndEmoji(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	builder.addSubsectionTitle(tr::lng_settings_stickers_emoji());
 
@@ -555,6 +594,7 @@ const auto kMeta = BuildHelper({
 	const auto previewState = std::make_shared<PreviewState>();
 
 	builder.addSkip();
+	BuildHiddenContent(builder, ayu);
 	BuildStickersAndEmoji(builder, ayu);
 	BuildGroupsAndChannels(builder, ayu);
 	BuildMarks(builder, ayu, previewState);

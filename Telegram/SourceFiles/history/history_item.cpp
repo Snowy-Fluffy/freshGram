@@ -98,6 +98,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/data/messages_storage.h"
 #include "ayu/utils/ayu_mapper.h"
 #include "ayu/features/filters/filters_controller.h"
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "ui/emoji_config.h"
@@ -5344,6 +5345,9 @@ TextWithEntities HistoryItem::notificationText(
 ItemPreview HistoryItem::toPreview(ToPreviewOptions options) const {
 	if (FiltersController::filtered(const_cast<HistoryItem*>(this))) {
 		return {};
+	}
+	if (FreshHidden::MediaHidden()) {
+		options.generateImages = false;
 	}
 
 	if (isService()) {

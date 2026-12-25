@@ -110,6 +110,7 @@ namespace Test {
 #include "ayu/ayu_settings.h"
 #include "ayu/data/kept_dialogs.h"
 #include "ayu/data/known_users.h"
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
 #include "ayu/secret/secret_bridge.h"
 #include "ayu/data/messages_storage.h"
@@ -409,8 +410,11 @@ Session::Session(not_null<Main::Session*> session)
 	setupMigrationViewer();
 	setupChannelLeavingViewer();
 	FreshKept::setup(this, _lifetime);
-	AyuFeatures::StreamerMode::spoilersActiveValue(
-	) | rpl::skip(1) | rpl::on_next([=] {
+	rpl::merge(
+		AyuFeatures::StreamerMode::spoilersActiveValue(
+		) | rpl::skip(1) | rpl::to_empty,
+		FreshHidden::Changes()
+	) | rpl::on_next([=] {
 		auto items = std::vector<not_null<const HistoryItem*>>();
 		items.reserve(_views.size());
 		for (const auto &[item, views] : _views) {

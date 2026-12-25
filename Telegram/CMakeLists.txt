@@ -184,6 +184,8 @@ set(ayugram_files
         ayu/features/deleted_comments/deleted_comments.cpp
         ayu/features/deleted_comments/deleted_comments.h
         ayu/features/fake_passcode/fake_passcode.cpp
+        ayu/features/hidden_content/hidden_content.cpp
+        ayu/features/hidden_content/hidden_content.h
         ayu/features/plugins/plugins_action_log.cpp
         ayu/features/plugins/plugins_action_log.h
         ayu/features/plugins/plugins_control.cpp

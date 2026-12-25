@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_media_types.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
 #include "api/api_sending.h"
 #include "api/api_transcribes.h"
@@ -932,7 +933,7 @@ bool MediaPhoto::canBeGrouped() const {
 }
 
 bool MediaPhoto::hasReplyPreview() const {
-	return !_photo->isNull();
+	return !_photo->isNull() && !FreshHidden::Hides(this);
 }
 
 Image *MediaPhoto::replyPreview() const {
@@ -1203,7 +1204,7 @@ bool MediaFile::canBeGrouped() const {
 }
 
 bool MediaFile::hasReplyPreview() const {
-	return _document->hasThumbnail();
+	return _document->hasThumbnail() && !FreshHidden::Hides(this);
 }
 
 Image *MediaFile::replyPreview() const {
@@ -2070,6 +2071,9 @@ Storage::SharedMediaTypesMask MediaWebPage::sharedMediaTypes() const {
 }
 
 bool MediaWebPage::hasReplyPreview() const {
+	if (FreshHidden::Hides(this)) {
+		return false;
+	}
 	if (const auto document = MediaWebPage::document()) {
 		return document->hasThumbnail()
 			&& !document->isPatternWallPaper();

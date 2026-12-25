@@ -192,6 +192,7 @@ NativeInstantViewPrepareResult TryPrepareNativeInstantView(
 	state.editMode = request.editMode;
 	state.unsupportedBlockNotices = request.unsupportedBlockNotices;
 	state.disableButtons = request.disableButtons;
+	state.plainEmoji = request.plainEmoji;
 	const auto finish = [&](NativeInstantViewPrepareResultKind kind, QString reason) {
 		state.result.debug.prepareMs = int(timer.elapsed());
 		return NativeInstantViewPrepareResult{
