@@ -238,12 +238,18 @@ void BuildAppearance(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 
 	if (settings->designStyle()
 		!= int(AyuUiSettings::DesignStyle::Telegram)) {
-		ayu.addSettingToggle({
+		ayu.addToggle({
 			.id = u"ayu/materialSwitches"_q,
 			.altIds = { u"ayu/newSwitchStyle"_q },
 			.title = tr::ayu_MaterialSwitches(),
-			.getter = &AyuSettings::materialSwitches,
-			.setter = &AyuSettings::setMaterialSwitches,
+			.getter = [=] { return settings->materialSwitches(); },
+			.setter = [=](bool enabled) {
+				AyuSettings::getInstance().setMaterialSwitches(enabled);
+				if (settings->designStyle()
+					== int(AyuUiSettings::DesignStyle::Fagram)) {
+					ShowRestartPrompt(iconsController);
+				}
+			},
 		});
 	}
 	ayu.addSettingToggle({

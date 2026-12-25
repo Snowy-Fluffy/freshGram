@@ -24,8 +24,10 @@ namespace Ui {
 namespace {
 
 [[nodiscard]] bool Md3Switch() {
-	return AyuUiSettings::designStyle()
-		== AyuUiSettings::DesignStyle::Fagram;
+	static const auto result = AyuUiSettings::isMaterialSwitches()
+		&& (AyuUiSettings::designStyle()
+			== AyuUiSettings::DesignStyle::Fagram);
+	return result;
 }
 
 int SwitchShift(not_null<const style::Toggle *> st) {
