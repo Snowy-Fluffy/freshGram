@@ -620,6 +620,7 @@ private:
 	void updateTranslateActive();
 	void initDiscardRichDraftButton();
 	void updateDiscardRichDraftVisibility();
+	[[nodiscard]] int topButtonsLeft() const;
 	void updateDiscardRichDraftGeometry();
 	[[nodiscard]] bool canSendAiComposeDirect() const;
 	[[nodiscard]] bool canRewriteWithAiStyle() const;

@@ -1403,6 +1403,7 @@ ComposeControls::ComposeControls(
 				updateControlsGeometry(_wrap->size());
 			} else if (_scheduled && !hasScheduled) {
 				_scheduled = nullptr;
+				updateControlsGeometry(_wrap->size());
 			}
 		}, _wrap->lifetime());
 	}
@@ -1490,7 +1491,7 @@ ComposeControls::ComposeControls(
 				updateControlsGeometry(_wrap->size());
 			} else if (_botKeyboardHide && !has) {
 				_botKeyboardHide = nullptr;
-				_tabbedSelectorToggle->show();
+				SWITCH_BUTTON(_tabbedSelectorToggle, AyuSettings::getInstance().showEmojiButtonInMessageField());
 				updateControlsGeometry(_wrap->size());
 			}
 		}, _wrap->lifetime());
@@ -3142,6 +3143,7 @@ void ComposeControls::init() {
 	) | rpl::on_next([=](bool can) {
 		updateFieldVisibility();
 		updateSendButtonType();
+		updateControlsVisibility();
 		updateControlsGeometry(_wrap->size());
 		const auto key = _draftHeldWithoutField;
 		if (can && key && key == draftKeyCurrent()) {
@@ -5719,15 +5721,22 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 	const auto giftToUser = _giftToUser
 		&& !_giftToUser->isHidden();
 	const auto translateShown = _translate && !_translate->isHidden();
+	const auto attachShown = _replaceMedia
+		|| (_attachToggle && settings.showAttachButtonInMessageField());
+	const auto attachWidth = !attachShown
+		? 0
+		: _attachToggle
+		? _attachToggle->width()
+		: _replaceMedia->width();
 	const auto fieldWidth = size.width()
 		- (commentsShown
 			? (_commentsShown->width() + _st.commentsSkip)
 			: 0)
-		- (((_attachToggle && settings.showAttachButtonInMessageField()) || _sendAs) ? _st.padding.left() : _st.fieldLeft)
+		- ((attachShown || _sendAs) ? _st.padding.left() : _st.fieldLeft)
 		- (_botMenu
 			? (st::historyBotMenuSkip + _botMenu->width())
 			: 0)
-		- (_attachToggle && settings.showAttachButtonInMessageField() ? _attachToggle->width() : 0)
+		- attachWidth
 		- (_sendAs ? _sendAs->width() : 0)
 		- _st.padding.right()
 		- _send->width()
@@ -5783,7 +5792,7 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		_commentsShown->moveToLeft(left, buttonsTop);
 		left += _commentsShown->width() + _st.commentsSkip;
 	}
-	left += (_attachToggle || _sendAs) ? _st.padding.left() : _st.fieldLeft;
+	left += (attachShown || _sendAs) ? _st.padding.left() : _st.fieldLeft;
 	if (_botMenu) {
 		const auto skip = st::historyBotMenuSkip;
 		_botMenu->moveToLeft(left + skip, buttonsTop + skip);
@@ -5792,10 +5801,10 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 	if (_replaceMedia) {
 		_replaceMedia->moveToLeft(left, buttonsTop);
 	}
-	if (_attachToggle && settings.showAttachButtonInMessageField()) {
+	if (_attachToggle && attachShown) {
 		_attachToggle->moveToLeft(left, buttonsTop);
-		left += _attachToggle->width();
 	}
+	left += attachWidth;
 	if (_sendAs) {
 		_sendAs->moveToLeft(left, buttonsTop);
 		left += _sendAs->width();
@@ -6042,6 +6051,15 @@ void ComposeControls::updateDiscardRichDraftVisibility() {
 	updateDiscardRichDraftGeometry();
 }
 
+int ComposeControls::topButtonsLeft(int withoutAttach) const {
+	const auto &settings = AyuSettings::getInstance();
+	return !_attachToggle
+		? withoutAttach
+		: (settings.showAttachButtonInMessageField() || _replaceMedia)
+		? _attachToggle->x()
+		: (_field->x() + _field->width());
+}
+
 void ComposeControls::updateDiscardRichDraftGeometry() {
 	if (_discardRichDraft->isHidden()) {
 		return;
@@ -6049,9 +6067,7 @@ void ComposeControls::updateDiscardRichDraftGeometry() {
 	const auto width = _attachToggle
 		? _attachToggle->width()
 		: _discardRichDraft->width();
-	const auto left = _attachToggle
-		? _attachToggle->x()
-		: _richDraftPreview->x();
+	const auto left = topButtonsLeft(_richDraftPreview->x());
 	const auto x = left + (width - _discardRichDraft->width()) / 2;
 	const auto y = _richDraftPreview->y()
 		+ st::historyAiComposeButtonPosition.y();
@@ -6062,7 +6078,7 @@ void ComposeControls::updateAiButtonGeometry() {
 	if (_aiButton->isHidden()) {
 		return;
 	}
-	const auto anchorLeft = _attachToggle ? _attachToggle->x() : _field->x();
+	const auto anchorLeft = topButtonsLeft(_field->x());
 	const auto x = anchorLeft - st::historyAiComposeButtonPosition.x();
 	const auto y = _field->y() + st::historyAiComposeButtonPosition.y();
 	_aiButton->move(x, y);
@@ -6096,7 +6112,7 @@ void ComposeControls::updateSendAsFileGeometry() {
 	if (!_sendAsFile || _sendAsFile->isHidden()) {
 		return;
 	}
-	const auto anchorLeft = _attachToggle ? _attachToggle->x() : _field->x();
+	const auto anchorLeft = topButtonsLeft(_field->x());
 	const auto x = anchorLeft - st::historyAiComposeButtonPosition.x();
 	const auto y = _field->y() + st::historyAiComposeButtonPosition.y();
 	_sendAsFile->move(x, y);

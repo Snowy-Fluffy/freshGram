@@ -448,6 +448,7 @@ private:
 	void updateTranslateActive();
 	void initDiscardRichDraftButton();
 	void updateDiscardRichDraftVisibility();
+	[[nodiscard]] int topButtonsLeft(int withoutAttach) const;
 	void updateDiscardRichDraftGeometry();
 	void setupSendMenu(
 		not_null<Ui::RpWidget*> button,

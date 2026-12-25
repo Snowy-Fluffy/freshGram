@@ -680,7 +680,7 @@ HistoryWidget::HistoryWidget(
 	_fieldCharsCountManager.limitExceeds(
 	) | rpl::on_next([=] {
 		const auto &settings = AyuSettings::getInstance();
-		const auto hide = _fieldCharsCountManager.isLimitExceeded();
+		const auto hide = _editMsgId || hideExtraButtons();
 		if (_silent) {
 			_silent->setVisible(!hide);
 		}
@@ -4838,7 +4838,10 @@ void HistoryWidget::updateControlsVisibility() {
 				_botStart->setText(tr::lng_bot_start(tr::now).toUpper());
 			}
 		}
-		_kbShown = false;
+		if (_kbShown) {
+			_kbShown = false;
+			_kbReplyTo = nullptr;
+		}
 		if (_autocomplete) {
 			_autocomplete->hide();
 		}
@@ -4933,8 +4936,8 @@ void HistoryWidget::updateControlsVisibility() {
 		}
 		if (_kbShown) {
 			_kbScroll->show();
-			_tabbedSelectorToggle->hide();
 			showKeyboardHideButton();
+			SWITCH_BUTTON(_tabbedSelectorToggle, _botKeyboardHide->isHidden() && settings.showEmojiButtonInMessageField());
 			_botKeyboardShow->hide();
 			_botCommandStart->hide();
 		} else if (_kbReplyTo) {
@@ -8061,7 +8064,7 @@ void HistoryWidget::toggleKeyboard(bool manual) {
 		_botKeyboardHide->hide();
 		_botKeyboardShow->hide();
 		if (fieldEnabled) {
-			SWITCH_BUTTON(_botCommandStart, settings.showCommandsButtonInMessageField());
+			SWITCH_BUTTON(_botCommandStart, _cmdStartShown && settings.showCommandsButtonInMessageField());
 		}
 		_kbScroll->hide();
 		_kbShown = false;
@@ -8451,13 +8454,19 @@ void HistoryWidget::updateDiscardRichDraftVisibility() {
 	updateDiscardRichDraftGeometry();
 }
 
+int HistoryWidget::topButtonsLeft() const {
+	const auto &settings = AyuSettings::getInstance();
+	return (settings.showAttachButtonInMessageField() || _replaceMedia)
+		? _attachToggle->x()
+		: (_field->x() + _field->width());
+}
+
 void HistoryWidget::updateDiscardRichDraftGeometry() {
 	if (_discardRichDraft->isHidden()) {
 		return;
 	}
-	const auto anchor = _attachToggle->geometry();
-	const auto x = anchor.x()
-		+ (anchor.width() - _discardRichDraft->width()) / 2;
+	const auto x = topButtonsLeft()
+		+ (_attachToggle->width() - _discardRichDraft->width()) / 2;
 	const auto y = _richDraftPreview->y()
 		+ st::historyAiComposeButtonPosition.y();
 	_discardRichDraft->move(x, y);
@@ -8467,7 +8476,7 @@ void HistoryWidget::updateAiButtonGeometry() {
 	if (_aiButton->isHidden()) {
 		return;
 	}
-	const auto x = _attachToggle->x() - st::historyAiComposeButtonPosition.x();
+	const auto x = topButtonsLeft() - st::historyAiComposeButtonPosition.x();
 	const auto y = _field->y() + st::historyAiComposeButtonPosition.y();
 	_aiButton->move(x, y);
 	if (_aiTooltipManager) {
@@ -8496,7 +8505,7 @@ void HistoryWidget::updateSendAsFileGeometry() {
 	if (_sendAsFile->isHidden()) {
 		return;
 	}
-	const auto x = _attachToggle->x() - st::historyAiComposeButtonPosition.x();
+	const auto x = topButtonsLeft() - st::historyAiComposeButtonPosition.x();
 	const auto y = _field->y() + st::historyAiComposeButtonPosition.y();
 	_sendAsFile->move(x, y);
 	if (_sendAsFileTooltipManager) {
@@ -8531,9 +8540,9 @@ void HistoryWidget::moveFieldControls() {
 	if (_replaceMedia) {
 		_replaceMedia->moveToLeft(left, buttonsBottom);
 	}
-	if (settings.showAttachButtonInMessageField()) {
+	if (settings.showAttachButtonInMessageField() || _replaceMedia) {
 		_attachToggle->moveToLeft(left, buttonsBottom);
-	left += _attachToggle->width();
+		left += _attachToggle->width();
 	}
 	if (_sendAs) {
 		_sendAs->moveToLeft(left, buttonsBottom);
@@ -8635,10 +8644,10 @@ void HistoryWidget::updateFieldSize() {
 
 	const auto kbShowShown = _history && !_kbShown && _keyboard->hasMarkup();
 	auto fieldWidth = width()
-		- (settings.showAttachButtonInMessageField() ? _attachToggle->width() : 0)
+		- ((settings.showAttachButtonInMessageField() || _replaceMedia) ? _attachToggle->width() : 0)
 		- st::historySendRight
 		- _send->width()
-		- (settings.showEmojiButtonInMessageField() ? _tabbedSelectorToggle->width() : 0);
+		- ((settings.showEmojiButtonInMessageField() || !_botKeyboardHide->isHidden()) ? _tabbedSelectorToggle->width() : 0);
 	if (_botMenu) {
 		fieldWidth -= st::historyBotMenuSkip + _botMenu->width();
 	}
@@ -10062,6 +10071,7 @@ void HistoryWidget::updateBotKeyboard(History *h, bool force) {
 	const auto controlsChanged = updateCmdStartShown();
 	if (!changed) {
 		if (controlsChanged) {
+			updateControlsVisibility();
 			updateControlsGeometry();
 		}
 		return;
@@ -10090,8 +10100,8 @@ void HistoryWidget::updateBotKeyboard(History *h, bool force) {
 			if (!_showAnimation) {
 				if (hasMarkup) {
 					_kbScroll->show();
-					_tabbedSelectorToggle->hide();
 					showKeyboardHideButton();
+					SWITCH_BUTTON(_tabbedSelectorToggle, _botKeyboardHide->isHidden() && settings.showEmojiButtonInMessageField());
 				} else {
 					_kbScroll->hide();
 					SWITCH_BUTTON(_tabbedSelectorToggle, settings.showEmojiButtonInMessageField());
@@ -10118,9 +10128,10 @@ void HistoryWidget::updateBotKeyboard(History *h, bool force) {
 		} else {
 			if (!_showAnimation) {
 				_kbScroll->hide();
-				SWITCH_BUTTON(_tabbedSelectorToggle, settings.showEmojiButtonInMessageField());
+				const auto canWrite = canWriteMessage();
+				SWITCH_BUTTON(_tabbedSelectorToggle, canWrite && settings.showEmojiButtonInMessageField());
 				_botKeyboardHide->hide();
-				_botKeyboardShow->show();
+				_botKeyboardShow->setVisible(canWrite);
 				_botCommandStart->hide();
 			}
 			_field->setMaxHeight(computeMaxFieldHeight());
@@ -10137,11 +10148,11 @@ void HistoryWidget::updateBotKeyboard(History *h, bool force) {
 	} else {
 		if (!_scroll->isHidden()) {
 			_kbScroll->hide();
-			//SWITCH_BUTTON(_tabbedSelectorToggle, settings.showEmojiButtonInMessageField);
-			_tabbedSelectorToggle->show();
+			const auto canWrite = canWriteMessage();
+			SWITCH_BUTTON(_tabbedSelectorToggle, canWrite && settings.showEmojiButtonInMessageField());
 			_botKeyboardHide->hide();
 			_botKeyboardShow->hide();
-			_botCommandStart->setVisible(!_editMsgId && settings.showCommandsButtonInMessageField());
+			_botCommandStart->setVisible(canWrite && _cmdStartShown && settings.showCommandsButtonInMessageField());
 		}
 		_field->setMaxHeight(computeMaxFieldHeight());
 		_kbShown = false;
