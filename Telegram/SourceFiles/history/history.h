@@ -144,6 +144,7 @@ public:
 
 	enum class ClearType {
 		Unload,
+		UnloadBeforeDestroy,
 		DeleteChat,
 		ClearHistory,
 	};
@@ -725,8 +726,8 @@ private:
 	bool _loadedAtBottom = true;
 	bool _freshKept = false;
 	TimeId _freshKeptTime = 0;
-
 	TimeId _freshSnapshotTime = 0;
+
 	std::optional<Data::Folder*> _folder;
 	Data::CommunityInfo *_communityInfo = nullptr;
 

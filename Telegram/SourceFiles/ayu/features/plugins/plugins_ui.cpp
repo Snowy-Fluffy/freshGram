@@ -408,7 +408,7 @@ void AddPluginAction(
 		const std::string &plugin,
 		const std::string &name) {
 	const auto colon = name.find(':');
-	const auto session = Core::App().activeAccount().maybeSession();
+	const auto session = Core::App().maybePrimarySession();
 	if (colon == std::string::npos || !session) {
 		return nullptr;
 	}

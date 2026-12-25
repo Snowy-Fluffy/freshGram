@@ -185,7 +185,8 @@ not_null<History*> Histories::findOrCreate(PeerId peerId) {
 
 void Histories::unloadAll() {
 	for (const auto &[peerId, history] : _map) {
-		history->clear(History::ClearType::Unload);
+		// WHY: views of secret and kept chats would outlive the messages.
+		history->clear(History::ClearType::UnloadBeforeDestroy);
 	}
 }
 

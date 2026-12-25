@@ -4679,6 +4679,8 @@ void History::clear(ClearType type, bool markEmpty) {
 	if (_freshKept && type == ClearType::Unload && !isEmpty()) {
 		return;
 	}
+	const auto unload = (type == ClearType::Unload)
+		|| (type == ClearType::UnloadBeforeDestroy);
 	_unreadBarView = nullptr;
 	_firstUnreadView = nullptr;
 	removeJoinedMessage();
@@ -4688,7 +4690,7 @@ void History::clear(ClearType type, bool markEmpty) {
 	blocks.clear();
 	owner().notifyHistoryUnloaded(this);
 	lastKeyboardInited = false;
-	if (type == ClearType::Unload) {
+	if (unload) {
 		_loadedAtTop = _loadedAtBottom = markEmpty;
 	} else {
 		// Leave the 'sending' messages in local messages.
