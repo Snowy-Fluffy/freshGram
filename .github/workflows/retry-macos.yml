@@ -2,7 +2,7 @@ name: Retry macOS libraries
 
 on:
   workflow_run:
-    workflows: ['Build macOS']
+    workflows: ['Build macOS', 'Release']
     types: [completed]
 
 permissions:
@@ -27,7 +27,7 @@ jobs:
       - name: Rerun the libraries that lost the disk
         run: |
           failed=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json jobs \
-            --jq '[.jobs[] | select(.name == "macOS libraries" and .conclusion == "failure")] | length')
+            --jq '[.jobs[] | select((.name | endswith("macOS libraries")) and .conclusion == "failure")] | length')
           if [ "$failed" = "0" ]; then
             echo "The failure is not in the libraries, nothing to retry."
             exit 0

@@ -1,0 +1,23 @@
+name: Check API credentials
+description: Fail early when the Telegram API credentials are not configured.
+
+inputs:
+  api-id:
+    description: Value of the API_ID secret
+    required: true
+  api-hash:
+    description: Value of the API_HASH secret
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        API_ID: ${{ inputs.api-id }}
+        API_HASH: ${{ inputs.api-hash }}
+      run: |
+        if [ -z "$API_ID" ] || [ -z "$API_HASH" ]; then
+          echo "::error::Repository secrets API_ID and API_HASH are required, see docs/api_credentials.md."
+          exit 1
+        fi

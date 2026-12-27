@@ -1,0 +1,194 @@
+name: Release
+
+# Prepare the full source once, build every platform from that archive, then
+# publish the archive and the binaries together. See .github/RELEASING.md.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v7.6.1 (created on publish if missing)
+        type: string
+        required: true
+      ref:
+        description: Branch or commit for a new tag, empty for the branch of this run
+        type: string
+        required: false
+      draft:
+        description: Keep the release as a draft
+        type: boolean
+        default: false
+      replace:
+        description: Overwrite the files of an already published release
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Prepare the full source
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      sha: ${{ steps.release.outputs.sha }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+    steps:
+      - name: Get the CI scripts
+        uses: actions/checkout@v7
+        with:
+          path: ci
+          sparse-checkout: .github
+
+      - name: Check API credentials
+        uses: ./ci/.github/actions/check-secrets
+        with:
+          api-id: ${{ secrets.API_ID }}
+          api-hash: ${{ secrets.API_HASH }}
+
+      - name: Resolve the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          REF: ${{ inputs.ref }}
+          REPLACE: ${{ inputs.replace }}
+          DEFAULT_SHA: ${{ github.sha }}
+        run: ci/.github/scripts/resolve-release.sh
+
+      - name: Clone
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.release.outputs.sha }}
+          path: freshGram
+          submodules: recursive
+
+      - name: Compare with the application version
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          app=$(awk '/^AppVersionStr /{print $2}' freshGram/Telegram/build/version)
+          base=${TAG#v}
+          base=${base%%-*}
+          if [ "$base" != "$app" ] && [[ "$base" != "$app".* ]]; then
+            echo "::warning::Tag $TAG differs from AppVersionStr $app in Telegram/build/version."
+          fi
+
+      - name: Create the full-source archive
+        run: python3 ci/.github/scripts/source_archive.py create freshGram "${{ steps.release.outputs.tag }}" full-source
+
+      - name: Upload the full source
+        uses: actions/upload-artifact@v7
+        with:
+          name: full-source
+          path: full-source/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          overwrite: true
+
+  environment:
+    name: Environment
+    needs: prepare
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build-env.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+
+  linux:
+    name: Linux
+    needs: [prepare, environment]
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/build-linux.yml
+    with:
+      release_tag: ${{ needs.prepare.outputs.tag }}
+      source_artifact: full-source
+    secrets: inherit
+
+  windows:
+    name: Windows
+    needs: prepare
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      release_tag: ${{ needs.prepare.outputs.tag }}
+      source_artifact: full-source
+    secrets: inherit
+
+  macos:
+    name: macOS
+    needs: prepare
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      release_tag: ${{ needs.prepare.outputs.tag }}
+      source_artifact: full-source
+    secrets: inherit
+
+  publish:
+    name: Publish the release
+    needs: [prepare, linux, windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Get the CI scripts
+        uses: actions/checkout@v7
+        with:
+          path: ci
+          sparse-checkout: .github
+
+      - name: Download the full source
+        uses: actions/download-artifact@v8
+        with:
+          name: full-source
+          path: release
+
+      - name: Download the binaries
+        uses: actions/download-artifact@v8
+        with:
+          pattern: freshGram-*
+          path: release
+          merge-multiple: true
+
+      - name: Verify and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          DRAFT: ${{ inputs.draft || false }}
+        run: ci/.github/scripts/publish-release.sh release
+
+      - name: Summary
+        run: |
+          {
+            echo "## Release ${{ needs.prepare.outputs.tag }}"
+            echo "[Open the releases page](${{ github.server_url }}/${{ github.repository }}/releases)"
+            echo '```'
+            find release -type f -printf '%s %f\n' | sort -k2
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  debug:
+    name: Debug packages
+    needs: [prepare, publish]
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/debug-packages.yml
+    with:
+      release_tag: ${{ needs.prepare.outputs.tag }}
+      ref: ${{ needs.prepare.outputs.sha }}

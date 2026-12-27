@@ -1,0 +1,19 @@
+name: Free up disk space on macOS
+description: Remove the toolchains the build does not use.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        df -h /
+        keep=$(readlink -f /Applications/Xcode.app || true)
+        for xcode in /Applications/Xcode_*.app; do
+          if [ "$(readlink -f "$xcode")" != "$keep" ]; then
+            sudo rm -rf "$xcode"
+          fi
+        done
+        sudo rm -rf /Library/Developer/CoreSimulator ~/Library/Developer/CoreSimulator || true
+        sudo rm -rf ~/Library/Android /Users/runner/Library/Android ~/.dotnet /usr/local/share/dotnet || true
+        sudo rm -rf ~/hostedtoolcache /Users/runner/hostedtoolcache || true
+        df -h /

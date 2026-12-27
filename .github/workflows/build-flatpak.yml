@@ -1,4 +1,6 @@
-name: Flatpak
+name: Build Flatpak
+
+# Rebuilds the x86_64 Flatpak of an existing release, without a new release.
 
 on:
   workflow_dispatch:
@@ -18,32 +20,34 @@ jobs:
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.event.inputs.release_tag }}
+      TAG: ${{ inputs.release_tag }}
 
     steps:
       - name: Clone
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release_tag }}
 
       - name: Download the Linux tarball
         run: |
           mkdir -p work/root
-          gh release download "$TAG" --pattern freshGram-linux-x86_64.tar.gz --dir work
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern freshGram-linux-x86_64.tar.gz --dir work
           tar -C work/root -xzf work/freshGram-linux-x86_64.tar.gz
 
       - name: Build the bundle
         run: Telegram/build/flatpak/build.sh work/root/usr dist/freshGram.flatpak
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
+          overwrite: true
           name: freshGram-flatpak
           path: dist/freshGram.flatpak
           retention-days: 7
 
       - name: Attach to the release
         run: |
-          gh release download "$TAG" --pattern SHA256SUMS --dir dist --clobber || true
-          touch dist/SHA256SUMS
+          gh release download "$TAG" --pattern SHA256SUMS --dir dist --clobber
           grep -v ' freshGram.flatpak$' dist/SHA256SUMS > dist/SHA256SUMS.new || true
           (cd dist && sha256sum freshGram.flatpak >> SHA256SUMS.new)
           mv dist/SHA256SUMS.new dist/SHA256SUMS

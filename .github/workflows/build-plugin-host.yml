@@ -204,6 +204,7 @@ jobs:
           else
             flags="$flags -D FGPL_HOST_ONLY=ON -D FGPL_BUILD_TESTS=OFF"
           fi
+          # shellcheck disable=SC2086 # the flags are meant to be split
           cmake -S Telegram/plugins_host -B build -G Ninja $flags
 
       - name: Build
