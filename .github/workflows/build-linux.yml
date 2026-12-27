@@ -123,7 +123,14 @@ jobs:
             echo "::error::Build environment deps-$IMAGE_REVISION is missing; run 'Build environment' for this ref."
             exit 1
           fi
-          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          # The image keeps the old expat of the Rocky base image, while its
+          # Python 3.12 needs a newer one. Upgrade it on top of the image.
+          docker build -t freshgram-build-env:local - <<EOF
+          FROM $image
+          USER root
+          RUN dnf -y upgrade expat && python3.12 -c 'import xml.parsers.expat'
+          EOF
+          echo "IMAGE=freshgram-build-env:local" >> "$GITHUB_ENV"
 
       - name: Restore compiler cache
         id: ccache

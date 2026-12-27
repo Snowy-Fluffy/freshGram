@@ -157,7 +157,11 @@ jobs:
           GIT_COMMITTER_NAME: github-actions
           GIT_COMMITTER_EMAIL: github-actions@users.noreply.github.com
           CL: ${{ matrix.arch == 'arm64' && format('/FI{0}\msvc-shim.h', runner.temp) || '' }}
-        run: freshGram\Telegram\build\prepare\win.bat silent
+        # Meson wraps cl in the ccache of Strawberry Perl when it is on PATH,
+        # which breaks its header dependency check (liblcms2).
+        run: |
+          set "PATH=%PATH:C:\Strawberry\c\bin;=%"
+          freshGram\Telegram\build\prepare\win.bat silent
 
       - name: Save libraries
         if: always() && steps.libraries.outcome == 'success'
