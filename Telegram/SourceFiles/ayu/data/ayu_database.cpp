@@ -825,14 +825,7 @@ void backupCurrentDatabase() {
 
 namespace {
 
-constexpr auto kCacheMinimum = qint64(16) * 1024 * 1024;
-constexpr auto kCacheMaximum = qint64(128) * 1024 * 1024;
-
-// The cache follows the size of the file, a small database stays in memory.
-[[nodiscard]] int cacheKilobytes() {
-	const auto size = QFileInfo(sqlitePath()).size();
-	return int(std::clamp(size / 4, kCacheMinimum, kCacheMaximum) / 1024);
-}
+constexpr auto kCacheKilobytes = 16 * 1024;
 
 void setupConnection(sqlite3 *db) {
 	MemoryHandle = db;
@@ -850,7 +843,7 @@ void setupConnection(sqlite3 *db) {
 	exec("PRAGMA mmap_size = 0");
 	exec("PRAGMA secure_delete = ON");
 	exec("PRAGMA temp_store = MEMORY");
-	const auto cache = QString("PRAGMA cache_size = -%1").arg(cacheKilobytes()).toUtf8();
+	const auto cache = QString("PRAGMA cache_size = -%1").arg(kCacheKilobytes).toUtf8();
 	exec(cache.constData());
 }
 
