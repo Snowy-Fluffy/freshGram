@@ -2544,7 +2544,7 @@ void Element::validateText() {
 	} else {
 		setTextWithLinks(_textItem->translatedTextWithLocalEntities());
 	}
-	ensureRichPage(((_flags & Flag::ServiceMessage) || FreshHidden::RichHidden())
+	ensureRichPage(((_flags & Flag::ServiceMessage) || FreshHidden::RichContentHidden())
 		? nullptr
 		: _textItem->translatedRichPage());
 }

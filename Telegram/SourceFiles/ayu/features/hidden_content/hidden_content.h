@@ -26,8 +26,6 @@ namespace FreshHidden {
 [[nodiscard]] bool AvatarsHidden();
 [[nodiscard]] bool WallpapersHidden();
 [[nodiscard]] bool AudioHidden();
-[[nodiscard]] bool AdMediaHidden();
-[[nodiscard]] bool FilesOutside();
 [[nodiscard]] bool MiniAppsHidden();
 [[nodiscard]] bool InstantViewHidden();
 [[nodiscard]] bool LoadBlocked(const Data::FileOrigin &origin);
@@ -40,7 +38,6 @@ namespace FreshHidden {
 [[nodiscard]] bool PlayBlocked(
 	const Data::FileOrigin &origin,
 	not_null<const DocumentData*> document);
-[[nodiscard]] bool RichHidden();
 [[nodiscard]] bool RichContentHidden();
 [[nodiscard]] bool CustomEmojiHidden();
 [[nodiscard]] TextWithEntities FilterEmoji(TextWithEntities text);

@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_document_resolver.h"
 
-#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/data/messages_storage.h"
 #include "base/platform/base_platform_info.h"
 #include "chat_helpers/compose/compose_show.h"
@@ -350,8 +349,7 @@ void ResolveDocument(
 				}
 				context = QVariant::fromValue(clickHandlerContext);
 			}
-			if (FreshHidden::FilesOutside()
-				|| !Core::App().iv().showMarkdown(path, context)) {
+			if (!Core::App().iv().showMarkdown(path, context)) {
 				LaunchWithWarning(
 					std::move(show),
 					path,

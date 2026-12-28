@@ -1172,12 +1172,6 @@ void AyuSettings::setHideHtmlWidgets(bool val) {
 	save();
 }
 
-void AyuSettings::setHideMarkdownMessages(bool val) {
-	if (_hideMarkdownMessages.current() == val) return;
-	_hideMarkdownMessages = val;
-	save();
-}
-
 void AyuSettings::setHideCustomEmoji(bool val) {
 	if (_hideCustomEmoji.current() == val) return;
 	_hideCustomEmoji = val;
@@ -1205,18 +1199,6 @@ void AyuSettings::setHideAudio(bool val) {
 void AyuSettings::setHideMarkdownContent(bool val) {
 	if (_hideMarkdownContent.current() == val) return;
 	_hideMarkdownContent = val;
-	save();
-}
-
-void AyuSettings::setHideAdMedia(bool val) {
-	if (_hideAdMedia.current() == val) return;
-	_hideAdMedia = val;
-	save();
-}
-
-void AyuSettings::setOpenFilesOutside(bool val) {
-	if (_openFilesOutside.current() == val) return;
-	_openFilesOutside = val;
 	save();
 }
 
@@ -2128,14 +2110,11 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"hideMedia", s._hideMedia.current()},
 		{"hideStickers", s._hideStickers.current()},
 		{"hideHtmlWidgets", s._hideHtmlWidgets.current()},
-		{"hideMarkdownMessages", s._hideMarkdownMessages.current()},
 		{"hideCustomEmoji", s._hideCustomEmoji.current()},
 		{"hideAvatars", s._hideAvatars.current()},
 		{"hideChatWallpapers", s._hideChatWallpapers.current()},
 		{"hideAudio", s._hideAudio.current()},
 		{"hideMarkdownContent", s._hideMarkdownContent.current()},
-		{"hideAdMedia", s._hideAdMedia.current()},
-		{"openFilesOutside", s._openFilesOutside.current()},
 		{"hideMiniApps", s._hideMiniApps.current()},
 		{"hideInstantView", s._hideInstantView.current()},
 		{"replaceBottomInfoWithIcons", s._replaceBottomInfoWithIcons.current()},
@@ -2341,14 +2320,11 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._hideMedia = j.value("hideMedia", defaults._hideMedia.current());
 	s._hideStickers = j.value("hideStickers", defaults._hideStickers.current());
 	s._hideHtmlWidgets = j.value("hideHtmlWidgets", defaults._hideHtmlWidgets.current());
-	s._hideMarkdownMessages = j.value("hideMarkdownMessages", defaults._hideMarkdownMessages.current());
 	s._hideCustomEmoji = j.value("hideCustomEmoji", defaults._hideCustomEmoji.current());
 	s._hideAvatars = j.value("hideAvatars", defaults._hideAvatars.current());
 	s._hideChatWallpapers = j.value("hideChatWallpapers", defaults._hideChatWallpapers.current());
 	s._hideAudio = j.value("hideAudio", defaults._hideAudio.current());
 	s._hideMarkdownContent = j.value("hideMarkdownContent", defaults._hideMarkdownContent.current());
-	s._hideAdMedia = j.value("hideAdMedia", defaults._hideAdMedia.current());
-	s._openFilesOutside = j.value("openFilesOutside", defaults._openFilesOutside.current());
 	s._hideMiniApps = j.value("hideMiniApps", defaults._hideMiniApps.current());
 	s._hideInstantView = j.value("hideInstantView", defaults._hideInstantView.current());
 	s._replaceBottomInfoWithIcons = j.value("replaceBottomInfoWithIcons", defaults._replaceBottomInfoWithIcons.current());

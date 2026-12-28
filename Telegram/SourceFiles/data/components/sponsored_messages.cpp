@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/components/sponsored_messages.h"
 
-#include "ayu/features/hidden_content/hidden_content.h"
 #include "api/api_peer_search.h" // SponsoredSearchResult
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
@@ -609,11 +608,10 @@ SponsoredMessage SponsoredMessages::parseMessage(
 		const MTPSponsoredMessage &message) const {
 	const auto &data = message.data();
 	const auto randomId = data.vrandom_id().v;
-	const auto noMedia = FreshHidden::AdMediaHidden();
 	auto mediaPhoto = (PhotoData*)nullptr;
 	auto mediaDocument = (DocumentData*)nullptr;
 	{
-		if (data.vmedia() && !noMedia) {
+		if (data.vmedia()) {
 			data.vmedia()->match([&](const MTPDmessageMediaPhoto &media) {
 				if (const auto tlPhoto = media.vphoto()) {
 					tlPhoto->match([&](const MTPDphoto &data) {
@@ -644,7 +642,7 @@ SponsoredMessage SponsoredMessages::parseMessage(
 		.title = qs(data.vtitle()),
 		.link = qs(data.vurl()),
 		.buttonText = qs(data.vbutton_text()),
-		.photoId = (data.vphoto() && !noMedia)
+		.photoId = data.vphoto()
 			? _session->data().processPhoto(*data.vphoto())->id
 			: PhotoId(0),
 		.mediaPhotoId = (mediaPhoto ? mediaPhoto->id : 0),

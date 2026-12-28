@@ -87,9 +87,8 @@ int State() {
 	return (settings.hideMedia() ? 0x01 : 0)
 		| (settings.hideStickers() ? 0x02 : 0)
 		| (settings.hideHtmlWidgets() ? 0x04 : 0)
-		| (settings.hideMarkdownMessages() ? 0x08 : 0)
 		| (settings.hideCustomEmoji() ? 0x10 : 0)
-		| (settings.hideMarkdownContent() ? 0x20 : 0);
+		| (settings.hideMarkdownContent() ? 0x08 : 0);
 }
 
 rpl::producer<> Changes() {
@@ -98,7 +97,6 @@ rpl::producer<> Changes() {
 		settings.hideMediaChanges(),
 		settings.hideStickersChanges(),
 		settings.hideHtmlWidgetsChanges(),
-		settings.hideMarkdownMessagesChanges(),
 		settings.hideCustomEmojiChanges(),
 		settings.hideMarkdownContentChanges()
 	) | rpl::to_empty;
@@ -156,14 +154,6 @@ bool AudioHidden() {
 	return AyuSettings::getInstance().hideAudio();
 }
 
-bool AdMediaHidden() {
-	return AyuSettings::getInstance().hideAdMedia();
-}
-
-bool FilesOutside() {
-	return AyuSettings::getInstance().openFilesOutside();
-}
-
 bool MiniAppsHidden() {
 	return AyuSettings::getInstance().hideMiniApps();
 }
@@ -209,11 +199,6 @@ bool PlayBlocked(
 	return IsSound(document)
 		? AudioHidden()
 		: LoadBlocked(origin, document);
-}
-
-bool RichHidden() {
-	return AyuSettings::getInstance().hideMarkdownMessages()
-		|| RichContentHidden();
 }
 
 bool RichContentHidden() {

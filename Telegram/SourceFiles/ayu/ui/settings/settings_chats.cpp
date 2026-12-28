@@ -94,11 +94,6 @@ void BuildHiddenContent(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		&AyuSettings::hideHtmlWidgets,
 		&AyuSettings::setHideHtmlWidgets);
 	add(
-		u"ayu/hideMarkdownMessages"_q,
-		tr::fresh_HideMarkdownMessages(),
-		&AyuSettings::hideMarkdownMessages,
-		&AyuSettings::setHideMarkdownMessages);
-	add(
 		u"ayu/hideMarkdownContent"_q,
 		tr::fresh_HideMarkdownContent(),
 		&AyuSettings::hideMarkdownContent,
@@ -123,16 +118,6 @@ void BuildHiddenContent(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		tr::fresh_HideAudio(),
 		&AyuSettings::hideAudio,
 		&AyuSettings::setHideAudio);
-	add(
-		u"ayu/hideAdMedia"_q,
-		tr::fresh_HideAdMedia(),
-		&AyuSettings::hideAdMedia,
-		&AyuSettings::setHideAdMedia);
-	add(
-		u"ayu/openFilesOutside"_q,
-		tr::fresh_OpenFilesOutside(),
-		&AyuSettings::openFilesOutside,
-		&AyuSettings::setOpenFilesOutside);
 	add(
 		u"ayu/hideMiniApps"_q,
 		tr::fresh_HideMiniApps(),

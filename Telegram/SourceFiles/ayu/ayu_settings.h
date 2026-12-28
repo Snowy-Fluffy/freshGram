@@ -421,14 +421,11 @@ public:
 	[[nodiscard]] bool hideMedia() const { return _hideMedia.current(); }
 	[[nodiscard]] bool hideStickers() const { return _hideStickers.current(); }
 	[[nodiscard]] bool hideHtmlWidgets() const { return _hideHtmlWidgets.current(); }
-	[[nodiscard]] bool hideMarkdownMessages() const { return _hideMarkdownMessages.current(); }
 	[[nodiscard]] bool hideCustomEmoji() const { return _hideCustomEmoji.current(); }
 	[[nodiscard]] bool hideAvatars() const { return _hideAvatars.current(); }
 	[[nodiscard]] bool hideChatWallpapers() const { return _hideChatWallpapers.current(); }
 	[[nodiscard]] bool hideAudio() const { return _hideAudio.current(); }
 	[[nodiscard]] bool hideMarkdownContent() const { return _hideMarkdownContent.current(); }
-	[[nodiscard]] bool hideAdMedia() const { return _hideAdMedia.current(); }
-	[[nodiscard]] bool openFilesOutside() const { return _openFilesOutside.current(); }
 	[[nodiscard]] bool hideMiniApps() const { return _hideMiniApps.current(); }
 	[[nodiscard]] bool hideInstantView() const { return _hideInstantView.current(); }
 	[[nodiscard]] bool replaceBottomInfoWithIcons() const { return _replaceBottomInfoWithIcons.current(); }
@@ -626,14 +623,11 @@ public:
 	void setHideMedia(bool val);
 	void setHideStickers(bool val);
 	void setHideHtmlWidgets(bool val);
-	void setHideMarkdownMessages(bool val);
 	void setHideCustomEmoji(bool val);
 	void setHideAvatars(bool val);
 	void setHideChatWallpapers(bool val);
 	void setHideAudio(bool val);
 	void setHideMarkdownContent(bool val);
-	void setHideAdMedia(bool val);
-	void setOpenFilesOutside(bool val);
 	void setHideMiniApps(bool val);
 	void setHideInstantView(bool val);
 	void setReplaceBottomInfoWithIcons(bool val);
@@ -827,13 +821,11 @@ public:
 	[[nodiscard]] rpl::producer<bool> hideMediaValue() const { return _hideMedia.value(); }
 	[[nodiscard]] rpl::producer<bool> hideStickersValue() const { return _hideStickers.value(); }
 	[[nodiscard]] rpl::producer<bool> hideHtmlWidgetsValue() const { return _hideHtmlWidgets.value(); }
-	[[nodiscard]] rpl::producer<bool> hideMarkdownMessagesValue() const { return _hideMarkdownMessages.value(); }
 	[[nodiscard]] rpl::producer<bool> hideCustomEmojiValue() const { return _hideCustomEmoji.value(); }
 	[[nodiscard]] rpl::producer<bool> hideFastShareChanges() const { return _hideFastShare.changes(); }
 	[[nodiscard]] rpl::producer<bool> hideMediaChanges() const { return _hideMedia.changes(); }
 	[[nodiscard]] rpl::producer<bool> hideStickersChanges() const { return _hideStickers.changes(); }
 	[[nodiscard]] rpl::producer<bool> hideHtmlWidgetsChanges() const { return _hideHtmlWidgets.changes(); }
-	[[nodiscard]] rpl::producer<bool> hideMarkdownMessagesChanges() const { return _hideMarkdownMessages.changes(); }
 	[[nodiscard]] rpl::producer<bool> hideCustomEmojiChanges() const { return _hideCustomEmoji.changes(); }
 	[[nodiscard]] rpl::producer<bool> hideMarkdownContentChanges() const { return _hideMarkdownContent.changes(); }
 	[[nodiscard]] rpl::producer<bool> replaceBottomInfoWithIconsValue() const { return _replaceBottomInfoWithIcons.value(); }
@@ -1078,14 +1070,11 @@ private:
 	rpl::variable<bool> _hideMedia = false;
 	rpl::variable<bool> _hideStickers = false;
 	rpl::variable<bool> _hideHtmlWidgets = false;
-	rpl::variable<bool> _hideMarkdownMessages = false;
 	rpl::variable<bool> _hideCustomEmoji = false;
 	rpl::variable<bool> _hideAvatars = false;
 	rpl::variable<bool> _hideChatWallpapers = false;
 	rpl::variable<bool> _hideAudio = false;
 	rpl::variable<bool> _hideMarkdownContent = false;
-	rpl::variable<bool> _hideAdMedia = false;
-	rpl::variable<bool> _openFilesOutside = false;
 	rpl::variable<bool> _hideMiniApps = false;
 	rpl::variable<bool> _hideInstantView = false;
 	rpl::variable<bool> _replaceBottomInfoWithIcons = true;
