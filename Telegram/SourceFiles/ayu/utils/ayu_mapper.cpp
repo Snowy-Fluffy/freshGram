@@ -357,10 +357,21 @@ MTPMessageMedia deserializeMedia(const std::vector<char> &serialized) {
 		return true;
 	}, [](const MTPDmessageMediaToDo &) {
 		return true;
+	}, [](const MTPDmessageMediaGeoLive &) {
+		return true;
+	}, [](const MTPDmessageMediaGiveaway &) {
+		return true;
+	}, [](const MTPDmessageMediaGiveawayResults &) {
+		return true;
 	}, [](const auto &) {
 		return false;
 	});
 	return valid ? std::move(*result) : MTP_messageMediaEmpty();
+}
+
+bool restorableMedia(const std::vector<char> &serialized) {
+	return !serialized.empty()
+		&& (deserializeMedia(serialized).type() != mtpc_messageMediaEmpty);
 }
 
 int mapItemFlagsToMTPFlags(not_null<HistoryItem*> item) {

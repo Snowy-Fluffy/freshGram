@@ -615,15 +615,19 @@ void processMessageDelete(not_null<HistoryItem*> item) {
 	}
 	if (!isMessageSavable(item)) {
 		item->destroy();
-	} else if (!item->isDeleted()) {
-		if (item->ttlDestroyAt() > 0) {
-			item->applyTTL(0);
-		}
-		item->setDeleted();
-		AyuMessages::addDeletedMessage(item);
-		AyuMessages::cacheDeletedMedia(item);
-		FreshKept::note(item->history());
+		return;
 	}
+	if (item->ttlDestroyAt() > 0) {
+		item->applyTTL(0);
+	}
+	if (!item->isDeleted()) {
+		item->setDeleted();
+	} else if (!item->isRegular() || FreshExclusions::Excluded(item)) {
+		return;
+	}
+	AyuMessages::addDeletedMessage(item);
+	AyuMessages::cacheDeletedMedia(item);
+	FreshKept::note(item->history());
 }
 
 void resolvePeer(

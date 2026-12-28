@@ -502,6 +502,7 @@ void Forum::applyReceivedTopics(
 		}
 		topic.match([&](const MTPDforumTopicDeleted &data) {
 			if (rootId != ForumTopic::kGeneralId) {
+				FreshKept::saveDeletedTopic(this, rootId);
 				applyTopicDeleted(rootId);
 				if (_staleRootIds.remove(rootId)) {
 					// A request already sent finishes on its own response.

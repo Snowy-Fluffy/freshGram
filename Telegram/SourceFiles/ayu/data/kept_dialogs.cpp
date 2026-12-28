@@ -321,24 +321,24 @@ void SaveSnapshot(not_null<History*> history) {
 		}
 		return;
 	}
-	for (const auto &block : ranges::views::reverse(history->blocks)) {
-		for (const auto &view : ranges::views::reverse(block->messages)) {
-			if (!user && limit && saved >= limit) {
-				return;
-			}
-			const auto item = view->data();
-			if (item->isDeleted()
-				|| item->isLocal()
-				|| FreshExclusions::Excluded(item)) {
-				continue;
-			}
-			if (mark) {
-				item->setDeleted();
-				item->freshSetDeletedAt(now);
-			}
-			AyuMessages::addDeletedMessage(item);
-			++saved;
+	auto items = history->owner().messagesOf(history->peer->id);
+	ranges::sort(items, std::greater<>(), [](not_null<HistoryItem*> item) {
+		return item->id.bare;
+	});
+	for (const auto &item : items) {
+		if (!user && limit && saved >= limit) {
+			return;
+		} else if (item->isDeleted()
+			|| !item->isRegular()
+			|| FreshExclusions::Excluded(item)) {
+			continue;
 		}
+		if (mark) {
+			item->setDeleted();
+			item->freshSetDeletedAt(now);
+		}
+		AyuMessages::addDeletedMessage(item);
+		++saved;
 	}
 }
 
@@ -645,6 +645,18 @@ bool keepDeletedTopic(not_null<Data::Forum*> forum, MsgId rootId) {
 	Core::App().notifications().clearFromTopic(topic);
 	topic->readTillEnd();
 	return true;
+}
+
+void saveDeletedTopic(not_null<Data::Forum*> forum, MsgId rootId) {
+	const auto peer = forum->peer();
+	for (const auto &item : forum->owner().messagesOf(peer->id)) {
+		if (item->topicRootId() == rootId
+			&& item->isRegular()
+			&& !item->isDeleted()
+			&& isMessageSavable(item)) {
+			AyuMessages::addDeletedMessage(item);
+		}
+	}
 }
 
 bool isKeptDeletedTopic(not_null<Data::ForumTopic*> topic) {

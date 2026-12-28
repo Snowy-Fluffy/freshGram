@@ -475,14 +475,18 @@ void drainQueuedLocked() {
 	try {
 		inTransaction([&] {
 			for (const auto &message : batch.deleted) {
-				const auto exists = storage.count<DeletedMessageRow>(
-					where(
-						column<DeletedMessageRow>(&DeletedMessageRow::userId) == message.userId and
-						column<DeletedMessageRow>(&DeletedMessageRow::dialogId) == message.dialogId and
-						column<DeletedMessageRow>(&DeletedMessageRow::messageId) == message.messageId
-					)
-				) > 0;
-				if (!exists) {
+				const auto same = where(
+					column<DeletedMessageRow>(&DeletedMessageRow::userId) == message.userId and
+					column<DeletedMessageRow>(&DeletedMessageRow::dialogId) == message.dialogId and
+					column<DeletedMessageRow>(&DeletedMessageRow::messageId) == message.messageId
+				);
+				const auto rows = storage.get_all<DeletedMessageRow>(same);
+				const auto changed = !rows.empty()
+					&& (FreshMessageRows::FromRow(rows.front()).text != message.text);
+				if (changed) {
+					storage.remove_all<DeletedMessageRow>(same);
+				}
+				if (rows.empty() || changed) {
 					auto row = FreshMessageRows::ToRow(message);
 					row.fakeId = 0;
 					storage.insert(row);
