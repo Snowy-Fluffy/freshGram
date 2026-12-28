@@ -123,6 +123,8 @@ public:
 	void freshRestoreMarkStale();
 	void freshRestoreThread(MsgId rootId);
 	void freshRestoreRange(TimeId from, TimeId till);
+	void freshForget(MsgId originalId);
+	void freshForgetAll(MsgId topicId);
 	void freshApplyMissing(
 		const std::vector<MsgId> &received,
 		Fn<bool(not_null<HistoryItem*>)> filter = nullptr);

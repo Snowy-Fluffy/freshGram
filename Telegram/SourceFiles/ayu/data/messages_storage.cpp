@@ -984,9 +984,12 @@ void removeDeletedMessage(not_null<HistoryItem*> item) {
 	const auto peer = item->history()->peer;
 	const ID userId = peer->session().userId().bare & PeerId::kChatTypeMask;
 	const auto dialogId = getDialogIdFromPeer(peer);
-	AyuDatabase::removeDeletedMessage(userId, dialogId, item->id.bare);
+	const auto originalId = item->history()->freshOriginalId(item);
+	const auto messageId = originalId ? originalId : item->id;
+	item->history()->freshForget(messageId);
+	AyuDatabase::removeDeletedMessage(userId, dialogId, messageId.bare);
 	if (AyuSettings::getInstance().deleteSavedFiles()) {
-		removeSavedFiles({ { userId, dialogId, ID(item->id.bare) } });
+		removeSavedFiles({ { userId, dialogId, ID(messageId.bare) } });
 	}
 }
 
@@ -1132,6 +1135,9 @@ void clearDeletedMessages(not_null<PeerData*> peer, ID topicId) {
 		}
 	}
 	AyuDatabase::clearDeletedMessages(userId, dialogId, topicId);
+	if (const auto history = peer->owner().historyLoaded(peer)) {
+		history->freshForgetAll(MsgId(topicId));
+	}
 	if (!keys.empty()) {
 		crl::async([=] { removeSavedFiles(keys); });
 	}

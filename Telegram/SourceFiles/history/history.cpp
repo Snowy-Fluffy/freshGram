@@ -4517,6 +4517,18 @@ void History::freshRestoreRange(TimeId from, TimeId till) {
 	_freshRestore->materialize(from, till);
 }
 
+void History::freshForget(MsgId originalId) {
+	if (_freshRestore) {
+		_freshRestore->forget(originalId);
+	}
+}
+
+void History::freshForgetAll(MsgId topicId) {
+	if (_freshRestore) {
+		_freshRestore->forgetAll(topicId);
+	}
+}
+
 void History::freshApplyMissing(
 		const std::vector<MsgId> &received,
 		Fn<bool(not_null<HistoryItem*>)> filter) {

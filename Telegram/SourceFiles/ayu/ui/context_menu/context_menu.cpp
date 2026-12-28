@@ -61,12 +61,9 @@ Fn<void()> ClearDeletedMessagesHandler(not_null<Window::SessionController*> cont
 			.text = tr::ayu_ClearDeletedMessagesText(tr::now),
 			.confirmed = [=](Fn<void()> &&close) {
 				auto items = std::vector<not_null<HistoryItem*>>();
-				for (const auto &block : peer->owner().history(peer)->blocks) {
-					for (const auto &view : block->messages) {
-						const auto item = view->data();
-						if (item->isDeleted() && (!topicId || (item->topicRootId().bare == topicId))) {
-							items.push_back(item);
-						}
+				for (const auto &item : peer->owner().messagesOf(peer->id)) {
+					if (item->isDeleted() && (!topicId || (item->topicRootId().bare == topicId))) {
+						items.push_back(item);
 					}
 				}
 				AyuMessages::clearDeletedMessages(peer, topicId);

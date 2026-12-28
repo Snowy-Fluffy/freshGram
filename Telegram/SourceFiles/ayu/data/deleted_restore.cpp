@@ -161,6 +161,21 @@ void State::markStale() {
 	_stale = true;
 }
 
+void State::forget(MsgId originalId) {
+	const auto i = _index.find(originalId.bare);
+	if (i != _index.end()) {
+		_rows[i->second].dead = true;
+	}
+}
+
+void State::forgetAll(MsgId topicId) {
+	for (auto &row : _rows) {
+		if (!topicId || row.message.topicId == topicId.bare) {
+			row.dead = true;
+		}
+	}
+}
+
 void State::checkLoaded() {
 	if (_requested && !_stale) {
 		return;
