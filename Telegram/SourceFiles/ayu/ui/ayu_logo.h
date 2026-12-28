@@ -26,10 +26,22 @@ ICON(PLANE, "plane");
 ICON(WHEELOLD, "wheelold");
 ICON(SEGMENT, "segment");
 
-void loadAppIco();
+[[nodiscard]] bool isCustomIcon(const QString &name);
+[[nodiscard]] QString customIconPath(const QString &name);
+[[nodiscard]] QStringList customIcons();
+
+[[nodiscard]] QString importCustomIcon(
+	const QString &path,
+	const QByteArray &content);
+void removeCustomIcon(const QString &name);
+
+[[nodiscard]] QString resolvedIconName(const QString &name);
+
+bool loadAppIco();
 QString appIcoPath();
 
 QImage loadPreview(const QString& name);
+QImage appLogo(const QString &name, int size);
 
 QString currentAppLogoName();
 QImage currentAppLogo();

@@ -208,6 +208,8 @@ set(ayugram_files
         ayu/features/plugins/plugins_ai.h
         ayu/features/plugins/plugins_translate.cpp
         ayu/features/plugins/plugins_translate.h
+        ayu/features/plugins/plugins_transcribe.cpp
+        ayu/features/plugins/plugins_transcribe.h
         ayu/features/plugins/plugins_service.cpp
         ayu/features/plugins/plugins_service.h
         ayu/ui/boxes/plugin_install_box.cpp
@@ -277,6 +279,8 @@ set(ayugram_files
         ayu/utils/caps_lock.h
         ayu/utils/passcode_strength.cpp
         ayu/utils/passcode_strength.h
+        ayu/utils/random_filename.cpp
+        ayu/utils/random_filename.h
         ayu/utils/strip_metadata.cpp
         ayu/utils/strip_metadata.h
         ayu/utils/windows_utils.cpp
@@ -3631,7 +3635,7 @@ target_include_directories(Telegram PRIVATE ${src_loc})
 # The database report reads the page usage of every table from dbstat.
 set_source_files_properties(
     ${src_loc}/ayu/libs/sqlite/sqlite3.c
-    PROPERTIES COMPILE_DEFINITIONS SQLITE_ENABLE_DBSTAT_VTAB
+    PROPERTIES COMPILE_DEFINITIONS "SQLITE_ENABLE_DBSTAT_VTAB;SQLITE_ENABLE_FTS5"
 )
 
 target_compile_definitions(Telegram
@@ -3899,28 +3903,28 @@ endif()
 
 if (LINUX AND DESKTOP_APP_USE_PACKAGED)
     include(GNUInstallDirs)
-    configure_file("../lib/xdg/io.github.snowy-fluffy.freshgram.service" "${CMAKE_CURRENT_BINARY_DIR}/io.github.snowy-fluffy.freshgram.service" @ONLY)
-    configure_file("../lib/xdg/io.github.snowy-fluffy.freshgram.metainfo.xml" "${CMAKE_CURRENT_BINARY_DIR}/io.github.snowy-fluffy.freshgram.metainfo.xml" @ONLY)
-    generate_appstream_changelog(Telegram "${CMAKE_SOURCE_DIR}/changelog.txt" "${CMAKE_CURRENT_BINARY_DIR}/io.github.snowy-fluffy.freshgram.metainfo.xml")
+    configure_file("../lib/xdg/io.github.snowy_fluffy.freshgram.service" "${CMAKE_CURRENT_BINARY_DIR}/io.github.snowy_fluffy.freshgram.service" @ONLY)
+    configure_file("../lib/xdg/io.github.snowy_fluffy.freshgram.metainfo.xml" "${CMAKE_CURRENT_BINARY_DIR}/io.github.snowy_fluffy.freshgram.metainfo.xml" @ONLY)
+    generate_appstream_changelog(Telegram "${CMAKE_SOURCE_DIR}/changelog.txt" "${CMAKE_CURRENT_BINARY_DIR}/io.github.snowy_fluffy.freshgram.metainfo.xml")
     install(TARGETS Telegram RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" BUNDLE DESTINATION "${CMAKE_INSTALL_BINDIR}")
-    install(FILES "Resources/art/icon16.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/16x16/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/art/icon16@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/16x16@2/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/art/icon32.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/32x32/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/art/icon32@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/32x32@2/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/art/icon48.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/48x48/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/art/icon48@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/48x48@2/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/art/icon64.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/64x64/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/art/icon64@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/64x64@2/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/art/icon128.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/128x128/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/art/icon128@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/128x128@2/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/art/icon256.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/256x256/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/art/icon256@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/256x256@2/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/art/icon512.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/512x512/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/art/icon512@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/512x512@2/apps" RENAME "io.github.snowy-fluffy.freshgram.png")
-    install(FILES "Resources/icons/tray_monochrome.svg" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/symbolic/apps" RENAME "io.github.snowy-fluffy.freshgram-symbolic.svg")
-    install(FILES "Resources/icons/tray_monochrome_attention.svg" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/symbolic/apps" RENAME "io.github.snowy-fluffy.freshgram-attention-symbolic.svg")
-    install(FILES "Resources/icons/tray_monochrome_mute.svg" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/symbolic/apps" RENAME "io.github.snowy-fluffy.freshgram-mute-symbolic.svg")
-    install(FILES "../lib/xdg/io.github.snowy-fluffy.freshgram.desktop" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications")
-    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/io.github.snowy-fluffy.freshgram.service" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/dbus-1/services")
-    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/io.github.snowy-fluffy.freshgram.metainfo.xml" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/metainfo")
+    install(FILES "Resources/art/icon16.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/16x16/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/art/icon16@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/16x16@2/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/art/icon32.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/32x32/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/art/icon32@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/32x32@2/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/art/icon48.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/48x48/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/art/icon48@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/48x48@2/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/art/icon64.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/64x64/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/art/icon64@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/64x64@2/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/art/icon128.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/128x128/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/art/icon128@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/128x128@2/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/art/icon256.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/256x256/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/art/icon256@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/256x256@2/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/art/icon512.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/512x512/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/art/icon512@2x.png" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/512x512@2/apps" RENAME "io.github.snowy_fluffy.freshgram.png")
+    install(FILES "Resources/icons/tray_monochrome.svg" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/symbolic/apps" RENAME "io.github.snowy_fluffy.freshgram-symbolic.svg")
+    install(FILES "Resources/icons/tray_monochrome_attention.svg" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/symbolic/apps" RENAME "io.github.snowy_fluffy.freshgram-attention-symbolic.svg")
+    install(FILES "Resources/icons/tray_monochrome_mute.svg" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/symbolic/apps" RENAME "io.github.snowy_fluffy.freshgram-mute-symbolic.svg")
+    install(FILES "../lib/xdg/io.github.snowy_fluffy.freshgram.desktop" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/io.github.snowy_fluffy.freshgram.service" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/dbus-1/services")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/io.github.snowy_fluffy.freshgram.metainfo.xml" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/metainfo")
 endif()

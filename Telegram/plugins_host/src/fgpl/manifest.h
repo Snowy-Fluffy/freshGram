@@ -65,6 +65,7 @@ struct MenuItem {
 	Localized title;
 	std::string icon;
 	MenuWhen when;
+	int priority = 0;
 };
 
 [[nodiscard]] const std::set<std::string> &MenuSurfaces();
@@ -75,6 +76,11 @@ struct MenuItem {
 
 struct Command {
 	std::string name;
+	Localized description;
+};
+
+struct DeepLink {
+	std::string path;
 	Localized description;
 };
 
@@ -99,6 +105,12 @@ struct AiProviderDecl {
 	int maxChars = 4096;
 };
 
+struct TranscriberDecl {
+	bool declared = false;
+	std::string name;
+	int maxSeconds = 300;
+};
+
 struct OutgoingFilter {
 	std::set<int64_t> chats;
 	std::set<std::string> chatTypes;
@@ -109,6 +121,9 @@ struct OutgoingHook {
 	bool block = false;
 	// Also sees the sends of files, where the text is the caption.
 	bool media = false;
+	int priority = 0;
+	// Once this hook has changed a send, only the later guards with onFailure block see it.
+	bool final = false;
 	OutgoingFilter filter;
 };
 
@@ -118,7 +133,13 @@ struct IncomingHook {
 	bool hold = false;
 	// Also sees service messages (a pin, a joined member), which it can only hide.
 	bool service = false;
+	int priority = 0;
 	OutgoingFilter filter;
+};
+
+struct EventFilter {
+	OutgoingFilter where;
+	MenuWhen when;
 };
 
 // What the app knows about an incoming message that is about to be shown:
@@ -154,6 +175,7 @@ struct OutgoingInfo {
 	std::vector<TextEntity> entities;
 	// Not empty for a send of files.
 	std::vector<OutgoingFile> files;
+	uint64_t send = 0;
 };
 
 // The permission an event type needs, or null for an unknown event.
@@ -161,6 +183,7 @@ struct OutgoingInfo {
 [[nodiscard]] const std::vector<std::string> &KnownEvents();
 // Events of a chat follow the plugin's chat scope and never come from secret chats.
 [[nodiscard]] bool EventIsChatScoped(const std::string &event);
+[[nodiscard]] bool MatchesEvent(const EventFilter &filter, const cbor::Value &event);
 
 [[nodiscard]] const std::set<std::string> &OutgoingChatTypes();
 [[nodiscard]] bool Matches(
@@ -215,19 +238,22 @@ struct Manifest {
 	int eventTimeoutMs = 500;
 	int storageMb = 10;
 
-	std::set<std::string> activation = { "event", "command", "menu", "settings", "message", "timer", "translate", "ai", "toast" };
+	std::set<std::string> activation = { "event", "command", "menu", "settings", "message", "timer", "translate", "ai", "toast", "link", "transcribe" };
 	bool background = false;
 
 	std::vector<PermissionRequest> permissions;
 	std::vector<std::string> events;
+	std::map<std::string, EventFilter> eventFilters;
 	std::vector<MenuItem> menus;
 	std::map<std::string, std::string> icons;
 	std::vector<Command> commands;
+	std::vector<DeepLink> links;
 	bool settingsPage = false;
 	OutgoingHook outgoing;
 	IncomingHook incoming;
 	TranslatorDecl translator;
 	AiProviderDecl aiProvider;
+	TranscriberDecl transcriber;
 	std::vector<std::string> messagesFrom;
 
 	std::vector<Dependency> dependencies;
@@ -244,7 +270,7 @@ struct Manifest {
 
 struct HostEnvironment {
 	Version app;
-	int apiLevel = 7;
+	int apiLevel = 9;
 	std::set<std::string> features = HostFeatures();
 	bool premium = false;
 };
@@ -276,5 +302,13 @@ struct CompatIssue {
 [[nodiscard]] const std::set<std::string> &KnownPermissions();
 
 [[nodiscard]] std::string SignedText(const cbor::Value &document);
+
+enum class ReservedName : uint8_t {
+	None,
+	Id,
+	Author,
+};
+
+[[nodiscard]] ReservedName ClaimedReservedName(const Manifest &manifest);
 
 } // namespace fgpl

@@ -134,7 +134,18 @@
 "fresh_PluginPermissions" = "Berechtigungen";
 "fresh_PluginInstalledToast" = "Plugin installiert.";
 "fresh_PluginInstallFailed" = "Das Plugin konnte nicht installiert werden: {reason}";
-"fresh_PluginPublisherChanged" = "Der Herausgeber dieses Plugins hat sich geändert. Trotzdem installieren?";
+"fresh_PluginPublisherChanged" = "Die installierte Version dieses Plugins ist mit dem Schlüssel {from} signiert, dieses Paket aber mit {to}. Es könnte von einem anderen Autor stammen und erhält die Berechtigungen und Daten des Plugins. Trotzdem installieren?";
+"fresh_PluginPublisherUnknown" = "Die installierte Version dieses Plugins ist nicht signiert, daher lässt sich nicht prüfen, ob dieses Paket vom selben Autor stammt. Es erhält die Berechtigungen und Daten des Plugins. Trotzdem installieren?";
+"fresh_PluginPublisherDropped" = "Die installierte Version dieses Plugins ist mit dem Schlüssel {from} signiert, dieses Paket ist aber nicht signiert, daher lässt sich nicht prüfen, ob es vom selben Autor stammt. Es erhält die Berechtigungen und Daten des Plugins. Trotzdem installieren?";
+"fresh_PluginPublisherSigned" = "Die installierte Version dieses Plugins ist nicht signiert, daher lässt sich nicht prüfen, ob dieses mit dem Schlüssel {to} signierte Paket vom selben Autor stammt. Es erhält die Berechtigungen und Daten des Plugins. Trotzdem installieren?";
+"fresh_PluginSamePublisher" = "Derselbe Herausgeber wie bei der installierten Version";
+"fresh_PluginTrustedPublisher" = "Sie vertrauen diesem Herausgeber: {name}";
+"fresh_PluginRememberPublisher" = "Diesen Herausgeber merken";
+"fresh_PluginForgetPublisher" = "Diesen Herausgeber vergessen";
+"fresh_PluginRememberTitle" = "Herausgeber merken";
+"fresh_PluginRememberName" = "Name";
+"fresh_PluginPublisherRemembered" = "Herausgeber gemerkt.";
+"fresh_PluginReservedName" = "Dieses Plugin verwendet den Namen von freshGram oder seines Autors, ist aber nicht mit dem freshGram-Schlüssel signiert und kann daher nicht installiert werden.";
 "fresh_PluginsEnableFirst" = "Aktiviere zuerst Plugins in den Einstellungen.";
 "fresh_PluginsVersions" = "Wasmtime {wasmtime} · Python {python}";
 "fresh_PluginsRevision" = "Revision";
@@ -199,6 +210,7 @@
 "fresh_PluginsBlockUdp" = "UDP für alle Plugins blockieren";
 "fresh_PluginsProxy" = "Proxy für Plugins";
 "fresh_PluginsProxyOff" = "Aus";
+"fresh_PluginsProxyAbout" = "Plugins können über den Proxy weder diesen Computer noch dein lokales Netzwerk erreichen. Dafür werden die Adressen, mit denen sich Plugins verbinden, auf diesem Gerät aufgelöst und nicht vom Proxy.";
 "fresh_PermMessagesEdit" = "Von dir gesendete Nachrichten bearbeiten";
 "fresh_PermMessagesDelete" = "Von dir gesendete Nachrichten löschen";
 "fresh_PermMessagesReact" = "Auf Nachrichten reagieren";
@@ -245,6 +257,8 @@
 "fresh_PluginVersionShort" = "Version {version}";
 "fresh_PluginBy" = "von {author}";
 "fresh_PluginUnofficial" = "Inoffizielles Plugin";
+"fresh_PluginSignedKey" = "Schlüssel {key}";
+"fresh_PluginNotOfficial" = "Kein offizielles freshGram-Plugin";
 "fresh_PluginHomepage" = "Website";
 "fresh_PluginRepository" = "Quellcode";
 "fresh_PluginSupport" = "Support";
@@ -257,6 +271,7 @@
 "fresh_PluginLogNothingFound" = "Nichts gefunden.";
 "fresh_PluginLogCopy" = "Kopieren";
 "fresh_PluginLogClear" = "Leeren";
+"fresh_PluginLogCopyLine" = "Zeile kopieren";
 "fresh_PermMessagesRead" = "Nachrichten lesen";
 "fresh_PermMessagesReadAll" = "Nachrichten in allen Chats lesen";
 "fresh_PermMessagesReadSelected" = "Nachrichten in von dir gewählten Chats lesen";
@@ -265,6 +280,8 @@
 "fresh_PermMessagesTransform" = "Gesendete Nachrichten ändern";
 "fresh_PermMessagesTransformIncoming" = "Empfangene Nachrichten ändern oder ausblenden";
 "fresh_PermMediaRead" = "Heruntergeladene Medien lesen";
+"fresh_PermMediaDownload" = "Mediendateien aus deinen Chats herunterladen";
+"fresh_PermMediaReadOutgoing" = "Dateien lesen, die du gerade sendest";
 "fresh_PermChatsList" = "Deine Chatliste sehen";
 "fresh_PermChatInfo" = "Chatdetails sehen";
 "fresh_PermMessagesHistory" = "Chatverlauf lesen";
@@ -274,14 +291,18 @@
 "fresh_PermContactsList" = "Deine Kontakte sehen";
 "fresh_PermSettingsRead" = "App-Einstellungen lesen";
 "fresh_PermFoldersList" = "Deine Chatordner sehen";
+"fresh_PermFoldersManage" = "Chats in Ordner legen und aus Ordnern nehmen";
+"fresh_PermSettingsWrite" = "Design und Streamer-Modus ändern";
 "fresh_PermUiMenu" = "Menüeinträge hinzufügen";
 "fresh_PermUiCommand" = "Chatbefehle hinzufügen";
+"fresh_PermUiLink" = "tg://plugin-Links entgegennehmen";
 "fresh_PermUiSettingsPage" = "Eine Einstellungsseite anzeigen";
 "fresh_PermUiComposerButton" = "Eine Schaltfläche neben dem Eingabefeld hinzufügen";
 "fresh_PermUiDialog" = "Dialoge anzeigen";
 "fresh_PermUiToast" = "Kurze Hinweise anzeigen";
 "fresh_PermUiBadges" = "Symbole neben Namen anzeigen";
 "fresh_PermNotifications" = "Systembenachrichtigungen anzeigen";
+"fresh_PermNotificationsSuppress" = "Benachrichtigungen für ausgewählte Nachrichten ausblenden";
 "fresh_PermNetHttps" = "HTTPS-Anfragen senden";
 "fresh_PermNetTcp" = "TCP-Verbindungen öffnen";
 "fresh_PermNetUdp" = "UDP-Verbindungen öffnen";
@@ -289,6 +310,7 @@
 "fresh_PermNetLocal" = "Mit Programmen auf diesem Computer sprechen";
 "fresh_PermLocalPorts" = "Ports: {ports}";
 "fresh_PermStorage" = "Eigene Daten speichern";
+"fresh_PermStorageSql" = "Eine eigene Datenbank nutzen";
 "fresh_PermPluginsMessage" = "Nachrichten mit anderen Plugins austauschen";
 "fresh_PermFiles" = "Von dir gewählte Dateien öffnen und speichern";
 "fresh_PermClipboard" = "Die Zwischenablage nutzen";
@@ -311,7 +333,7 @@
 "fresh_PluginChatsSelected" = "Nur die gewählten Chats";
 "fresh_PluginChatsChoose" = "Chats wählen";
 "fresh_PluginChatsCount" = "{amount} gewählt";
-"fresh_PluginChatsAbout" = "Das Plugin sieht Nachrichten, Chats und Ereignisse nur aus den erlaubten Chats.";
+"fresh_PluginChatsAbout" = "Das Plugin sieht Nachrichten, Chats und Ereignisse nur aus den erlaubten Chats. Die ausgewählten Chats gelten nur für dieses Konto.";
 "fresh_PluginChatsNone" = "Wähle mindestens einen Chat oder erlaube alle Chats.";
 "fresh_PluginRisks" = "Mit diesen Berechtigungen kann das Plugin:";
 "fresh_PluginRisksNone" = "Diese Berechtigungen bergen keine besonderen Risiken.";
@@ -499,6 +521,9 @@
 "ayu_FiltersClearPopupActionText" = "Leeren";
 "ayu_FiltersClearPopupAltActionText" = "Unbekannte leeren";
 "ayu_AppIconHeader" = "App-Symbol";
+"ayu_AppIconChooseFile" = "Bild für das App-Symbol auswählen";
+"ayu_AppIconRemoveCustom" = "Symbol entfernen";
+"ayu_AppIconLoadFailed" = "Dieses Bild konnte nicht gelesen werden.";
 "ayu_IconDefault" = "Standard";
 "ayu_IconAlternative" = "Alternativ";
 "ayu_WALMode" = "WAL-Modus aktivieren";
@@ -775,6 +800,7 @@
 "fresh_StashFilesLimit" = "Zu viele oder zu große Dateien zum Ablegen.";
 "fresh_ClearMetadata" = "Metadaten entfernen";
 "fresh_ClearMetadataFailed" = "Die Metadaten von {name} konnten nicht entfernt werden.";
+"fresh_RandomizeFilename" = "Zufälliger Dateiname";
 "fresh_StashHint" = "Drücke {shortcut}, um diesen Entwurf abzulegen.";
 "fresh_KeepDeletedDays" = "Gelöschte Nachrichten und Bearbeitungen behalten für";
 "fresh_DeleteSavedFiles" = "Dateien mit gespeicherten Nachrichten löschen";

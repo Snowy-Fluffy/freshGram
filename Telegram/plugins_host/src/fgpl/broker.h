@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -22,7 +23,7 @@ namespace fgpl {
 
 namespace api {
 
-constexpr auto kVersion = int64_t(7);
+constexpr auto kVersion = int64_t(9);
 constexpr auto kServiceChat = int64_t(777000);
 
 namespace error {
@@ -57,6 +58,12 @@ struct Grants {
 	uint64_t storageQuotaBytes = uint64_t(10) << 20;
 	int callsPerSecond = 200;
 	int maxPending = 32;
+};
+
+struct NotifyRule {
+	int64_t chat = 0;
+	int64_t sender = 0;
+	std::string contains;
 };
 
 class Storage {
@@ -216,6 +223,11 @@ struct AppSettings {
 	bool streamerMode = false;
 };
 
+struct SettingsChange {
+	std::optional<std::string> theme;
+	std::optional<bool> streamerMode;
+};
+
 struct Media {
 	std::string kind;
 	std::string mime;
@@ -253,6 +265,7 @@ struct OutgoingEdit {
 	std::optional<int64_t> topic;
 	bool drop = false;
 	std::string dropReason;
+	bool silence = false;
 };
 
 struct ToastAction {
@@ -430,6 +443,17 @@ public:
 	[[nodiscard]] virtual int64_t stars() = 0;
 	[[nodiscard]] virtual std::string draft(int64_t chat) = 0;
 	virtual bool setDraft(int64_t chat, const std::string &text) = 0;
+	[[nodiscard]] virtual std::vector<TextEntity> draftEntities(int64_t chat) {
+		(void)chat;
+		return {};
+	}
+	virtual bool setDraftFormatted(
+			int64_t chat,
+			const std::string &text,
+			const std::vector<TextEntity> &entities) {
+		(void)entities;
+		return setDraft(chat, text);
+	}
 	virtual bool send(int64_t chat, const std::string &text) = 0;
 	virtual void toast(const std::string &text) = 0;
 	// A toast with a button; the app tells the plugin about the click and the end.
@@ -458,15 +482,32 @@ public:
 		return std::nullopt;
 	}
 
+	// A file the user is sending, while its message.outgoing hook runs.
+	[[nodiscard]] virtual std::optional<Media> outgoingFile(
+			int64_t chat,
+			uint64_t send,
+			size_t index,
+			bool thumbnail,
+			size_t maxBytes) {
+		(void)chat;
+		(void)send;
+		(void)index;
+		(void)thumbnail;
+		(void)maxBytes;
+		return std::nullopt;
+	}
+
 	[[nodiscard]] virtual Result<Media, std::string> downloadMedia(
 			int64_t chat,
 			int64_t message,
 			bool thumbnail,
-			size_t maxBytes) {
+			size_t maxBytes,
+			std::function<void(uint64_t loaded, uint64_t total)> progress) {
 		(void)chat;
 		(void)message;
 		(void)thumbnail;
 		(void)maxBytes;
+		(void)progress;
 		return std::string(api::error::kUnavailable);
 	}
 	[[nodiscard]] virtual std::vector<Message> mediaMessages(
@@ -513,6 +554,15 @@ public:
 		(void)id;
 		(void)text;
 		(void)entities;
+		return api::error::kUnavailable;
+	}
+	// An empty text restores the original; the plugin id lets the app drop the text when it stops.
+	[[nodiscard]] virtual std::string setDisplay(
+			const std::string &,
+			int64_t,
+			int64_t,
+			const std::optional<std::string> &,
+			const std::vector<TextEntity> &) {
 		return api::error::kUnavailable;
 	}
 	[[nodiscard]] virtual std::string remove(
@@ -701,6 +751,16 @@ public:
 		(void)seconds;
 		return api::error::kUnavailable;
 	}
+	[[nodiscard]] virtual std::string changeFolder(int64_t folder, int64_t chat, bool add) {
+		(void)folder;
+		(void)chat;
+		(void)add;
+		return api::error::kUnavailable;
+	}
+	[[nodiscard]] virtual std::string changeSettings(const SettingsChange &change) {
+		(void)change;
+		return api::error::kUnavailable;
+	}
 	[[nodiscard]] virtual std::string archiveChat(int64_t chat, bool archived) {
 		(void)chat;
 		(void)archived;
@@ -741,6 +801,13 @@ public:
 		(void)text;
 		return api::error::kUnavailable;
 	}
+	[[nodiscard]] virtual std::string composerInsertFormatted(
+			int64_t chat,
+			const std::string &text,
+			const std::vector<TextEntity> &entities) {
+		(void)entities;
+		return composerInsert(chat, text);
+	}
 	[[nodiscard]] virtual Result<Media, std::string> peerPhoto(
 			int64_t id,
 			bool channel,
@@ -764,6 +831,14 @@ public:
 			const std::string &text) {
 		(void)title;
 		(void)text;
+		return api::error::kUnavailable;
+	}
+	// Replaces the plugin's rules; an incoming message that matches one raises no notification.
+	[[nodiscard]] virtual std::string setNotifyRules(
+			const std::string &plugin,
+			std::vector<NotifyRule> rules) {
+		(void)plugin;
+		(void)rules;
 		return api::error::kUnavailable;
 	}
 	[[nodiscard]] virtual std::string clipboardWrite(const std::string &text) {
@@ -902,8 +977,11 @@ public:
 	}
 };
 
+class Database;
+
 struct BrokerServices {
 	Storage *storage = nullptr;
+	std::shared_ptr<Database> database;
 	DataProvider *data = nullptr;
 	Transport *transport = nullptr;
 	std::function<int64_t()> clockMs;
@@ -935,9 +1013,16 @@ struct BrokerServices {
 		std::vector<TextEntity> entities,
 		std::string error)> aiReply;
 
+	// Answers an empty string, or an error code (not_found).
+	std::function<std::string(
+		int64_t ticket,
+		std::string text,
+		std::string error)> transcribeReply;
+
 	std::function<void(std::function<void()> work)> post;
 	std::function<void(int64_t delayMs, std::function<void()> work)> after;
 	std::function<void(int64_t ticket, cbor::Value result)> complete;
+	std::function<void(cbor::Value event)> emit;
 	std::shared_ptr<void> keepAlive;
 };
 
@@ -968,7 +1053,11 @@ public:
 		return _grants;
 	}
 
-	void beginOutgoing(bool media = false);
+	void beginOutgoing(
+		bool media = false,
+		int64_t chat = 0,
+		size_t memoryBytes = 0,
+		uint64_t send = 0);
 	void beginIncoming(bool service = false);
 	[[nodiscard]] OutgoingEdit finishOutgoing();
 	void releaseSockets();
@@ -986,6 +1075,8 @@ private:
 		const std::string &op,
 		const cbor::Value *args);
 	[[nodiscard]] SocketWorker &sockets();
+	void postShared(std::function<void()> work);
+	void pumpShared();
 	[[nodiscard]] bool has(const char *permission) const;
 	[[nodiscard]] bool chatVisible(int64_t id, bool secret) const;
 	[[nodiscard]] bool chatInScope(int64_t id) const;
@@ -993,6 +1084,9 @@ private:
 		const std::string &op,
 		const cbor::Value *args);
 	[[nodiscard]] cbor::Value storageCall(
+		const std::string &op,
+		const cbor::Value *args);
+	[[nodiscard]] cbor::Value sqlCall(
 		const std::string &op,
 		const cbor::Value *args);
 	[[nodiscard]] cbor::Value netFetch(const cbor::Value *args);
@@ -1029,7 +1123,7 @@ private:
 		const std::string &op,
 		const cbor::Value *args);
 	[[nodiscard]] bool takeFolderWriteBudget(uint64_t bytes);
-	[[nodiscard]] bool recentUserAction();
+	[[nodiscard]] bool takeUserAction();
 	[[nodiscard]] bool admit();
 	[[nodiscard]] std::optional<cbor::Value> throttle(const std::string &op);
 
@@ -1043,6 +1137,9 @@ private:
 	std::mutex _socketWorkerMutex;
 	std::mutex _storageMutex;
 	std::atomic<int> _pending = 0;
+	std::mutex _poolMutex;
+	std::deque<std::function<void()>> _poolQueue;
+	int _poolRunning = 0;
 	std::atomic<bool> _closed = false;
 	std::mutex _limitsMutex;
 	double _sendTokens = 5.;
@@ -1053,6 +1150,7 @@ private:
 	int64_t _folderWindow = 0;
 	uint64_t _folderWritten = 0;
 	int64_t _lastNotify = 0;
+	int64_t _lastSettings = 0;
 	int64_t _lastResolve = 0;
 	int64_t _lastImage = 0;
 	int64_t _lastInline = 0;
@@ -1061,6 +1159,7 @@ private:
 	std::map<int64_t, int64_t> _lastChatAction;
 	int64_t _lastDialog = 0;
 	int64_t _lastUserAction = 0;
+	int _userActionCalls = 0;
 	bool _dialogOpen = false;
 	std::set<int64_t> _badgeUsers;
 	std::map<std::string, std::string> _windows;
@@ -1069,6 +1168,9 @@ private:
 	HookKind _hook = HookKind::None;
 	bool _serviceHook = false;
 	bool _mediaHook = false;
+	int64_t _hookChat = 0;
+	uint64_t _hookSend = 0;
+	size_t _hookMemoryBytes = 0;
 	OutgoingEdit _outgoingEdit;
 
 };

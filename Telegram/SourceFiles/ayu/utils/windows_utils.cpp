@@ -15,6 +15,25 @@
 #include <propvarutil.h>
 #include <ShlObj_core.h>
 
+bool hasIcon(IShellLink *link, const QString &iconPath) {
+	WCHAR stored[MAX_PATH] = { 0 };
+	auto index = 0;
+	if (!SUCCEEDED(link->GetIconLocation(stored, MAX_PATH, &index)) || index) {
+		return false;
+	}
+	// WHY: the shell may keep the path with variables like %APPDATA%.
+	WCHAR expanded[MAX_PATH] = { 0 };
+	const auto length = ExpandEnvironmentStrings(stored, expanded, MAX_PATH);
+	if (!length || length > MAX_PATH) {
+		return false;
+	}
+	const auto current = QDir::fromNativeSeparators(
+		QString::fromWCharArray(expanded));
+	return !current.compare(
+		QDir::fromNativeSeparators(iconPath),
+		Qt::CaseInsensitive);
+}
+
 void processIcon(QString shortcut, QString iconPath) {
 	if (!QFile::exists(shortcut)) {
 		return;
@@ -33,9 +52,16 @@ void processIcon(QString shortcut, QString iconPath) {
 		if (SUCCEEDED(hr)) {
 			const auto shortcutPath = shortcut.toStdWString();
 
-			if (SUCCEEDED(pPersistFile->Load(shortcutPath.c_str(), STGM_READWRITE))) {
+			if (SUCCEEDED(pPersistFile->Load(shortcutPath.c_str(), STGM_READWRITE))
+				&& !hasIcon(pShellLink, iconPath)) {
 				pShellLink->SetIconLocation(iconPath.toStdWString().c_str(), 0);
-				pPersistFile->Save(shortcutPath.c_str(), TRUE);
+				if (SUCCEEDED(pPersistFile->Save(shortcutPath.c_str(), TRUE))) {
+					SHChangeNotify(
+						SHCNE_UPDATEITEM,
+						SHCNF_PATHW,
+						shortcutPath.c_str(),
+						nullptr);
+				}
 			}
 
 			pPersistFile->Release();
@@ -157,14 +183,16 @@ void processNewShortcuts(const QString &iconPath) {
 	}
 }
 
-void reloadAppIconFromTaskBar() {
+void reloadAppIconFromTaskBar(bool resetIconCache) {
 	const auto iconPath = AyuAssets::appIcoPath();
 
 	processNewPinned(iconPath);
 	processNewShortcuts(iconPath);
 	processLegacy(iconPath);
 
-	SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+	if (resetIconCache) { // it makes the whole desktop blink
+		SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+	}
 }
 
 #endif

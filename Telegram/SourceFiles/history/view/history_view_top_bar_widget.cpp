@@ -193,6 +193,11 @@ TopBarWidget::TopBarWidget(
 		update();
 	}, lifetime());
 
+	FreshPlugins::BadgesAnimated(
+	) | rpl::on_next([=] {
+		update();
+	}, lifetime());
+
 	_forward->setClickedCallback([=] { _forwardSelection.fire({}); });
 	_forward->setWidthChangedCallback([=] { updateControlsGeometry(); });
 	_sendNow->setClickedCallback([=] { _sendNowSelection.fire({}); });
@@ -797,6 +802,16 @@ void TopBarWidget::paintTopBar(QPainter &p) {
 			namewidth -= trash.width() + st::dialogsChatTypeSkip;
 		}
 		const auto history = _activeChat.key.history();
+		const auto pluginBadges = FreshPlugins::BadgesFor(namePeer);
+		const auto pluginSide = st::msgNameStyle.font->height;
+		const auto pluginSkip = pluginBadges.empty()
+			? 0
+			: (FreshPlugins::BadgesWidth(pluginBadges, pluginSide)
+				+ st::dialogsChatTypeSkip);
+		const auto pluginShown = (pluginSkip > 0) && (pluginSkip < namewidth);
+		if (pluginShown) {
+			namewidth -= pluginSkip;
+		}
 		const auto badgeWidth = _titleBadge.drawGetWidth(p, {
 			.peer = namePeer,
 			.rectForName = QRect(
@@ -820,7 +835,6 @@ void TopBarWidget::paintTopBar(QPainter &p) {
 				&& (history->peer == namePeer)
 				&& namePeer->isSpamMarked()),
 		});
-		const auto nameLimit = nameleft + namewidth;
 		namewidth -= badgeWidth;
 
 		p.setPen(st::dialogsNameFg);
@@ -829,26 +843,25 @@ void TopBarWidget::paintTopBar(QPainter &p) {
 			.availableWidth = namewidth,
 			.elisionLines = 1,
 		});
-		if (const auto badges = FreshPlugins::BadgesFor(namePeer); !badges.empty()) {
-			const auto side = st::msgNameStyle.font->height;
+		if (pluginShown) {
 			const auto badgesLeft = nameleft
-				+ std::min(_title.maxWidth(), namewidth)
+				+ std::min(_title.maxWidth(), std::max(namewidth, 0))
 				+ badgeWidth
 				+ st::dialogsChatTypeSkip;
-			const auto badgesWidth = FreshPlugins::BadgesWidth(badges, side);
-			if (badgesLeft + badgesWidth <= nameLimit) {
-				FreshPlugins::PaintBadges(
-					p,
+			FreshPlugins::PaintBadges(
+				p,
+				badgesLeft,
+				nametop,
+				pluginSide,
+				width(),
+				pluginBadges,
+				st::dialogsNameFg->c);
+			for (auto i = 0; i != int(pluginBadges.size()); ++i) {
+				_pluginBadgeRects.push_back(myrtlrect(FreshPlugins::BadgeRect(
+					i,
 					badgesLeft,
 					nametop,
-					side,
-					width(),
-					badges,
-					st::dialogsNameFg->c);
-				for (auto i = 0; i != int(badges.size()); ++i) {
-					_pluginBadgeRects.push_back(myrtlrect(
-						FreshPlugins::BadgeRect(i, badgesLeft, nametop, side)));
-				}
+					pluginSide)));
 			}
 		}
 

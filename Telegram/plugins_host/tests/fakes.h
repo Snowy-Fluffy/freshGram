@@ -21,6 +21,7 @@ public:
 	static constexpr auto kSavedChat = int64_t(6);
 
 	bool withSaved = false;
+	uint64_t queuedSend = 0;
 
 	std::vector<Chat> chats(size_t) override {
 		auto result = std::vector<Chat>{
@@ -143,6 +144,15 @@ public:
 		actions.push_back("mute " + std::to_string(chat) + " " + std::to_string(seconds));
 		return {};
 	}
+	std::string changeFolder(int64_t folder, int64_t chat, bool add) override {
+		actions.push_back(std::string(add ? "folder_add " : "folder_remove ") + std::to_string(folder) + " " + std::to_string(chat));
+		return folder == 2 ? std::string() : std::string(api::error::kNotFound);
+	}
+	std::string changeSettings(const SettingsChange &change) override {
+		actions.push_back("settings" + (change.theme ? " theme=" + *change.theme : std::string())
+			+ (change.streamerMode ? std::string(" streamer=") + (*change.streamerMode ? "on" : "off") : std::string()));
+		return {};
+	}
 	std::string archiveChat(int64_t chat, bool archived) override {
 		actions.push_back(std::string("archive ") + std::to_string(chat) + (archived ? " on" : " off"));
 		return {};
@@ -255,7 +265,22 @@ public:
 		return std::nullopt;
 	}
 
-	Result<Media, std::string> downloadMedia(int64_t chat, int64_t message, bool, size_t) override {
+	std::optional<Media> outgoingFile(int64_t chat, uint64_t send, size_t index, bool thumbnail, size_t maxBytes) override {
+		if ((chat != 1 && chat != 3) || send != queuedSend) {
+			return std::nullopt;
+		} else if (index == 0) {
+			return Media{ thumbnail ? "thumbnail" : "photo", "image/png", "p.png", cbor::Bytes(12, 3) };
+		} else if (index == 1) {
+			return Media{ "file", "text/plain", "b.txt", cbor::Bytes(maxBytes + 1, 4) };
+		}
+		return std::nullopt;
+	}
+
+	Result<Media, std::string> downloadMedia(int64_t chat, int64_t message, bool, size_t, std::function<void(uint64_t, uint64_t)> progress) override {
+		if (progress) {
+			progress(5, 10);
+			progress(10, 10);
+		}
 		if (chat == 1 && message == 101) {
 			return Media{ "file", "application/pdf", "a.pdf", cbor::Bytes(20, 2) };
 		} else if (message == 102) {
@@ -299,6 +324,12 @@ public:
 			+ " " + text
 			+ (entities.empty() ? "" : " e" + std::to_string(entities.size())));
 		return (id == 100 || id < 0) ? std::string() : std::string(api::error::kDenied);
+	}
+	std::string setDisplay(const std::string &plugin, int64_t chat, int64_t id, const std::optional<std::string> &text, const std::vector<TextEntity> &entities) override {
+		actions.push_back("set_display " + plugin + " " + std::to_string(chat) + " " + std::to_string(id)
+			+ " " + (text ? "text " + *text : std::string("reset"))
+			+ (entities.empty() ? "" : " e" + std::to_string(entities.size())));
+		return id == 100 ? std::string() : std::string(api::error::kNotFound);
 	}
 	std::string editMedia(const OutgoingMediaEdit &edit) override {
 		editedMedia.push_back(edit);
@@ -399,6 +430,14 @@ public:
 			return std::string(api::error::kNotFound);
 		}
 		return Media{ "photo", "image/jpeg", "", cbor::Bytes{ 1, 2, 3 }, false };
+	}
+	std::string setNotifyRules(const std::string &plugin, std::vector<NotifyRule> rules) override {
+		auto text = std::string("notify_rules ") + plugin;
+		for (const auto &rule : rules) {
+			text += " " + std::to_string(rule.chat) + "/" + std::to_string(rule.sender) + "/" + rule.contains;
+		}
+		actions.push_back(text);
+		return {};
 	}
 	std::string notify(const std::string &title, const std::string &text) override {
 		actions.push_back("notify " + title + " " + text);

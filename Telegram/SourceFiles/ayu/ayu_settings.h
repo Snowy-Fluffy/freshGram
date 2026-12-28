@@ -86,6 +86,7 @@ enum class TranslationProvider {
 enum class TranscriptionProvider {
 	Telegram = 0,
 	WhisperLocal = 1,
+	Plugin = 2,
 };
 
 enum class SendWithoutSoundOption {
@@ -124,6 +125,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(TranslationProvider, {
 NLOHMANN_JSON_SERIALIZE_ENUM(TranscriptionProvider, {
 	{TranscriptionProvider::Telegram, "telegram"},
 	{TranscriptionProvider::WhisperLocal, "whisper"},
+	{TranscriptionProvider::Plugin, "plugin"},
 })
 
 NLOHMANN_JSON_SERIALIZE_ENUM(SendWithoutSoundOption, {
@@ -483,6 +485,8 @@ public:
 	[[nodiscard]] QString lockScreenSubmitText() const { return _lockScreenSubmitText.current(); }
 	[[nodiscard]] uint32 lockScreenAccent() const { return _lockScreenAccent.current(); }
 	[[nodiscard]] bool sendClearMetadata() const { return _sendClearMetadata.current(); }
+	[[nodiscard]] bool sendRandomizeFilename() const { return _sendRandomizeFilename.current(); }
+	[[nodiscard]] bool sendHideWithSpoiler() const { return _sendHideWithSpoiler.current(); }
 	[[nodiscard]] static QString sanitizeLockScreenText(QString text);
 	[[nodiscard]] static QString sanitizeLockScreenLine(QString text, int maxLength);
 	[[nodiscard]] bool lockOnSystemLock() const { return _lockOnSystemLock.current(); }
@@ -497,21 +501,9 @@ public:
 	[[nodiscard]] bool showSReadToggleInDrawer() const { return _showSReadToggleInDrawer.current(); }
 	[[nodiscard]] bool showNightModeToggleInDrawer() const { return _showNightModeToggleInDrawer.current(); }
 	[[nodiscard]] bool showGhostToggleInDrawer() const { return _showGhostToggleInDrawer.current(); }
-	[[nodiscard]] bool showStreamerToggleInDrawer() const {
-#ifdef Q_OS_LINUX
-		return true;
-#else // Q_OS_LINUX
-		return _showStreamerToggleInDrawer.current();
-#endif // Q_OS_LINUX
-	}
+	[[nodiscard]] bool showStreamerToggleInDrawer() const { return _showStreamerToggleInDrawer.current(); }
 	[[nodiscard]] bool showGhostToggleInTray() const { return _showGhostToggleInTray.current(); }
-	[[nodiscard]] bool showStreamerToggleInTray() const {
-#ifdef Q_OS_LINUX
-		return true;
-#else // Q_OS_LINUX
-		return _showStreamerToggleInTray.current();
-#endif // Q_OS_LINUX
-	}
+	[[nodiscard]] bool showStreamerToggleInTray() const { return _showStreamerToggleInTray.current(); }
 	[[nodiscard]] const QString &monoFont() const { return _monoFont.current(); }
 	[[nodiscard]] bool hideNotificationCounters() const { return _hideNotificationCounters.current(); }
 	[[nodiscard]] bool hideNotificationBadge() const { return _hideNotificationBadge.current(); }
@@ -546,6 +538,7 @@ public:
 	[[nodiscard]] bool roundConfirmation() const { return _roundConfirmation.current(); }
 	[[nodiscard]] TranslationProvider translationProvider() const { return _translationProvider.current(); }
 	[[nodiscard]] const QString &translationPlugin() const { return _translationPlugin.current(); }
+	[[nodiscard]] const QString &transcriptionPlugin() const { return _transcriptionPlugin.current(); }
 	[[nodiscard]] const QString &aiPlugin() const { return _aiPlugin.current(); }
 	[[nodiscard]] rpl::producer<QString> aiPluginValue() const { return _aiPlugin.value(); }
 	[[nodiscard]] TranscriptionProvider transcriptionProvider() const { return _transcriptionProvider.current(); }
@@ -555,6 +548,7 @@ public:
 	[[nodiscard]] bool pluginsEnabled() const { return _pluginsEnabled.current(); }
 	[[nodiscard]] const std::vector<std::string> &pluginMenuHidden() const { return _pluginMenuHidden; }
 	[[nodiscard]] const std::vector<std::string> &pluginMenuOrder() const { return _pluginMenuOrder; }
+	[[nodiscard]] const std::map<std::string, std::string> &pluginPublishers() const { return _pluginPublishers; }
 	[[nodiscard]] bool pluginsRuntimeAutoUpdate() const { return _pluginsRuntimeAutoUpdate.current(); }
 	[[nodiscard]] bool pluginsBlockHttps() const { return _pluginsBlockHttps.current(); }
 	[[nodiscard]] bool pluginsBlockTcp() const { return _pluginsBlockTcp.current(); }
@@ -686,6 +680,8 @@ public:
 	void setLockScreenSubmitText(QString val);
 	void setLockScreenAccent(uint32 val);
 	void setSendClearMetadata(bool val);
+	void setSendRandomizeFilename(bool val);
+	void setSendHideWithSpoiler(bool val);
 	void setLockOnSystemLock(bool val);
 	void setLockOnMinimize(int val);
 	void setHideFromCapture(int val);
@@ -734,6 +730,7 @@ public:
 	void setRoundConfirmation(bool val);
 	void setTranslationProvider(TranslationProvider val);
 	void setTranslationPlugin(const QString &id);
+	void setTranscriptionPlugin(const QString &id);
 	void setAiPlugin(const QString &id);
 	void setTranscriptionProvider(TranscriptionProvider val);
 	void setAdaptiveCoverColor(bool val);
@@ -741,6 +738,7 @@ public:
 	void setCrashReporting(bool val);
 	void setPluginsEnabled(bool val);
 	void setPluginMenuState(std::vector<std::string> hidden, std::vector<std::string> order);
+	void setPluginPublisher(const std::string &publisher, std::string name);
 	void setPluginsRuntimeAutoUpdate(bool val);
 	void setPluginsBlockHttps(bool val);
 	void setPluginsBlockTcp(bool val);
@@ -912,6 +910,8 @@ public:
 	[[nodiscard]] rpl::producer<QString> lockScreenSubmitTextValue() const { return _lockScreenSubmitText.value(); }
 	[[nodiscard]] rpl::producer<uint32> lockScreenAccentValue() const { return _lockScreenAccent.value(); }
 	[[nodiscard]] rpl::producer<bool> sendClearMetadataValue() const { return _sendClearMetadata.value(); }
+	[[nodiscard]] rpl::producer<bool> sendRandomizeFilenameValue() const { return _sendRandomizeFilename.value(); }
+	[[nodiscard]] rpl::producer<bool> sendHideWithSpoilerValue() const { return _sendHideWithSpoiler.value(); }
 	[[nodiscard]] rpl::producer<bool> lockOnSystemLockValue() const { return _lockOnSystemLock.value(); }
 	[[nodiscard]] rpl::producer<int> lockOnMinimizeValue() const { return _lockOnMinimize.value(); }
 	[[nodiscard]] rpl::producer<int> hideFromCaptureValue() const { return _hideFromCapture.value(); }
@@ -981,6 +981,7 @@ public:
 			}));
 	}
 	[[nodiscard]] rpl::producer<QString> translationPluginValue() const { return _translationPlugin.value(); }
+	[[nodiscard]] rpl::producer<QString> transcriptionPluginValue() const { return _transcriptionPlugin.value(); }
 	[[nodiscard]] rpl::producer<TranscriptionProvider> transcriptionProviderValue() const { return _transcriptionProvider.value(); }
 	[[nodiscard]] rpl::producer<bool> adaptiveCoverColorValue() const { return _adaptiveCoverColor.value(); }
 	[[nodiscard]] rpl::producer<bool> adaptiveCoverColorChanges() const { return _adaptiveCoverColor.changes(); }
@@ -1010,6 +1011,12 @@ public:
 
 private:
 	AyuSettings();
+
+#if !defined Q_OS_WIN && !defined Q_OS_MAC
+	static constexpr auto kStreamerTogglesShown = true;
+#else // !Q_OS_WIN && !Q_OS_MAC
+	static constexpr auto kStreamerTogglesShown = false;
+#endif // else for !Q_OS_WIN && !Q_OS_MAC
 
 	[[nodiscard]] uint64 getOverriddenGhostUserId(uint64 userId) const { return _useGlobalGhostMode.current() ? 0 : userId; }
 
@@ -1135,6 +1142,8 @@ private:
 	rpl::variable<QString> _lockScreenSubmitText;
 	rpl::variable<uint32> _lockScreenAccent = uint32(0);
 	rpl::variable<bool> _sendClearMetadata = false;
+	rpl::variable<bool> _sendRandomizeFilename = false;
+	rpl::variable<bool> _sendHideWithSpoiler = false;
 	rpl::variable<bool> _lockOnSystemLock = false;
 	rpl::variable<int> _lockOnMinimize = -1;
 	rpl::variable<int> _hideFromCapture = 0;
@@ -1147,9 +1156,9 @@ private:
 	rpl::variable<bool> _showSReadToggleInDrawer = true;
 	rpl::variable<bool> _showNightModeToggleInDrawer = true;
 	rpl::variable<bool> _showGhostToggleInDrawer = true;
-	rpl::variable<bool> _showStreamerToggleInDrawer = false;
+	rpl::variable<bool> _showStreamerToggleInDrawer = kStreamerTogglesShown;
 	rpl::variable<bool> _showGhostToggleInTray = true;
-	rpl::variable<bool> _showStreamerToggleInTray = false;
+	rpl::variable<bool> _showStreamerToggleInTray = kStreamerTogglesShown;
 	rpl::variable<bool> _hidePremiumStatuses = false;
 	rpl::variable<QString> _monoFont;
 	rpl::variable<bool> _hideNotificationCounters = false;
@@ -1184,6 +1193,7 @@ private:
 	rpl::variable<bool> _roundConfirmation = false;
 	rpl::variable<TranslationProvider> _translationProvider = TranslationProvider::Telegram;
 	rpl::variable<QString> _translationPlugin;
+	rpl::variable<QString> _transcriptionPlugin;
 	rpl::variable<QString> _aiPlugin;
 	rpl::variable<TranscriptionProvider> _transcriptionProvider = TranscriptionProvider::Telegram;
 	rpl::variable<bool> _adaptiveCoverColor = true;
@@ -1192,6 +1202,7 @@ private:
 	rpl::variable<bool> _pluginsEnabled = false;
 	std::vector<std::string> _pluginMenuHidden;
 	std::vector<std::string> _pluginMenuOrder;
+	std::map<std::string, std::string> _pluginPublishers;
 	rpl::variable<bool> _pluginsRuntimeAutoUpdate = true;
 	rpl::variable<bool> _pluginsBlockHttps = false;
 	rpl::variable<bool> _pluginsBlockTcp = false;

@@ -2221,7 +2221,7 @@ void TopBar::setupPluginBadges(
 
 	const auto refresh = [=] {
 		state->list = FreshPlugins::BadgesFor(_peer);
-		state->side = std::clamp(_title->height() * 3 / 4, 12, 24);
+		state->side = _title->st().style.font->height;
 		widget->resize(
 			FreshPlugins::BadgesWidth(state->list, state->side),
 			state->side);
@@ -2230,6 +2230,9 @@ void TopBar::setupPluginBadges(
 	};
 	refresh();
 	FreshPlugins::BadgesChanged() | rpl::on_next(refresh, widget->lifetime());
+	FreshPlugins::BadgesAnimated() | rpl::on_next([=] {
+		widget->update();
+	}, widget->lifetime());
 
 	widget->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(widget);

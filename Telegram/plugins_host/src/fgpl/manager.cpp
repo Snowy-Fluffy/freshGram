@@ -8,6 +8,7 @@
 #include "fgpl/sha256.h"
 
 #include <algorithm>
+#include <cwctype>
 #include <chrono>
 #include <fstream>
 #include <iterator>
@@ -27,7 +28,9 @@ namespace fs = std::filesystem;
 constexpr auto kMaxMail = size_t(1024);
 constexpr auto kAllAccounts = "*";
 constexpr auto kAsyncThreads = 8;
+constexpr auto kIdleWatchEach = std::chrono::milliseconds(1000);
 constexpr auto kResultOverhead = size_t(1024);
+constexpr auto kMaxEmittedEvents = size_t(256);
 constexpr auto kMaxTimers = size_t(32);
 constexpr auto kMaxIconBytes = size_t(64) << 10;
 constexpr auto kUnknownEventBytes = size_t(64) << 10;
@@ -45,6 +48,37 @@ constexpr auto kUnknownEventBytes = size_t(64) << 10;
 		}
 	}
 	return true;
+}
+
+[[nodiscard]] std::vector<fs::path> PathParts(const fs::path &path) {
+	auto error = std::error_code();
+	auto result = std::vector<fs::path>();
+	for (const auto &part : fs::weakly_canonical(path, error).lexically_normal()) {
+		if (!part.empty()) {
+#ifdef _WIN32
+			auto text = part.native();
+			std::transform(text.begin(), text.end(), text.begin(), ::towlower);
+			result.emplace_back(std::move(text));
+#else // _WIN32
+			result.push_back(part);
+#endif // _WIN32
+		}
+	}
+	return result;
+}
+
+[[nodiscard]] bool FolderOverlaps(
+		const std::string &folder,
+		const std::vector<fs::path> &privateFolders) {
+	const auto chosen = PathParts(os::PathFromUtf8(folder));
+	for (const auto &item : privateFolders) {
+		const auto other = PathParts(item);
+		const auto common = std::min(chosen.size(), other.size());
+		if (std::equal(chosen.begin(), chosen.begin() + common, other.begin())) {
+			return true;
+		}
+	}
+	return false;
 }
 
 [[nodiscard]] cbor::Bytes ReadFile(const fs::path &path) {
@@ -166,12 +200,22 @@ cbor::Value PluginManager::stateDocument() const {
 			if (!grant.second.folder.empty()) {
 				entry.push_back({ "folder", Text(grant.second.folder) });
 			}
-			if (grant.second.chats) {
-				auto chats = cbor::Array();
-				for (const auto chat : *grant.second.chats) {
-					chats.push_back(cbor::Value::FromInt(chat));
+			const auto list = [](const std::set<int64_t> &chats) {
+				auto result = cbor::Array();
+				for (const auto chat : chats) {
+					result.push_back(cbor::Value::FromInt(chat));
 				}
-				entry.push_back({ "chats", cbor::Value::FromArray(std::move(chats)) });
+				return cbor::Value::FromArray(std::move(result));
+			};
+			if (grant.second.selectedChats) {
+				auto chats = cbor::Map();
+				for (const auto &[account, chosen] : grant.second.chats) {
+					chats.push_back({ account, list(chosen) });
+				}
+				entry.push_back({ "chats", cbor::Value::FromMap(std::move(chats)) });
+			}
+			if (grant.second.unclaimedChats) {
+				entry.push_back({ "unclaimed", list(*grant.second.unclaimedChats) });
 			}
 			grants.push_back({ grant.first, cbor::Value::FromMap(std::move(entry)) });
 		}
@@ -307,6 +351,19 @@ bool PluginManager::enqueue(Instance &instance, Record &record, const cbor::Valu
 	return true;
 }
 
+bool PluginManager::mailAllowed(
+		const std::string &from,
+		const std::string &to) const {
+	const auto lock = std::scoped_lock(_routesMutex);
+	const auto plugins = _routes.find(kAllAccounts);
+	if (plugins == _routes.end() || !plugins->second.contains(from)) {
+		return false;
+	}
+	const auto target = plugins->second.find(to);
+	return (target != plugins->second.end())
+		&& (target->second.acceptsAny || target->second.from.contains(from));
+}
+
 void PluginManager::deliverMail() {
 	auto batch = std::deque<Mail>();
 	{
@@ -319,6 +376,10 @@ void PluginManager::deliverMail() {
 			continue;
 		}
 		auto &record = found->second;
+		if (!mailAllowed(mail.from, mail.to)) {
+			++record.stats.dropped;
+			continue;
+		}
 		auto *instance = ensure(record, mail.account, "message");
 		if (!instance) {
 			++record.stats.dropped;
@@ -486,13 +547,31 @@ void PluginManager::loadState() {
 						stored.folder = *text;
 					}
 				}
-				if (const auto chats = grant.value.find("chats")) {
-					stored.chats = std::set<int64_t>();
-					for (const auto &item : chats->asArray() ? *chats->asArray() : cbor::Array()) {
+				const auto ids = [](const cbor::Value &value) {
+					auto result = std::set<int64_t>();
+					for (const auto &item : value.asArray() ? *value.asArray() : cbor::Array()) {
 						if (const auto id = item.asInt()) {
-							stored.chats->insert(*id);
+							result.insert(*id);
 						}
 					}
+					return result;
+				};
+				if (const auto chats = grant.value.find("chats")) {
+					stored.selectedChats = true;
+					if (const auto map = chats->asMap()) {
+						for (const auto &chosen : *map) {
+							if (ValidAccount(chosen.key)) {
+								stored.chats.emplace(chosen.key, ids(chosen.value));
+							}
+						}
+					} else if (grant.key == kAllAccounts) {
+						stored.unclaimedChats = ids(*chats);
+					} else {
+						stored.chats.emplace(grant.key, ids(*chats));
+					}
+				}
+				if (const auto unclaimed = grant.value.find("unclaimed")) {
+					stored.unclaimedChats = ids(*unclaimed);
 				}
 				if (grant.key == kAllAccounts || !merged) {
 					merged = std::move(stored);
@@ -508,14 +587,9 @@ void PluginManager::loadState() {
 				std::erase_if(merged->granted, [&](const std::string &id) {
 					return !stored.granted.contains(id);
 				});
-				if (stored.chats) {
-					if (!merged->chats) {
-						merged->chats = stored.chats;
-					} else {
-						std::erase_if(*merged->chats, [&](int64_t chat) {
-							return !stored.chats->contains(chat);
-						});
-					}
+				if (stored.selectedChats) {
+					merged->selectedChats = true;
+					merged->chats.merge(stored.chats);
 				}
 			}
 			if (merged) {
@@ -595,6 +669,7 @@ void PluginManager::stopMany(const std::vector<Key> &keys) {
 	for (const auto &key : keys) {
 		failTranslations(key.first, key.second, "the plugin stopped");
 		failAi(key.first, key.second, "the plugin stopped");
+		failTranscribes(key.first, key.second, "the plugin stopped");
 		const auto i = _instances.find(key);
 		if (i == _instances.end()) {
 			continue;
@@ -643,7 +718,14 @@ void PluginManager::stopMany(const std::vector<Key> &keys) {
 		}
 	}
 	for (const auto &key : keys) {
-		_instances.erase(key);
+		const auto i = _instances.find(key);
+		if (i == _instances.end()) {
+			continue;
+		}
+		_instances.erase(i);
+		if (_config.services.stopped) {
+			_config.services.stopped(key.first, key.second);
+		}
 	}
 }
 
@@ -695,6 +777,9 @@ Result<InstallReport, InstallFailure> PluginManager::install(
 	} else if (package.signature == SignatureState::Unsigned
 		&& !options.acceptUnsigned) {
 		return fail(InstallError::UnsignedRefused, { "the package is not signed" });
+	} else if (!options.allowReserved
+		&& ClaimedReservedName(manifest) != ReservedName::None) {
+		return fail(InstallError::ReservedName, { manifest.id });
 	}
 	for (const auto &dependency : manifest.dependencies) {
 		const auto found = _records.find(dependency.id);
@@ -746,8 +831,8 @@ Result<InstallReport, InstallFailure> PluginManager::install(
 				return fail(InstallError::DowngradeRefused, { existing->second.current });
 			}
 		}
-		if (!existing->second.publisher.empty()
-			&& existing->second.publisher != package.publisher
+		if ((existing->second.publisher.empty()
+				|| existing->second.publisher != package.publisher)
 			&& !options.acceptNewPublisher) {
 			return fail(InstallError::PublisherChanged, {
 				existing->second.publisher,
@@ -819,6 +904,9 @@ bool PluginManager::uninstall(const std::string &id, bool removeData) {
 	clearTimers([&](const Key &key) { return key.first == id; });
 	if (found->second.store) {
 		found->second.store->discard();
+	}
+	if (found->second.database) {
+		found->second.database->close();
 	}
 	auto error = std::error_code();
 	if (removeData) {
@@ -911,10 +999,19 @@ bool PluginManager::grant(
 			stored.granted.insert(request.id);
 		}
 	}
-	stored.chats = decision.chats;
+	if (decision.chats) {
+		const auto previous = record.grants.find(kAllAccounts);
+		if (previous != record.grants.end()) {
+			stored.chats = previous->second.chats;
+			stored.unclaimedChats = previous->second.unclaimedChats;
+		}
+		stored.selectedChats = true;
+		stored.chats[account] = *decision.chats;
+	}
 	if (stored.granted.contains("fs.folder")) {
 		const auto checked = folder::CheckRoot(decision.folder);
-		if (checked.ok()) {
+		if (checked.ok()
+			&& !FolderOverlaps(checked.value(), _config.privateFolders)) {
 			stored.folder = checked.value();
 		} else {
 			stored.granted.erase("fs.folder");
@@ -939,11 +1036,27 @@ std::optional<GrantDecision> PluginManager::grants(
 	if (grant == found->second.grants.end()) {
 		return std::nullopt;
 	}
-	return GrantDecision{
-		grant->second.granted,
-		grant->second.chats,
-		grant->second.folder,
-	};
+	return grant->second.decisionFor(account);
+}
+
+void PluginManager::claimChats(const std::string &account) {
+	if (!ValidAccount(account)) {
+		return;
+	}
+	auto claimed = false;
+	for (auto &[id, record] : _records) {
+		const auto grant = record.grants.find(kAllAccounts);
+		if (grant == record.grants.end() || !grant->second.unclaimedChats) {
+			continue;
+		}
+		auto &stored = grant->second;
+		stored.chats.try_emplace(account, std::move(*stored.unclaimedChats));
+		stored.unclaimedChats.reset();
+		claimed = true;
+	}
+	if (claimed) {
+		saveState();
+	}
 }
 
 std::vector<PluginInfo> PluginManager::list() const {
@@ -1085,7 +1198,7 @@ ManagerSnapshot PluginManager::snapshot() const {
 			}
 		}
 		if (const auto grant = record.grants.find(kAllAccounts); grant != record.grants.end()) {
-			result.grants.emplace(id, GrantDecision{ grant->second.granted, grant->second.chats });
+			result.grants.emplace(id, grant->second);
 		}
 		result.logs.emplace(id, record.log);
 	}
@@ -1116,9 +1229,40 @@ std::shared_ptr<const cbor::Bytes> ManagerSnapshot::icon(const std::string &id) 
 	return (i == icons.end()) ? nullptr : i->second;
 }
 
-std::optional<GrantDecision> ManagerSnapshot::grantsOf(const std::string &id) const {
+std::optional<std::set<int64_t>> StoredGrant::chatsOf(
+		const std::string &account) const {
+	if (!selectedChats) {
+		return std::nullopt;
+	}
+	const auto i = chats.find(account);
+	return (i == chats.end()) ? std::set<int64_t>() : i->second;
+}
+
+bool StoredGrant::allows(const std::string &account, int64_t chat) const {
+	if (!selectedChats) {
+		return true;
+	}
+	const auto i = chats.find(account);
+	return (i != chats.end()) && i->second.contains(chat);
+}
+
+bool StoredGrant::allowsAnywhere(int64_t chat) const {
+	return !selectedChats || std::any_of(chats.begin(), chats.end(), [&](const auto &entry) {
+		return entry.second.contains(chat);
+	});
+}
+
+GrantDecision StoredGrant::decisionFor(const std::string &account) const {
+	return GrantDecision{ granted, chatsOf(account), folder };
+}
+
+std::optional<GrantDecision> ManagerSnapshot::grantsOf(
+		const std::string &id,
+		const std::string &account) const {
 	const auto i = grants.find(id);
-	return (i == grants.end()) ? std::nullopt : std::make_optional(i->second);
+	return (i == grants.end())
+		? std::nullopt
+		: std::make_optional(i->second.decisionFor(account));
 }
 
 std::vector<std::string> ManagerSnapshot::log(const std::string &id) const {
@@ -1171,6 +1315,7 @@ std::vector<Contribution> ManagerSnapshot::contributions(
 					menu.title.get(language),
 					menu.icon,
 					menu.when,
+					menu.priority,
 				});
 			}
 		}
@@ -1187,6 +1332,13 @@ std::vector<Contribution> ManagerSnapshot::contributions(
 				parsed->aiProvider.maxChars,
 			};
 		}
+		if (parsed->transcriber.declared && has("transcribe.provide")) {
+			entry.transcriber = {
+				true,
+				parsed->transcriber.name,
+				parsed->transcriber.maxSeconds,
+			};
+		}
 		if (parsed->translator.declared && has("translate.provide")) {
 			entry.translator = {
 				true,
@@ -1199,21 +1351,27 @@ std::vector<Contribution> ManagerSnapshot::contributions(
 			|| !entry.commands.empty()
 			|| entry.settingsPage
 			|| entry.translator.declared
-			|| entry.aiProvider.declared) {
+			|| entry.aiProvider.declared
+			|| entry.transcriber.declared) {
 			result.push_back(std::move(entry));
 		}
 	}
 	return result;
 }
 
-bool ManagerSnapshot::transformsOutgoing(int64_t chat, bool secret) const {
+bool ManagerSnapshot::transformsOutgoing(
+		const std::string &account,
+		int64_t chat,
+		bool secret) const {
 	auto info = OutgoingInfo();
 	info.chat = chat;
 	info.secret = secret;
-	return transformsOutgoing(info);
+	return transformsOutgoing(account, info);
 }
 
-IncomingMode ManagerSnapshot::transformsIncoming(const IncomingInfo &info) const {
+IncomingMode ManagerSnapshot::transformsIncoming(
+		const std::string &account,
+		const IncomingInfo &info) const {
 	const auto chat = info.chat;
 	if (hidden
 		|| locked
@@ -1233,7 +1391,7 @@ IncomingMode ManagerSnapshot::transformsIncoming(const IncomingInfo &info) const
 			&& parsed->incoming.declared
 			&& (!info.service || parsed->incoming.service)
 			&& Matches(parsed->incoming.filter, info)
-			&& (!grant->second.chats || grant->second.chats->contains(chat))) {
+			&& grant->second.allows(account, chat)) {
 			if (parsed->incoming.hold) {
 				return IncomingMode::Hold;
 			}
@@ -1243,7 +1401,9 @@ IncomingMode ManagerSnapshot::transformsIncoming(const IncomingInfo &info) const
 	return result;
 }
 
-bool ManagerSnapshot::transformsOutgoing(const OutgoingInfo &info) const {
+bool ManagerSnapshot::transformsOutgoing(
+		const std::string &account,
+		const OutgoingInfo &info) const {
 	const auto chat = info.chat;
 	if (hidden
 		|| locked
@@ -1262,7 +1422,7 @@ bool ManagerSnapshot::transformsOutgoing(const OutgoingInfo &info) const {
 			&& parsed->outgoing.declared
 			&& (info.files.empty() || parsed->outgoing.media)
 			&& Matches(parsed->outgoing.filter, info)
-			&& (!grant->second.chats || grant->second.chats->contains(chat))) {
+			&& grant->second.allows(account, chat)) {
 			return true;
 		}
 	}
@@ -1319,6 +1479,13 @@ bool PluginManager::send(
 		if (!has("ui.command") || !declared) {
 			return false;
 		}
+	} else if (*type == "link.open") {
+		const auto declared = std::any_of(parsed->links.begin(), parsed->links.end(), [&](const auto &link) {
+			return link.path == text("path");
+		});
+		if (!has("ui.link") || !declared) {
+			return false;
+		}
 	} else if (*type == "settings.change"
 		|| *type == "settings.click"
 		|| *type == "settings.long_click"
@@ -1364,6 +1531,8 @@ bool PluginManager::send(
 		? "menu"
 		: (*type == "command")
 		? "command"
+		: (*type == "link.open")
+		? "link"
 		: (type->rfind("settings.", 0) == 0)
 		? "settings"
 		: (type->rfind("toast.", 0) == 0)
@@ -1515,6 +1684,7 @@ Result<std::shared_ptr<PluginManager::Instance>, std::string> PluginManager::pre
 	instance->serial = record.serial;
 	auto services = BrokerServices();
 	services.storage = instance->storage.get();
+	services.database = databaseOf(record);
 	services.keepAlive = instance->storage;
 	services.data = _config.services.dataFor
 		? _config.services.dataFor(account)
@@ -1638,6 +1808,12 @@ Result<std::shared_ptr<PluginManager::Instance>, std::string> PluginManager::pre
 			std::string error) {
 		return acceptAi(pluginId, account, ticket, std::move(text), std::move(entities), std::move(error));
 	};
+	services.transcribeReply = [this, pluginId, account](
+			int64_t ticket,
+			std::string text,
+			std::string error) {
+		return acceptTranscribe(pluginId, account, ticket, std::move(text), std::move(error));
+	};
 	services.setTimer = [this, key](const std::string &id, int64_t delayMs, bool repeat) {
 		return setTimer(key, id, delayMs, repeat);
 	};
@@ -1688,7 +1864,27 @@ Result<std::shared_ptr<PluginManager::Instance>, std::string> PluginManager::pre
 		}
 		strong->wake.notify_one();
 	};
-	auto grants = MakeGrants(manifest, { grant->second.granted, grant->second.chats, grant->second.folder });
+	services.emit = [weak = std::weak_ptr<Instance>(instance)](cbor::Value event) {
+		const auto strong = weak.lock();
+		if (!strong) {
+			return;
+		}
+		{
+			const auto lock = std::scoped_lock(strong->mutex);
+			if (strong->closing || strong->finished
+				|| strong->results.size() >= kMaxEmittedEvents) {
+				return;
+			}
+			strong->results.push_back(std::move(event));
+		}
+		strong->wake.notify_one();
+	};
+	auto grants = MakeGrants(manifest, grant->second.decisionFor(account));
+	if (!grants.folder.empty()
+		&& FolderOverlaps(grants.folder, _config.privateFolders)) {
+		grants.folder.clear();
+		grants.permissions.erase("fs.folder");
+	}
 	grants.account = account;
 	instance->broker = std::make_shared<Broker>(std::move(grants), std::move(services));
 
@@ -1838,12 +2034,21 @@ void PluginManager::run(Instance &instance) {
 		auto outgoing = std::shared_ptr<Outgoing>();
 		{
 			auto lock = std::unique_lock(instance.mutex);
-			instance.wake.wait(lock, [&] {
+			const auto ready = [&] {
 				return instance.closing
 					|| !instance.queue.empty()
 					|| !instance.outgoing.empty()
 					|| !instance.results.empty();
-			});
+			};
+			while (!instance.wake.wait_for(lock, kIdleWatchEach, ready)) {
+				lock.unlock();
+				auto overuse = instance.client->watchIdle();
+				if (!overuse.empty()) {
+					fail(std::move(overuse));
+					return;
+				}
+				lock.lock();
+			}
 			if (instance.closing) {
 				return;
 			}
@@ -1866,7 +2071,11 @@ void PluginManager::run(Instance &instance) {
 			if (outgoing->kind == HookKind::Incoming) {
 				instance.broker->beginIncoming(outgoing->service);
 			} else {
-				instance.broker->beginOutgoing(outgoing->media);
+				instance.broker->beginOutgoing(
+					outgoing->media,
+					outgoing->chat,
+					outgoing->memoryBytes,
+					outgoing->send);
 			}
 		}
 		const auto result = instance.client->deliver(event, *instance.broker);
@@ -2025,6 +2234,14 @@ std::shared_ptr<SharedStorage> PluginManager::storeOf(Record &record) {
 		AppendLog(*record.log, _config.logLines, "failure: the storage file was damaged and there was no copy, started with empty storage", true);
 	}
 	return record.store;
+}
+
+std::shared_ptr<Database> PluginManager::databaseOf(Record &record) {
+	if (!record.database) {
+		record.database = std::make_shared<SqliteDatabase>(
+			_config.root / record.id / "data" / "store.sqlite");
+	}
+	return record.database;
 }
 
 bool PluginManager::wantsEvents(const char *event) const {
@@ -2237,6 +2454,7 @@ int PluginManager::pump() {
 	advanceOutgoing();
 	expireTranslations();
 	expireAi();
+	expireTranscribes();
 	return handled;
 }
 
@@ -2326,7 +2544,13 @@ DispatchReport PluginManager::dispatch(
 			continue;
 		}
 		const auto grant = record.grants.find(kAllAccounts);
-		if (!FilterEvent(MakeGrants(*parsed, { grant->second.granted, grant->second.chats, grant->second.folder }), event)) {
+		if (!FilterEvent(MakeGrants(*parsed, grant->second.decisionFor(account)), event)) {
+			++report.skipped;
+			continue;
+		}
+		const auto narrowed = parsed->eventFilters.find(*type);
+		if (narrowed != parsed->eventFilters.end()
+			&& !MatchesEvent(narrowed->second, event)) {
 			++report.skipped;
 			continue;
 		}
@@ -2431,6 +2655,27 @@ OutgoingResult PluginManager::transformOutgoing(
 	return std::move(*result);
 }
 
+std::vector<std::string> PluginManager::hookOrder(bool incoming) {
+	auto order = std::vector<std::pair<int, std::string>>();
+	for (const auto &item : _records) {
+		const auto parsed = manifest(item.first);
+		const auto priority = !parsed
+			? 0
+			: incoming
+			? parsed->incoming.priority
+			: parsed->outgoing.priority;
+		order.emplace_back(priority, item.first);
+	}
+	std::stable_sort(order.begin(), order.end(), [](const auto &a, const auto &b) {
+		return a.first > b.first;
+	});
+	auto result = std::vector<std::string>();
+	for (const auto &item : order) {
+		result.push_back(item.second);
+	}
+	return result;
+}
+
 void PluginManager::transformOutgoingAsync(
 		const std::string &account,
 		int64_t chat,
@@ -2460,9 +2705,7 @@ void PluginManager::transformOutgoingAsync(
 	chain->info = std::move(info);
 	chain->done = std::move(done);
 	if (ValidAccount(account) && mayRun() && allowed) {
-		for (const auto &item : _records) {
-			chain->plugins.push_back(item.first);
-		}
+		chain->plugins = hookOrder(false);
 	}
 	_chains.push_back(std::move(chain));
 	advanceOutgoing();
@@ -2483,9 +2726,7 @@ void PluginManager::transformIncomingAsync(
 	chain->incoming = std::move(info);
 	chain->incomingDone = std::move(done);
 	if (ValidAccount(account) && mayRun() && allowed) {
-		for (const auto &item : _records) {
-			chain->plugins.push_back(item.first);
-		}
+		chain->plugins = hookOrder(true);
 	}
 	_chains.push_back(std::move(chain));
 	advanceOutgoing();
@@ -2518,6 +2759,9 @@ bool PluginManager::advanceIncoming(
 			chain.current = nullptr;
 			if (finished && ok) {
 				auto &info = chain.incoming;
+				if (edit.silence) {
+					result.silenced = true;
+				}
 				if (edit.drop) {
 					result.hidden = true;
 					result.plugin = chain.plugins[chain.next - 1];
@@ -2559,7 +2803,7 @@ bool PluginManager::advanceIncoming(
 			|| !parsed->incoming.declared
 			|| (chain.incoming.service && !parsed->incoming.service)
 			|| !Matches(parsed->incoming.filter, chain.incoming)
-			|| (grant->second.chats && !grant->second.chats->contains(chain.incoming.chat))) {
+			|| !grant->second.allows(chain.account, chain.incoming.chat)) {
 			continue;
 		}
 		const auto blocking = parsed->incoming.block;
@@ -2661,6 +2905,14 @@ bool PluginManager::advance(
 				if (edit.topic) {
 					result.topic = info.topic = *edit.topic;
 				}
+				const auto changed = edit.text || edit.entities || edit.silent
+					|| edit.schedule || edit.replyTo || edit.topic;
+				const auto parsed = changed
+					? manifest(chain.plugins[chain.next - 1])
+					: nullptr;
+				if (parsed && parsed->outgoing.final) {
+					chain.finalized = true;
+				}
 			} else if (chain.blocking) {
 				return refuse(
 					chain.plugins[chain.next - 1],
@@ -2686,7 +2938,8 @@ bool PluginManager::advance(
 			|| !parsed->outgoing.declared
 			|| (!chain.info.files.empty() && !parsed->outgoing.media)
 			|| !Matches(parsed->outgoing.filter, chain.info)
-			|| (grant->second.chats && !grant->second.chats->contains(chain.info.chat))) {
+			|| !grant->second.allows(chain.account, chain.info.chat)
+			|| (chain.finalized && !parsed->outgoing.block)) {
 			continue;
 		}
 		const auto blocking = parsed->outgoing.block;
@@ -2704,6 +2957,9 @@ bool PluginManager::advance(
 		}
 		auto pending = std::make_shared<Outgoing>();
 		const auto &info = chain.info;
+		pending->chat = info.chat;
+		pending->send = info.send;
+		pending->memoryBytes = size_t(parsed->memoryMb) << 20;
 		auto event = cbor::Map{
 			{ "type", Text("message.outgoing") },
 			{ "chat", cbor::Value::FromInt(info.chat) },
@@ -3050,6 +3306,7 @@ void PluginManager::failTranslations(
 constexpr auto kMaxAiRequests = size_t(4);
 constexpr auto kMaxAiBytes = size_t(32) << 10;
 constexpr auto kMaxAiPrompt = size_t(2048);
+constexpr auto kMaxTranscribeRequests = size_t(4);
 
 int64_t PluginManager::aiAsync(
 		const std::string &account,
@@ -3221,6 +3478,168 @@ void PluginManager::failAi(
 	}
 	for (auto &pending : failed) {
 		auto result = AiResult();
+		result.error = reason;
+		pending.done(std::move(result));
+	}
+}
+
+int64_t PluginManager::transcribeAsync(
+		const std::string &account,
+		const std::string &plugin,
+		TranscribeRequest request,
+		int timeoutMs,
+		std::function<void(TranscribeResult)> done) {
+	const auto fail = [&](const char *why) {
+		auto result = TranscribeResult();
+		result.error = why;
+		done(std::move(result));
+		return int64_t(0);
+	};
+	const auto found = _records.find(plugin);
+	if (!ValidAccount(account) || !mayRun() || found == _records.end()) {
+		return fail("unavailable");
+	} else if (request.message <= 0 || request.duration < 0) {
+		return fail("invalid");
+	}
+	auto &record = found->second;
+	const auto grant = record.grants.find(kAllAccounts);
+	const auto parsed = manifest(plugin);
+	if (!record.enabled
+		|| grant == record.grants.end()
+		|| !grant->second.granted.contains("transcribe.provide")
+		|| !parsed
+		|| !parsed->transcriber.declared) {
+		return fail("unavailable");
+	} else if (request.chat == api::kServiceChat
+		|| !grant->second.allows(account, request.chat)) {
+		return fail("denied");
+	} else if (request.duration > parsed->transcriber.maxSeconds) {
+		return fail("too_long");
+	}
+	{
+		const auto lock = std::scoped_lock(_transcribeMutex);
+		const auto busy = std::count_if(
+			_transcribes.begin(),
+			_transcribes.end(),
+			[&](const auto &entry) { return entry.second.plugin == plugin; });
+		if (size_t(busy) >= kMaxTranscribeRequests) {
+			return fail("busy");
+		}
+	}
+	pump();
+	auto *instance = ensure(record, account, "transcribe");
+	if (!instance) {
+		return fail("unavailable");
+	}
+	auto ticket = int64_t(0);
+	{
+		const auto lock = std::scoped_lock(_transcribeMutex);
+		ticket = _nextTranscribe++;
+		_transcribes.emplace(ticket, PendingTranscribe{
+			plugin,
+			account,
+			std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs),
+			std::move(done),
+		});
+	}
+	const auto event = cbor::Value::FromMap({
+		{ "type", Text("transcribe.request") },
+		{ "ticket", cbor::Value::FromInt(ticket) },
+		{ "chat", cbor::Value::FromInt(request.chat) },
+		{ "message", cbor::Value::FromInt(request.message) },
+		{ "duration", cbor::Value::FromInt(request.duration) },
+		{ "video", cbor::Value::FromBool(request.video) },
+	});
+	const auto size = EncodedSize(event);
+	auto queued = false;
+	{
+		const auto lock = std::scoped_lock(instance->mutex);
+		if (!instance->closing && !instance->finished) {
+			instance->queue.emplace_back(event, size);
+			instance->queuedBytes += size;
+			queued = true;
+		}
+	}
+	if (!queued) {
+		failTranscribes(plugin, account, "unavailable");
+		return 0;
+	}
+	instance->wake.notify_one();
+	return ticket;
+}
+
+void PluginManager::cancelTranscribe(int64_t ticket) {
+	const auto lock = std::scoped_lock(_transcribeMutex);
+	_transcribes.erase(ticket);
+}
+
+std::string PluginManager::acceptTranscribe(
+		const std::string &plugin,
+		const std::string &account,
+		int64_t ticket,
+		std::string text,
+		std::string error) {
+	auto pending = std::optional<PendingTranscribe>();
+	{
+		const auto lock = std::scoped_lock(_transcribeMutex);
+		const auto i = _transcribes.find(ticket);
+		if (i == _transcribes.end()
+			|| i->second.plugin != plugin
+			|| i->second.account != account) {
+			return api::error::kNotFound;
+		}
+		pending = std::move(i->second);
+		_transcribes.erase(i);
+	}
+	auto result = TranscribeResult();
+	if (error.empty()) {
+		result.text = std::move(text);
+	} else {
+		result.error = std::move(error);
+	}
+	pending->done(std::move(result));
+	return {};
+}
+
+void PluginManager::expireTranscribes() {
+	auto expired = std::vector<PendingTranscribe>();
+	{
+		const auto lock = std::scoped_lock(_transcribeMutex);
+		const auto now = std::chrono::steady_clock::now();
+		for (auto i = _transcribes.begin(); i != _transcribes.end();) {
+			if (now >= i->second.deadline) {
+				expired.push_back(std::move(i->second));
+				i = _transcribes.erase(i);
+			} else {
+				++i;
+			}
+		}
+	}
+	for (auto &pending : expired) {
+		auto result = TranscribeResult();
+		result.error = "timeout";
+		pending.done(std::move(result));
+	}
+}
+
+void PluginManager::failTranscribes(
+		const std::string &plugin,
+		const std::string &account,
+		const std::string &reason) {
+	auto failed = std::vector<PendingTranscribe>();
+	{
+		const auto lock = std::scoped_lock(_transcribeMutex);
+		for (auto i = _transcribes.begin(); i != _transcribes.end();) {
+			if (i->second.plugin == plugin && i->second.account == account) {
+				failed.push_back(std::move(i->second));
+				i = _transcribes.erase(i);
+			} else {
+				++i;
+			}
+		}
+	}
+	for (auto &pending : failed) {
+		auto result = TranscribeResult();
 		result.error = reason;
 		pending.done(std::move(result));
 	}

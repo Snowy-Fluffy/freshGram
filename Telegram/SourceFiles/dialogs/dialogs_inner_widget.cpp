@@ -434,6 +434,11 @@ InnerWidget::InnerWidget(
 		refreshListViews();
 	}, lifetime());
 
+	FreshPlugins::BadgesAnimated(
+	) | rpl::on_next([=] {
+		update();
+	}, lifetime());
+
 	session().downloaderTaskFinished(
 	) | rpl::on_next([=] {
 		invalidateLoadedUserpics();

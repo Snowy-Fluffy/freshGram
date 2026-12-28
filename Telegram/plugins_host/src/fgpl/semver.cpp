@@ -67,9 +67,17 @@ namespace {
 			return !part.empty();
 		};
 		if (numeric(pa) && numeric(pb)) {
-			const auto na = std::stoull(pa);
-			const auto nb = std::stoull(pb);
-			if (na != nb) {
+			const auto significant = [](const std::string &part) {
+				const auto first = part.find_first_not_of('0');
+				return (first == std::string::npos)
+					? std::string_view()
+					: std::string_view(part).substr(first);
+			};
+			const auto na = significant(pa);
+			const auto nb = significant(pb);
+			if (na.size() != nb.size()) {
+				return na.size() < nb.size() ? -1 : 1;
+			} else if (na != nb) {
 				return na < nb ? -1 : 1;
 			}
 		} else if (numeric(pa)) {
@@ -125,6 +133,24 @@ std::optional<Version> ParseVersion(std::string_view text) {
 		return std::nullopt;
 	}
 	return version;
+}
+
+std::optional<Version> ParseAppVersion(std::string_view text) {
+	if (const auto full = ParseVersion(text)) {
+		return full;
+	}
+	const auto dash = text.find('-');
+	const auto core = text.substr(0, dash);
+	const auto first = core.find('.');
+	if (first == std::string_view::npos
+		|| core.find('.', first + 1) != std::string_view::npos) {
+		return std::nullopt;
+	}
+	auto padded = std::string(core) + ".0";
+	if (dash != std::string_view::npos) {
+		padded += text.substr(dash);
+	}
+	return ParseVersion(padded);
 }
 
 int Compare(const Version &a, const Version &b) {

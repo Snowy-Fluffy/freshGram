@@ -267,9 +267,14 @@ void Transcribe(
 } // namespace
 
 bool LocalTranscriptionEnabled() {
-	return (AyuSettings::getInstance().transcriptionProvider()
-			== TranscriptionProvider::WhisperLocal)
-		&& SpeechRecognitionAvailable();
+	const auto &settings = AyuSettings::getInstance();
+	switch (settings.transcriptionProvider()) {
+	case TranscriptionProvider::WhisperLocal:
+		return SpeechRecognitionAvailable();
+	case TranscriptionProvider::Plugin:
+		return true;
+	}
+	return false;
 }
 
 void TranscribeLocally(

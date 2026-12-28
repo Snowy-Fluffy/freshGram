@@ -47,6 +47,7 @@ void clearDeletedMessages(not_null<PeerData*> peer, ID topicId);
 void clearAllDeleted();
 void clearDeletedDatabase();
 void clearSavedMedia();
+void hideSavedMediaNames();
 void clearUserDatabase(ID userId);
 void clearUserMedia(ID userId);
 void clearOpenedMedia();

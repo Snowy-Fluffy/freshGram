@@ -3,6 +3,7 @@
 #include "fgpl/async_pool.h"
 #include "fgpl/broker.h"
 #include "fgpl/cached_load.h"
+#include "fgpl/database.h"
 #include "fgpl/file_storage.h"
 #include "fgpl/host_client.h"
 #include "fgpl/manifest.h"
@@ -114,6 +115,8 @@ struct ManagerServices {
 		std::string_view op,
 		std::string_view details,
 		std::string_view outcome)> actionSink;
+	// Called from whichever thread stopped the plugin's instance for the account.
+	std::function<void(const std::string &plugin, const std::string &account)> stopped;
 };
 
 struct ManagerConfig {
@@ -132,12 +135,15 @@ struct ManagerConfig {
 	size_t maxQueuedBytes = size_t(256) << 20;
 	int maxConcurrentStarts = 2;
 	int storageFlushMs = 2000;
+	// Folders of the app itself that a plugin is never given, nor any folder around them.
+	std::vector<std::filesystem::path> privateFolders;
 };
 
 struct InstallOptions {
 	bool allowDowngrade = false;
 	bool acceptUnsigned = false;
 	bool acceptNewPublisher = false;
+	bool allowReserved = false;
 };
 
 enum class InstallError : uint8_t {
@@ -145,6 +151,7 @@ enum class InstallError : uint8_t {
 	Incompatible,
 	UnsignedRefused,
 	PublisherChanged,
+	ReservedName,
 	SameVersion,
 	DowngradeRefused,
 	MissingDependency,
@@ -201,6 +208,7 @@ struct OutgoingResult {
 
 struct IncomingResult {
 	bool hidden = false;
+	bool silenced = false;
 	std::optional<std::string> text;
 	std::optional<std::vector<TextEntity>> entities;
 	std::string plugin;
@@ -241,6 +249,19 @@ struct AiResult {
 	std::vector<TextEntity> entities;
 };
 
+struct TranscribeRequest {
+	int64_t chat = 0;
+	int64_t message = 0;
+	// Seconds of speech, or 0 when unknown; round videos are "video".
+	int64_t duration = 0;
+	bool video = false;
+};
+
+struct TranscribeResult {
+	std::string error;
+	std::string text;
+};
+
 struct PluginInfo {
 	std::string id;
 	std::string name;
@@ -269,6 +290,7 @@ struct ContributedMenu {
 	std::string title;
 	std::string icon;
 	MenuWhen when;
+	int priority = 0;
 };
 
 struct ContributedTranslator {
@@ -284,6 +306,12 @@ struct ContributedAiProvider {
 	int maxChars = 0;
 };
 
+struct ContributedTranscriber {
+	bool declared = false;
+	std::string name;
+	int maxSeconds = 0;
+};
+
 struct ContributedCommand {
 	std::string name;
 	std::string description;
@@ -297,6 +325,7 @@ struct Contribution {
 	bool settingsPage = false;
 	ContributedTranslator translator;
 	ContributedAiProvider aiProvider;
+	ContributedTranscriber transcriber;
 };
 
 struct DispatchReport {
@@ -308,10 +337,25 @@ struct DispatchReport {
 	int failed = 0;
 };
 
+// The permissions are shared by all accounts, the chosen chats are per account.
+struct StoredGrant {
+	std::set<std::string> granted;
+	bool selectedChats = false;
+	std::map<std::string, std::set<int64_t>> chats;
+	std::optional<std::set<int64_t>> unclaimedChats;
+	std::string folder;
+
+	[[nodiscard]] std::optional<std::set<int64_t>> chatsOf(
+		const std::string &account) const;
+	[[nodiscard]] bool allows(const std::string &account, int64_t chat) const;
+	[[nodiscard]] bool allowsAnywhere(int64_t chat) const;
+	[[nodiscard]] GrantDecision decisionFor(const std::string &account) const;
+};
+
 struct ManagerSnapshot {
 	std::vector<PluginInfo> plugins;
 	std::map<std::string, std::shared_ptr<const Manifest>> manifests;
-	std::map<std::string, GrantDecision> grants;
+	std::map<std::string, StoredGrant> grants;
 	std::map<std::string, std::shared_ptr<LogRing>> logs;
 	std::map<std::string, std::shared_ptr<const cbor::Bytes>> icons;
 	std::map<std::pair<std::string, std::string>, std::shared_ptr<const cbor::Bytes>> customIcons;
@@ -331,7 +375,8 @@ struct ManagerSnapshot {
 		const std::string &id,
 		const std::string &name) const;
 	[[nodiscard]] std::optional<GrantDecision> grantsOf(
-		const std::string &id) const;
+		const std::string &id,
+		const std::string &account) const;
 	[[nodiscard]] std::vector<std::string> log(const std::string &id) const;
 	[[nodiscard]] std::vector<LogLine> logLines(const std::string &id) const;
 	[[nodiscard]] std::vector<Contribution> contributions(
@@ -340,9 +385,16 @@ struct ManagerSnapshot {
 	[[nodiscard]] bool wants(const char *event) const {
 		return wantedEvents.contains(event);
 	}
-	[[nodiscard]] bool transformsOutgoing(const OutgoingInfo &info) const;
-	[[nodiscard]] bool transformsOutgoing(int64_t chat, bool secret) const;
-	[[nodiscard]] IncomingMode transformsIncoming(const IncomingInfo &info) const;
+	[[nodiscard]] bool transformsOutgoing(
+		const std::string &account,
+		const OutgoingInfo &info) const;
+	[[nodiscard]] bool transformsOutgoing(
+		const std::string &account,
+		int64_t chat,
+		bool secret) const;
+	[[nodiscard]] IncomingMode transformsIncoming(
+		const std::string &account,
+		const IncomingInfo &info) const;
 };
 
 class PluginManager {
@@ -364,6 +416,8 @@ public:
 	[[nodiscard]] std::optional<GrantDecision> grants(
 		const std::string &id,
 		const std::string &account) const;
+	// Chats chosen before they were kept per account go to this one.
+	void claimChats(const std::string &account);
 
 	[[nodiscard]] std::vector<PluginInfo> list() const;
 	[[nodiscard]] std::shared_ptr<const Manifest> manifest(
@@ -441,6 +495,15 @@ public:
 	// The callback of a cancelled request is dropped without being called.
 	void cancelAi(int64_t ticket);
 
+	// Like aiAsync for contributes.transcriber; the plugin fetches the audio itself with media.get.
+	int64_t transcribeAsync(
+		const std::string &account,
+		const std::string &plugin,
+		TranscribeRequest request,
+		int timeoutMs,
+		std::function<void(TranscribeResult)> done);
+	void cancelTranscribe(int64_t ticket);
+
 	[[nodiscard]] ManagerSnapshot snapshot() const;
 
 	int pump();
@@ -462,12 +525,6 @@ public:
 	[[nodiscard]] bool wantsEvents(const char *event = nullptr) const;
 
 private:
-	struct StoredGrant {
-		std::set<std::string> granted;
-		std::optional<std::set<int64_t>> chats;
-		std::string folder;
-	};
-
 	struct Record {
 		std::string id;
 		std::string name;
@@ -481,6 +538,7 @@ private:
 		std::string disabledReason;
 		std::map<std::string, StoredGrant> grants;
 		std::shared_ptr<SharedStorage> store;
+		std::shared_ptr<Database> database;
 		std::shared_ptr<std::mutex> serial = std::make_shared<std::mutex>();
 		PluginStats stats;
 		std::deque<int64_t> failures;
@@ -498,6 +556,9 @@ private:
 		HookKind kind = HookKind::Outgoing;
 		bool service = false;
 		bool media = false;
+		int64_t chat = 0;
+		uint64_t send = 0;
+		size_t memoryBytes = 0;
 		cbor::Value event;
 		std::mutex mutex;
 		std::condition_variable done;
@@ -572,6 +633,7 @@ private:
 		size_t next = 0;
 		std::shared_ptr<Outgoing> current;
 		bool blocking = false;
+		bool finalized = false;
 		std::chrono::steady_clock::time_point deadline;
 		OutgoingResult result;
 		std::function<void(OutgoingResult)> done;
@@ -616,6 +678,7 @@ private:
 		const char *trigger = nullptr);
 	[[nodiscard]] Instance *running(const std::string &id, const std::string &account);
 	[[nodiscard]] std::shared_ptr<SharedStorage> storeOf(Record &record);
+	[[nodiscard]] std::shared_ptr<Database> databaseOf(Record &record);
 	[[nodiscard]] bool activatedBy(const Record &record, const char *trigger) const;
 	void sampleUsage(Record &record, const Instance &instance);
 	[[nodiscard]] Result<std::shared_ptr<Instance>, std::string> prepare(
@@ -641,6 +704,9 @@ private:
 		const std::string &from,
 		const std::string &account) const;
 	void deliverMail();
+	[[nodiscard]] bool mailAllowed(
+		const std::string &from,
+		const std::string &to) const;
 	void fireTimers();
 	void clearTimers(const std::function<bool(const Key &key)> &matches);
 	[[nodiscard]] std::string setTimer(
@@ -649,6 +715,7 @@ private:
 		int64_t delayMs,
 		bool repeat);
 	void advanceOutgoing();
+	[[nodiscard]] std::vector<std::string> hookOrder(bool incoming);
 	[[nodiscard]] std::string acceptTranslation(
 		const std::string &plugin,
 		const std::string &account,
@@ -665,6 +732,17 @@ private:
 		std::vector<TextEntity> entities,
 		std::string error);
 	void expireAi();
+	[[nodiscard]] std::string acceptTranscribe(
+		const std::string &plugin,
+		const std::string &account,
+		int64_t ticket,
+		std::string text,
+		std::string error);
+	void expireTranscribes();
+	void failTranscribes(
+		const std::string &plugin,
+		const std::string &account,
+		const std::string &reason);
 	void failAi(
 		const std::string &plugin,
 		const std::string &account,
@@ -729,6 +807,15 @@ private:
 	std::mutex _aiMutex;
 	std::map<int64_t, PendingAi> _ai;
 	int64_t _nextAi = 1;
+	struct PendingTranscribe {
+		std::string plugin;
+		std::string account;
+		std::chrono::steady_clock::time_point deadline;
+		std::function<void(TranscribeResult)> done;
+	};
+	std::mutex _transcribeMutex;
+	std::map<int64_t, PendingTranscribe> _transcribes;
+	int64_t _nextTranscribe = 1;
 	std::map<Key, std::map<std::string, Timer>> _timers;
 	std::set<std::string> _accounts;
 	bool _locked = false;

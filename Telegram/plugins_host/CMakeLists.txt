@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(freshgram_plugins_host LANGUAGES CXX)
+project(freshgram_plugins_host LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,8 +27,18 @@ if (fgpl_target_arch MATCHES "^(aarch64|arm64|ARM64)$")
 else()
 	set(fgpl_wasmtime_arch x86_64)
 endif()
-set(FGPL_WASMTIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wasmtime-v50.0.0-${fgpl_wasmtime_arch}-${fgpl_wasmtime_os}-c-api"
-	CACHE PATH "Unpacked Wasmtime C API release")
+set(fgpl_wasmtime_name "wasmtime-v50.0.1-${fgpl_wasmtime_arch}-${fgpl_wasmtime_os}-c-api")
+set(fgpl_wasmtime_default "${CMAKE_CURRENT_SOURCE_DIR}/third_party/${fgpl_wasmtime_name}")
+set(FGPL_WASMTIME_DIR "${fgpl_wasmtime_default}" CACHE PATH "Unpacked Wasmtime C API release")
+get_filename_component(fgpl_wasmtime_parent "${FGPL_WASMTIME_DIR}" DIRECTORY)
+get_filename_component(fgpl_wasmtime_cached "${FGPL_WASMTIME_DIR}" NAME)
+# A release in third_party is the default of an older checkout, not a choice, so it moves on.
+if (fgpl_wasmtime_parent STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/third_party"
+	AND fgpl_wasmtime_cached MATCHES "^wasmtime-v[0-9.]+-${fgpl_wasmtime_arch}-${fgpl_wasmtime_os}-c-api$"
+	AND NOT fgpl_wasmtime_cached STREQUAL fgpl_wasmtime_name)
+	message(STATUS "Wasmtime: ${fgpl_wasmtime_cached} -> ${fgpl_wasmtime_name}")
+	set(FGPL_WASMTIME_DIR "${fgpl_wasmtime_default}" CACHE PATH "Unpacked Wasmtime C API release" FORCE)
+endif()
 
 if (MSVC)
 	# WHY: the host runs in a sandbox that can load system libraries only, so the CRT is linked in.
@@ -69,6 +79,16 @@ endif()
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 
+if (NOT FGPL_HOST_ONLY)
+	# WHY: the app compiles this SQLite, and the one in a distro is too old for the database API
+	# (Rocky 8 has 3.26), so the tests and the bundle build use the same amalgamation.
+	set(fgpl_sqlite_dir ${CMAKE_CURRENT_LIST_DIR}/../SourceFiles/ayu/libs/sqlite)
+	add_library(fgpl_sqlite STATIC ${fgpl_sqlite_dir}/sqlite3.c)
+	target_include_directories(fgpl_sqlite PUBLIC ${fgpl_sqlite_dir})
+	target_compile_definitions(fgpl_sqlite PRIVATE SQLITE_ENABLE_DBSTAT_VTAB SQLITE_ENABLE_FTS5)
+	target_link_libraries(fgpl_sqlite PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+endif()
+
 function(fgpl_warnings target)
 	if (MSVC)
 		target_compile_options(${target} PRIVATE /W4 /permissive-)
@@ -105,8 +125,8 @@ else()
 	add_library(fgpl_core STATIC src/fgpl/sha256.cpp src/fgpl/module_cache.cpp
 		src/fgpl/base64.cpp src/fgpl/json.cpp src/fgpl/semver.cpp src/fgpl/zip_reader.cpp src/fgpl/signature.cpp src/fgpl/net_policy.cpp src/fgpl/manifest.cpp
 		src/fgpl/wasm_scan.cpp src/fgpl/package.cpp src/fgpl/zip_writer.cpp src/fgpl/text_markup.cpp src/fgpl/directory_package.cpp src/fgpl/broker.cpp
-		${fgpl_folder_sources} src/fgpl/permissions.cpp src/fgpl/file_storage.cpp src/fgpl/runtime_bundle.cpp src/fgpl/ui_tree.cpp)
-	target_link_libraries(fgpl_core PUBLIC fgpl_base ZLIB::ZLIB OpenSSL::Crypto)
+		${fgpl_folder_sources} src/fgpl/permissions.cpp src/fgpl/file_storage.cpp src/fgpl/database.cpp src/fgpl/runtime_bundle.cpp src/fgpl/ui_tree.cpp)
+	target_link_libraries(fgpl_core PUBLIC fgpl_base ZLIB::ZLIB OpenSSL::Crypto fgpl_sqlite)
 	fgpl_options(fgpl_core)
 	set(fgpl_common fgpl_core)
 endif()
@@ -133,6 +153,10 @@ if (WIN32)
 else()
 	set(fgpl_wasmtime_file "${FGPL_WASMTIME_DIR}/lib/libwasmtime.a")
 endif()
+if (NOT EXISTS "${fgpl_wasmtime_file}")
+	message(FATAL_ERROR "No Wasmtime C API at ${FGPL_WASMTIME_DIR}, "
+		"run runtime/fetch_wasmtime.py ${fgpl_wasmtime_arch}-${fgpl_wasmtime_os}")
+endif()
 set_target_properties(wasmtime PROPERTIES
 	IMPORTED_LOCATION "${fgpl_wasmtime_file}"
 	INTERFACE_INCLUDE_DIRECTORIES "${FGPL_WASMTIME_DIR}/include")
@@ -150,6 +174,15 @@ add_library(fgpl_runtime STATIC src/fgpl/runtime.cpp src/fgpl/wasi_host.cpp)
 target_link_libraries(fgpl_runtime PUBLIC ${fgpl_common} wasmtime)
 fgpl_options(fgpl_runtime)
 
+# WHY: the host needs nothing of fgpl_core, but lld pulls a core object in for a weak libstdc++
+# symbol it defines and with it OpenSSL and zlib, which the sandboxed host cannot load.
+add_library(fgpl_ipc_host STATIC ${fgpl_ipc_sources})
+target_link_libraries(fgpl_ipc_host PUBLIC fgpl_base)
+fgpl_options(fgpl_ipc_host)
+add_library(fgpl_runtime_host STATIC src/fgpl/runtime.cpp src/fgpl/wasi_host.cpp)
+target_link_libraries(fgpl_runtime_host PUBLIC fgpl_base wasmtime)
+fgpl_options(fgpl_runtime_host)
+
 if (NOT FGPL_HOST_ONLY)
 	add_library(fgpl_dev STATIC src/fgpl/dev_data.cpp src/fgpl/dev_runner.cpp)
 	target_link_libraries(fgpl_dev PUBLIC fgpl_client fgpl_runtime)
@@ -165,7 +198,7 @@ endif()
 
 if (NOT FGPL_SANITIZE)
 	add_executable(fgpl_plugin_host src/fgpl/host_main.cpp)
-	target_link_libraries(fgpl_plugin_host PRIVATE fgpl_runtime fgpl_sandbox fgpl_ipc)
+	target_link_libraries(fgpl_plugin_host PRIVATE fgpl_runtime_host fgpl_sandbox fgpl_ipc_host)
 	if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		target_link_options(fgpl_plugin_host PRIVATE -static-libstdc++ -static-libgcc -Wl,--as-needed)
 	elseif (APPLE)
@@ -175,7 +208,7 @@ if (NOT FGPL_SANITIZE)
 	fgpl_options(fgpl_plugin_host)
 	if (FGPL_BUILD_TESTS AND NOT FGPL_HOST_ONLY)
 		add_executable(fgpl_plugin_host_unsandboxed src/fgpl/host_main.cpp)
-		target_link_libraries(fgpl_plugin_host_unsandboxed PRIVATE fgpl_runtime fgpl_sandbox fgpl_ipc)
+		target_link_libraries(fgpl_plugin_host_unsandboxed PRIVATE fgpl_runtime_host fgpl_sandbox fgpl_ipc_host)
 		target_compile_definitions(fgpl_plugin_host_unsandboxed PRIVATE FGPL_UNSANDBOXED_TEST_HOST)
 		fgpl_options(fgpl_plugin_host_unsandboxed)
 	endif()
@@ -193,7 +226,7 @@ if (FGPL_BUILD_TESTS AND NOT FGPL_HOST_ONLY)
 		endif()
 	endif()
 
-	foreach (name test_cbor test_vfs test_cache test_storage test_formats test_zip test_manifest test_package test_runtime test_broker test_folder test_runtime_bundle test_markup)
+	foreach (name test_cbor test_vfs test_cache test_storage test_database test_formats test_zip test_manifest test_package test_runtime test_broker test_folder test_runtime_bundle test_markup)
 		add_executable(${name} tests/${name}.cpp)
 		target_link_libraries(${name} PRIVATE fgpl_core)
 		if (name STREQUAL "test_runtime" OR name STREQUAL "test_broker"
@@ -280,6 +313,19 @@ if (FGPL_BUILD_TESTS AND NOT FGPL_HOST_ONLY)
 			add_custom_target(counter_wasm_target DEPENDS ${counter_wasm})
 			add_dependencies(test_sdk counter_wasm_target)
 			target_compile_definitions(test_sdk PRIVATE FGPL_COUNTER_WASM="${counter_wasm}")
+		endif()
+		find_program(FGPL_CARGO cargo)
+		set(rust_sdk ${CMAKE_CURRENT_SOURCE_DIR}/../plugins_sdk/rust)
+		if (FGPL_CARGO)
+			execute_process(
+				COMMAND ${FGPL_CARGO} build --offline --release --target wasm32-unknown-unknown
+					--manifest-path ${rust_sdk}/Cargo.toml -p counter --target-dir ${CMAKE_CURRENT_BINARY_DIR}/rust-sdk
+				RESULT_VARIABLE rust_wasm_result
+				OUTPUT_QUIET ERROR_QUIET)
+			if (rust_wasm_result EQUAL 0)
+				target_compile_definitions(test_sdk PRIVATE
+					FGPL_RUST_COUNTER_WASM="${CMAKE_CURRENT_BINARY_DIR}/rust-sdk/wasm32-unknown-unknown/release/counter.wasm")
+			endif()
 		endif()
 		add_dependencies(test_sdk fgpl_plugin_host)
 		fgpl_warnings(test_sdk)

@@ -3011,6 +3011,9 @@ void InputField::paintEvent(QPaintEvent *e) {
 		auto placeholderTop = anim::interpolate(0, _st.placeholderShift, placeholderShiftDegree);
 		auto placeholderLeft = anim::interpolate(0, _st.placeholderShiftLeft, placeholderShiftDegree);
 
+		// WHY: the path starts at the font ascent, Qt puts the baseline at
+		// 4/5 of the fixed line height and the skip bridges the two; the
+		// non-scaled baseline already starts at 4/5, so it skips nothing.
 		QRect r(rect().marginsRemoved(margins));
 		r.translate(
 			placeholderLeft,

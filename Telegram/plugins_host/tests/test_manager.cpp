@@ -278,6 +278,20 @@ void TestInstallPolicy() {
 	trust.acceptNewPublisher = true;
 	CHECK(manager.install(CounterArchive("com.example.policy", "1.2.0", 2), trust).ok());
 
+	InstallOptions loose;
+	loose.acceptUnsigned = true;
+	const auto plain = [](const char *version) {
+		return Build(Document("com.example.plain", version), { { "plugin.wasm", ReadFile(FGPL_COUNTER_WASM) } }).archive;
+	};
+	CHECK(manager.install(plain("1.0.0"), loose).ok());
+	const auto anyone = manager.install(plain("1.1.0"), loose);
+	CHECK(!anyone.ok() && anyone.error().error == InstallError::PublisherChanged);
+	CHECK(anyone.error().details.size() == 2 && anyone.error().details[0].empty());
+	const auto signedOver = manager.install(CounterArchive("com.example.plain", "1.2.0", 2));
+	CHECK(!signedOver.ok() && signedOver.error().error == InstallError::PublisherChanged);
+	loose.acceptNewPublisher = true;
+	CHECK(manager.install(plain("1.1.0"), loose).ok());
+
 	auto incompatible = Document("com.example.future", "1.0.0");
 	Set(incompatible, "compat.freshgram", Text(">=9.0.0"));
 	const auto key = Seed(1);
@@ -580,6 +594,7 @@ void TestUiContributions() {
 		{ "ui.menu", {} }, { "ui.command", {} }, { "ui.settings_page", {} }, { "storage.private", {} },
 		{ "ui.dialog", {} },
 		{ "ui.badges", {} },
+		{ "ui.link", {} },
 	});
 	Set(document, "runtime.kind", Text("python"));
 	Remove(document, "runtime.module");
@@ -593,6 +608,9 @@ void TestUiContributions() {
 	}));
 	Set(document, "contributes.commands", cbor::Value::FromArray({
 		cbor::Value::FromMap({ { "name", Text("tr") }, { "description", Text("Translate") } }),
+	}));
+	Set(document, "contributes.links", cbor::Value::FromArray({
+		cbor::Value::FromMap({ { "path", Text("stats") } }),
 	}));
 	Set(document, "contributes.settingsPage", cbor::Value::FromBool(true));
 	const auto key = Seed(5);
@@ -618,6 +636,16 @@ void TestUiContributions() {
 	CHECK(!manager.send(id, "A", badgeClick));
 	CHECK(manager.grant(id, "A", { { "ui.menu", "ui.command", "ui.settings_page", "storage.private", "ui.dialog", "ui.badges" }, std::nullopt }));
 	CHECK(manager.send(id, "A", badgeClick));
+	const auto linkOpen = [](const char *path) {
+		return cbor::Value::FromMap({
+			{ "type", Text("link.open") }, { "path", Text(path) },
+			{ "query", cbor::Value::FromMap({ { "id", Text("5") } }) },
+		});
+	};
+	CHECK(!manager.send(id, "A", linkOpen("stats")));
+	CHECK(manager.grant(id, "A", { { "ui.menu", "ui.command", "ui.settings_page", "storage.private", "ui.dialog", "ui.badges", "ui.link" }, std::nullopt }));
+	CHECK(manager.send(id, "A", linkOpen("stats")));
+	CHECK(!manager.send(id, "A", linkOpen("other")));
 	const auto contributions = manager.contributions("A", "ru");
 	CHECK(contributions.size() == 1);
 	if (!contributions.empty()) {
@@ -1034,6 +1062,76 @@ void TestOutgoingTransform() {
 	return std::string(bytes.begin(), bytes.end());
 }
 
+void TestOutgoingPriorityAndFinal() {
+	auto lab = Lab("fgpl-manager-outgoing-priority");
+	auto manager = PluginManager(lab.config());
+	const auto permissions = std::vector<std::pair<std::string, std::vector<std::string>>>{
+		{ "messages.read", {} },
+		{ "messages.transform_outgoing", {} },
+	};
+	const auto hook = [](int priority, bool final) {
+		return [=](cbor::Value &document) {
+			Set(document, "contributes.outgoing.onFailure", Text("pass"));
+			Set(document, "contributes.outgoing.priority", Int(priority));
+			if (final) {
+				Set(document, "contributes.outgoing.final", cbor::Value::FromBool(true));
+			}
+		};
+	};
+	const auto late = std::string("com.example.a-late");
+	const auto last = std::string("com.example.m-final");
+	const auto first = std::string("com.example.z-first");
+	CHECK(manager.install(CustomArchive(late, CallingModule(EncodedRequest(
+		"messages.set_outgoing", { { "reply_to", Int(5) } })), permissions, hook(0, false))).ok());
+	CHECK(manager.install(CustomArchive(last, CallingModule(EncodedRequest(
+		"messages.set_outgoing", { { "text", Text("final") } })), permissions, hook(5, true))).ok());
+	CHECK(manager.install(CustomArchive(first, CallingModule(EncodedRequest(
+		"messages.set_outgoing", { { "silent", cbor::Value::FromBool(true) } })), permissions, hook(10, false))).ok());
+	for (const auto &id : { late, last, first }) {
+		CHECK(manager.setEnabled(id, true));
+		CHECK(manager.grant(id, "A", { { "messages.read", "messages.transform_outgoing" }, std::nullopt }));
+	}
+	CHECK(manager.startEnabled("A").started == 3);
+	CHECK(manager.drain(20000));
+
+	auto info = OutgoingInfo();
+	info.chat = 1;
+	info.chatType = "user";
+	info.text = "hi";
+	auto result = std::optional<OutgoingResult>();
+	manager.transformOutgoingAsync("A", info, 5000, [&](OutgoingResult value) {
+		result = std::move(value);
+	});
+	while (!result) {
+		manager.pump();
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	CHECK(!result->blocked && !result->dropped);
+	CHECK(result->silent == std::optional<bool>(true));
+	CHECK(result->text == "final");
+	CHECK(!result->replyTo);
+
+	const auto guard = std::string("com.example.0-guard");
+	CHECK(manager.install(CustomArchive(guard, CallingModule(EncodedRequest(
+		"messages.drop_outgoing", { { "reason", Text("guarded") } })), permissions, [](cbor::Value &document) {
+		Set(document, "contributes.outgoing.onFailure", Text("block"));
+		Set(document, "contributes.outgoing.priority", Int(-1));
+	})).ok());
+	CHECK(manager.setEnabled(guard, true));
+	CHECK(manager.grant(guard, "A", { { "messages.read", "messages.transform_outgoing" }, std::nullopt }));
+	CHECK(manager.startEnabled("A").started <= 1);
+	CHECK(manager.drain(20000));
+	result.reset();
+	manager.transformOutgoingAsync("A", info, 5000, [&](OutgoingResult value) {
+		result = std::move(value);
+	});
+	while (!result) {
+		manager.pump();
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	CHECK(result->dropped && result->plugin == guard);
+}
+
 void TestOutgoingFilterDropAndOptions() {
 	auto lab = Lab("fgpl-manager-outgoing-options");
 	auto manager = PluginManager(lab.config());
@@ -1086,12 +1184,12 @@ void TestOutgoingFilterDropAndOptions() {
 	auto probe = OutgoingInfo();
 	probe.chat = 1;
 	probe.chatType = "user";
-	CHECK(!snapshot.transformsOutgoing(probe));
+	CHECK(!snapshot.transformsOutgoing("A", probe));
 	probe.chatType = "group";
-	CHECK(snapshot.transformsOutgoing(probe));
+	CHECK(snapshot.transformsOutgoing("A", probe));
 	probe.chat = 9;
 	probe.chatType = "user";
-	CHECK(snapshot.transformsOutgoing(probe));
+	CHECK(snapshot.transformsOutgoing("A", probe));
 
 	const auto untouched = run(1, "user");
 	CHECK(!untouched.dropped && !untouched.silent && !untouched.replyTo && untouched.text == "hi");
@@ -1255,13 +1353,33 @@ void TestIncomingTransform() {
 	CHECK(!run(info(23, "group", true)).hidden);
 
 	const auto snapshot = manager.snapshot();
-	CHECK(snapshot.transformsIncoming(info(21, "group")) == IncomingMode::Swap);
-	CHECK(snapshot.transformsIncoming(info(24, "group")) == IncomingMode::Hold);
-	CHECK(snapshot.transformsIncoming(info(1, "group")) == IncomingMode::None);
-	CHECK(snapshot.transformsIncoming(info(21, "group", true)) == IncomingMode::None);
-	CHECK(snapshot.transformsIncoming(info(21, "self")) == IncomingMode::None);
-	CHECK(!snapshot.transformsOutgoing(21, false));
+	CHECK(snapshot.transformsIncoming("A", info(21, "group")) == IncomingMode::Swap);
+	CHECK(snapshot.transformsIncoming("A", info(24, "group")) == IncomingMode::Hold);
+	CHECK(snapshot.transformsIncoming("A", info(1, "group")) == IncomingMode::None);
+	CHECK(snapshot.transformsIncoming("A", info(21, "group", true)) == IncomingMode::None);
+	CHECK(snapshot.transformsIncoming("A", info(21, "self")) == IncomingMode::None);
+	CHECK(!snapshot.transformsOutgoing("A", 21, false));
 	manager.shutdown();
+}
+
+void TestStoppedCallback() {
+#ifdef FGPL_COUNTER_WASM
+	auto lab = Lab("fgpl-manager-stopped");
+	auto stopped = std::vector<std::string>();
+	lab.services.stopped = [&](const std::string &plugin, const std::string &account) {
+		stopped.push_back(plugin + "/" + account);
+	};
+	auto manager = PluginManager(lab.config());
+	const auto id = std::string("com.example.counter");
+	const auto key = Seed(1);
+	CHECK(manager.install(Build(Document(id, "1.0.0"), { { "plugin.wasm", ReadFile(FGPL_COUNTER_WASM) } }, &key).archive).ok());
+	Prepare(manager, id);
+	CHECK(manager.dispatchAndWait("A", Event()).delivered == 1);
+	CHECK(stopped.empty());
+	CHECK(manager.setEnabled(id, false));
+	CHECK(stopped.size() == 1 && stopped[0] == id + "/A");
+	manager.shutdown();
+#endif
 }
 
 void TestSettingsExport() {
@@ -1509,6 +1627,79 @@ void TestAiProvider() {
 	CHECK(!cancelled);
 }
 
+void TestTranscribeProvider() {
+	auto lab = Lab("fgpl-manager-transcribe");
+	auto manager = PluginManager(lab.config());
+	const auto permissions = std::vector<std::pair<std::string, std::vector<std::string>>>{
+		{ "transcribe.provide", {} },
+		{ "media.read", {} },
+	};
+	const auto provider = [](cbor::Value &document) {
+		Remove(document, "contributes.events");
+		Set(document, "contributes.transcriber", cbor::Value::FromMap({
+			{ "name", Text("Model") },
+			{ "maxSeconds", Int(60) },
+		}));
+	};
+	const auto good = std::string("com.example.listener");
+	const auto bystander = std::string("com.example.tbystander");
+	CHECK(manager.install(CustomArchive(good, CallingModule(EncodedRequest(
+		"transcribe.reply",
+		{ { "ticket", Int(1) }, { "text", Text("heard") } })), permissions, provider)).ok());
+	CHECK(manager.install(CustomArchive(bystander, CallingModule(EncodedRequest(
+		"transcribe.reply",
+		{ { "ticket", Int(2) }, { "text", Text("STOLEN") } })), permissions, provider)).ok());
+	for (const auto &id : { good, bystander }) {
+		CHECK(manager.setEnabled(id, true));
+	}
+	CHECK(manager.grant(good, "A", { { "transcribe.provide", "media.read" }, std::nullopt }));
+	CHECK(manager.grant(bystander, "A", { { "transcribe.provide", "media.read" }, std::set<int64_t>{ 5 } }));
+
+	const auto ask = [&](const std::string &plugin, int64_t chat = 1, int64_t duration = 10, const char *account = "A") {
+		auto result = std::optional<TranscribeResult>();
+		auto request = TranscribeRequest();
+		request.chat = chat;
+		request.message = 100;
+		request.duration = duration;
+		manager.transcribeAsync(account, plugin, request, 5000, [&](TranscribeResult value) {
+			result = std::move(value);
+		});
+		for (auto waited = 0; !result && waited < 20000; waited += 5) {
+			manager.pump();
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+		return result;
+	};
+	const auto answered = ask(good);
+	CHECK(answered && answered->error.empty() && answered->text == "heard");
+	CHECK(ask(bystander, 1)->error == "denied");
+	CHECK(ask(good, 1, 61)->error == "too_long");
+	CHECK(ask(good, api::kServiceChat)->error == "denied");
+	CHECK(ask("com.example.none")->error == "unavailable");
+	CHECK(ask(good, 1, 10, "bad account!")->error == "unavailable");
+	const auto names = [&] {
+		auto result = std::vector<std::string>();
+		for (const auto &entry : manager.snapshot().contributions("A", "en")) {
+			if (entry.transcriber.declared) {
+				result.push_back(entry.transcriber.name);
+			}
+		}
+		return result;
+	}();
+	CHECK(names.size() == 2 && names[0] == "Model");
+
+	auto cancelled = false;
+	auto request = TranscribeRequest();
+	request.chat = 1;
+	request.message = 100;
+	const auto ticket = manager.transcribeAsync("A", good, request, 5000, [&](TranscribeResult) {
+		cancelled = true;
+	});
+	manager.cancelTranscribe(ticket);
+	manager.pump();
+	CHECK(!cancelled);
+}
+
 void TestFolderGrant() {
 	auto lab = Lab("fgpl-manager-folder");
 	const auto folder = lab.root / "shared";
@@ -1544,6 +1735,22 @@ void TestFolderGrant() {
 		CHECK(!manager.grants(id, "A")->granted.contains("fs.folder"));
 
 		CHECK(manager.grant(id, "A", { { "fs.folder" }, std::nullopt, canonical }));
+		manager.shutdown();
+	}
+	{
+		const auto app = lab.root / "app";
+		fs::create_directories(app / "tdata" / "plugins");
+		auto config = lab.config();
+		config.privateFolders = { app / "tdata" };
+		auto manager = PluginManager(config);
+		const auto refused = [&](const fs::path &path) {
+			CHECK(manager.grant(id, "A", { { "fs.folder" }, std::nullopt, os::PathToUtf8(fs::canonical(path)) }));
+			return !manager.grants(id, "A")->granted.contains("fs.folder");
+		};
+		CHECK(refused(app));
+		CHECK(refused(app / "tdata"));
+		CHECK(refused(app / "tdata" / "plugins"));
+		CHECK(!refused(folder));
 		manager.shutdown();
 	}
 	{
@@ -1644,6 +1851,97 @@ void TestOldPerAccountStateIsMerged() {
 	CHECK(manager.grant(id, "C", Everything()));
 	CHECK(manager.dispatchAndWait("C", Event()).delivered == 1);
 	CHECK(lab.stored(id, "C", "count") && lab.stored(id, "C", "count")->asInt() == 8);
+#endif
+}
+
+void TestChosenChatsBelongToTheirAccount() {
+#ifdef FGPL_COUNTER_WASM
+	constexpr auto kAlice = int64_t(4242001);
+	constexpr auto kBob = int64_t(4242002);
+	auto lab = Lab("fgpl-manager-chats");
+	const auto id = std::string("com.example.scoped");
+	const auto chosen = [](std::set<int64_t> chats) {
+		return GrantDecision{ { "messages.read", "storage.private" }, std::move(chats) };
+	};
+	const auto chatsIn = [&](PluginManager &manager, const char *account) {
+		const auto grant = manager.grants(id, account);
+		return (grant && grant->chats) ? *grant->chats : std::set<int64_t>{ -1 };
+	};
+	{
+		auto manager = PluginManager(lab.config());
+		CHECK(manager.install(CounterArchive(id, "1.0.0")).ok());
+		CHECK(manager.setEnabled(id, true));
+		CHECK(manager.grant(id, "A", chosen({ kAlice })));
+		CHECK(chatsIn(manager, "A") == std::set<int64_t>{ kAlice });
+		CHECK(chatsIn(manager, "B").empty());
+		CHECK(manager.dispatchAndWait("B", Event(kAlice)).delivered == 0);
+		CHECK(manager.dispatchAndWait("A", Event(kAlice)).delivered == 1);
+		CHECK(manager.dispatchAndWait("A", Event(kBob)).delivered == 0);
+		CHECK(!manager.snapshot().transformsOutgoing("B", kAlice, false));
+		CHECK(manager.snapshot().grantsOf(id, "B")->chats->empty());
+
+		CHECK(manager.grant(id, "B", chosen({ kBob })));
+		CHECK(chatsIn(manager, "A") == std::set<int64_t>{ kAlice });
+		CHECK(chatsIn(manager, "B") == std::set<int64_t>{ kBob });
+		manager.shutdown();
+	}
+	{
+		auto manager = PluginManager(lab.config());
+		CHECK(!manager.stateWasTampered());
+		CHECK(chatsIn(manager, "A") == std::set<int64_t>{ kAlice });
+		CHECK(chatsIn(manager, "B") == std::set<int64_t>{ kBob });
+		CHECK(manager.dispatchAndWait("B", Event(kAlice)).delivered == 0);
+		CHECK(manager.dispatchAndWait("B", Event(kBob)).delivered == 1);
+		manager.shutdown();
+	}
+
+	const auto path = lab.root / "plugins" / "state.json";
+	auto text = std::string();
+	{
+		auto stream = std::ifstream(path);
+		text.assign(std::istreambuf_iterator<char>(stream), {});
+	}
+	auto document = json::Parse(text).value();
+	std::erase_if(*document.asMap(), [](const cbor::MapEntry &entry) {
+		return entry.key == "mac";
+	});
+	for (auto &plugin : *document.asMap()->front().value.asMap()) {
+		for (auto &field : *plugin.value.asMap()) {
+			if (field.key == "grants") {
+				field.value = cbor::Value::FromMap({
+					{ "*", cbor::Value::FromMap({
+						{ "granted", Array({ "messages.read", "storage.private" }) },
+						{ "chats", cbor::Value::FromArray({ Int(kAlice) }) },
+					}) },
+				});
+			}
+		}
+	}
+	const auto canonical = json::Canonical(document);
+	const auto mac = HmacSha256(lab.key, { reinterpret_cast<const uint8_t *>(canonical.data()), canonical.size() });
+	document.asMap()->push_back({ "mac", Text(Base64Encode(mac)) });
+	{
+		auto stream = std::ofstream(path, std::ios::trunc);
+		stream << json::Canonical(document);
+	}
+	{
+		auto manager = PluginManager(lab.config());
+		CHECK(!manager.stateWasTampered());
+		CHECK(chatsIn(manager, "A").empty());
+		CHECK(chatsIn(manager, "B").empty());
+		manager.claimChats("B");
+		manager.claimChats("A");
+		CHECK(chatsIn(manager, "B") == std::set<int64_t>{ kAlice });
+		CHECK(chatsIn(manager, "A").empty());
+		manager.shutdown();
+	}
+	{
+		auto manager = PluginManager(lab.config());
+		CHECK(chatsIn(manager, "B") == std::set<int64_t>{ kAlice });
+		manager.claimChats("A");
+		CHECK(chatsIn(manager, "A").empty());
+		manager.shutdown();
+	}
 #endif
 }
 
@@ -1776,8 +2074,8 @@ void TestOutgoingAnswersWithoutWaiting() {
 	const auto early = manager.transformOutgoing("A", 1, false, "hi", 5000);
 	CHECK(early.blocked && early.plugin == id);
 	CHECK(manager.drain(20000));
-	CHECK(manager.snapshot().transformsOutgoing(1, false));
-	CHECK(!manager.snapshot().transformsOutgoing(1, true));
+	CHECK(manager.snapshot().transformsOutgoing("A", 1, false));
+	CHECK(!manager.snapshot().transformsOutgoing("A", 1, true));
 
 	auto answers = std::vector<OutgoingResult>();
 	manager.transformOutgoingAsync("A", 1, false, "a", 5000, [&](OutgoingResult result) {
@@ -1806,7 +2104,7 @@ void TestSnapshotMatchesTheManager() {
 	const auto snapshot = manager.snapshot();
 	CHECK(snapshot.plugins.size() == 1 && snapshot.plugin(id) && snapshot.plugin(id)->enabled);
 	CHECK(snapshot.manifest(id) && snapshot.manifest(id)->id == id);
-	CHECK(snapshot.grantsOf(id) && snapshot.grantsOf(id)->granted == manager.grants(id, "A")->granted);
+	CHECK(snapshot.grantsOf(id, "A") && snapshot.grantsOf(id, "A")->granted == manager.grants(id, "A")->granted);
 	CHECK(snapshot.log(id) == manager.log(id));
 	CHECK(snapshot.wantsEvents == manager.wantsEvents());
 	const auto path = lab.root / "plugins" / id / "1.0.0" / "package.fgpl";
@@ -2002,16 +2300,20 @@ int main(int argc, char **argv) {
 	run("unload", TestSelfUnloadAndLazyStart);
 	run("outgoing", TestOutgoingTransform);
 	run("outgoing-options", TestOutgoingFilterDropAndOptions);
+	run("outgoing-priority", TestOutgoingPriorityAndFinal);
 	run("outgoing-entities", TestOutgoingEntities);
 	run("incoming", TestIncomingTransform);
 	run("translator", TestTranslator);
 	run("ai provider", TestAiProvider);
+	run("transcribe provider", TestTranscribeProvider);
 	run("folder grant", TestFolderGrant);
 	run("toast-events", TestToastEvents);
+	run("stopped-callback", TestStoppedCallback);
 	run("settings-export", TestSettingsExport);
 	run("conflicts", TestConflictsBothWays);
 	run("messages", TestPluginsTalkThroughTheApp);
 	run("merge", TestOldPerAccountStateIsMerged);
+	run("chats", TestChosenChatsBelongToTheirAccount);
 	run("async", TestAwaitedCallsDoNotBlockThePlugin);
 	run("hosttime", TestWaitingForTheAppIsNotTheEventsTime);
 	run("abort", TestStopDoesNotWaitForTheNetwork);

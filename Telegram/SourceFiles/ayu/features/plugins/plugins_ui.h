@@ -47,12 +47,15 @@ void StoreSettingsPage(
 
 void ForgetSettingsPages(const std::string &id);
 
+[[nodiscard]] QImage DecodePluginIcon(const QByteArray &bytes);
+
 struct PluginBadge {
 	std::string plugin;
 	std::string id;
 	std::string icon;
 	QByteArray image;
 	QString tooltip;
+	Main::Session *session = nullptr;
 
 	friend inline bool operator==(
 		const PluginBadge &a,
@@ -72,6 +75,8 @@ void ForgetBadges(const std::string &plugin);
 // WHY: message shots in privacy mode must not show the plugins' badges.
 void SetBadgesHidden(bool hidden);
 [[nodiscard]] rpl::producer<> BadgesChanged();
+// WHY: an emoji badge is animated, so the surfaces repaint on each frame.
+[[nodiscard]] rpl::producer<> BadgesAnimated();
 [[nodiscard]] int BadgesWidth(
 	const std::vector<PluginBadge> &badges,
 	int side);
@@ -117,6 +122,12 @@ void ShowPluginWindow(
 	const std::string &mode,
 	const fgpl::cbor::Value *page);
 
+enum class PluginTrust {
+	Unsigned,
+	Signed,
+	Official,
+};
+
 struct PluginHeader {
 	QString name;
 	QString version;
@@ -126,10 +137,20 @@ struct PluginHeader {
 	QString homepage;
 	QString repository;
 	QString support;
-	bool official = false;
+	PluginTrust trust = PluginTrust::Unsigned;
+	QString key;
+	QString trusted;
 	QByteArray icon;
 };
 
+[[nodiscard]] PluginTrust TrustOf(const std::string &publisher);
+[[nodiscard]] QString PublisherShort(const std::string &publisher);
+[[nodiscard]] QString RememberedPublisher(const std::string &publisher);
+void ShowRememberPublisher(
+	not_null<Window::SessionController*> controller,
+	const std::string &publisher,
+	const QString &suggested,
+	Fn<void()> done);
 [[nodiscard]] PluginHeader HeaderFor(
 	const fgpl::Manifest &manifest,
 	const std::string &publisher,
@@ -231,6 +252,13 @@ void ShowPluginSettings(
 	not_null<Window::SessionController*> controller,
 	const QString &pluginId,
 	const QString &alias = QString());
+
+// tg://plugin/<id>/<path>?<query>: hands the link to a plugin that declared the path.
+void OpenPluginLink(
+	not_null<Window::SessionController*> controller,
+	const QString &pluginId,
+	const QString &path,
+	const QMap<QString, QString> &query);
 
 void ShowPluginDetails(
 	not_null<Window::SessionController*> controller,

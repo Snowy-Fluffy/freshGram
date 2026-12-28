@@ -1,6 +1,7 @@
 #include "fgpl/broker.h"
 #include "check.h"
 #include "fakes.h"
+#include "fgpl/database.h"
 #include "fgpl/net_policy.h"
 
 #include <chrono>
@@ -176,6 +177,7 @@ void TestPublicAddresses() {
 		"8.8.8.8", "1.1.1.1", "93.184.216.34", "172.15.0.1", "172.32.0.1",
 		"100.63.0.1", "100.128.0.1", "2606:4700:4700::1111",
 		"::ffff:8.8.8.8", "2a00:1450:4001::1", "2002:0808:0808::1",
+		"::ffff:0:8.8.8.8", "192.88.98.1",
 	}) {
 		if (!net::IsPublicAddress(good)) {
 			std::fprintf(stderr, "should be public: %s\n", good);
@@ -194,6 +196,7 @@ void TestPublicAddresses() {
 		"not an address", "", "1.2.3", "1.2.3.4.5", "256.1.1.1", "1::2::3",
 		"12345::1", "1:2:3:4:5:6:7:8:9", "::ffff:1.2.3",
 		"012.0.0.1", "172.032.0.1", "8.08.8.8", "00.0.0.0", "::ffff:010.0.0.1",
+		"192.88.99.1", "::ffff:0:127.0.0.1", "::ffff:0:10.0.0.1", "::ffff:0:192.168.1.1",
 	}) {
 		if (net::IsPublicAddress(bad)) {
 			std::fprintf(stderr, "should not be public: %s\n", bad);
@@ -228,7 +231,7 @@ void TestMetaAndLog() {
 	auto broker = fixture.make();
 	const auto info = broker.call(Request("meta.info"));
 	CHECK(IsOk(info));
-	CHECK(Payload(info).find("api")->asInt() == 7);
+	CHECK(Payload(info).find("api")->asInt() == 9);
 	CHECK(*Payload(info).find("plugin")->asText() == "com.example.test");
 	CHECK(Payload(info).find("granted")->asArray()->size() == 1);
 	CHECK(IsOk(broker.call(Request("log", { { "text", Text("hello") } }))));
@@ -259,7 +262,16 @@ void TestEveryOperationNeedsItsPermission() {
 		{ "composer.draft", Request("composer.set_draft", { { "chat", Int(1) }, { "text", Text("x") } }) },
 		{ "messages.send", Request("messages.send", { { "chat", Int(1) }, { "text", Text("x") } }) },
 		{ "ui.toast", Request("ui.toast", { { "text", Text("x") } }) },
+		{ "transcribe.provide", Request("transcribe.reply", { { "ticket", Int(1) }, { "text", Text("x") } }) },
+		{ "folders.manage", Request("folders.add_chat", { { "chat", Int(1) }, { "folder", Int(2) } }) },
+		{ "folders.manage", Request("folders.remove_chat", { { "chat", Int(1) }, { "folder", Int(2) } }) },
+		{ "settings.write", Request("settings.set", { { "theme", Text("dark") } }) },
+		{ "notifications.suppress", Request("notify.set_rules", { { "rules", cbor::Value::FromArray({}) } }) },
+		{ "storage.sql", Request("sql.run", { { "sql", Text("SELECT 1") } }) },
+		{ "storage.sql", Request("sql.batch", { { "statements", cbor::Value::FromArray({ cbor::Value::FromMap({ { "sql", Text("SELECT 1") } }) }) } }) },
+		{ "storage.sql", Request("sql.usage") },
 		{ "messages.edit", Request("messages.edit", { { "chat", Int(1) }, { "id", Int(100) }, { "text", Text("x") } }) },
+		{ "messages.transform_incoming", Request("messages.set_display", { { "chat", Int(1) }, { "id", Int(100) }, { "text", Text("x") } }) },
 		{ "messages.edit", Request("messages.edit_media", { { "chat", Int(1) }, { "id", Int(100) }, { "data", cbor::Value::FromBytes(cbor::Bytes(4, 1)) }, { "name", Text("a.png") } }) },
 		{ "messages.delete", Request("messages.delete", { { "chat", Int(1) }, { "ids", cbor::Value::FromArray({ Int(100) }) } }) },
 		{ "messages.react", Request("messages.react", { { "chat", Int(1) }, { "id", Int(100) }, { "emoji", Text("x") } }) },
@@ -301,7 +313,7 @@ void TestEveryOperationNeedsItsPermission() {
 			std::fprintf(stderr, "%s was not denied\n", item.first.c_str());
 			CHECK(false);
 		}
-		auto allowed = Fixture({ item.first.rfind("storage.", 0) == 0
+		auto allowed = Fixture({ (item.first.rfind("storage.", 0) == 0 && item.first != "storage.sql")
 			? std::string("storage.private")
 			: item.first });
 		auto grantedBroker = allowed.make();
@@ -700,6 +712,8 @@ void TestOpenSettings() {
 	fixture.time = 100000;
 	auto broker = fixture.make();
 	CHECK(Code(broker.call(Request("ui.open_settings"))) == "denied");
+	broker.noteUserAction("settings.open");
+	CHECK(Code(broker.call(Request("ui.open_settings"))) == "denied");
 	broker.noteUserAction("menu.click");
 	CHECK(IsOk(broker.call(Request("ui.open_settings"))));
 	CHECK(kinds == (std::vector<std::string>{ "open_settings" }));
@@ -849,6 +863,74 @@ void TestIncomingHook() {
 	incomingBroker.beginOutgoing();
 	CHECK(Code(incomingBroker.call(Request("messages.set_outgoing", { { "text", Text("x") } }))) == "denied");
 	(void)incomingBroker.finishOutgoing();
+}
+
+void TestOutgoingFileRead() {
+	const auto file = [](int64_t index, bool thumbnail = false) {
+		return Request("messages.outgoing_file", {
+			{ "index", Int(index) },
+			{ "thumbnail", cbor::Value::FromBool(thumbnail) },
+		});
+	};
+	auto fixture = Fixture({ "messages.transform_outgoing", "media.read_outgoing" });
+	fixture.grants.chats = std::set<int64_t>{ 1, 2 };
+	auto broker = fixture.make();
+	CHECK(Code(broker.call(file(0))) == "invalid");
+
+	broker.beginOutgoing(false, 1);
+	CHECK(Code(broker.call(file(0))) == "invalid");
+	(void)broker.finishOutgoing();
+
+	broker.beginOutgoing(true, 1, 100);
+	const auto photo = broker.call(file(0));
+	CHECK(IsOk(photo));
+	CHECK(*Payload(photo).find("name")->asText() == "p.png");
+	CHECK(*Payload(photo).find("mime")->asText() == "image/png");
+	CHECK(*Payload(photo).find("kind")->asText() == "photo");
+	CHECK(Payload(photo).find("data")->asBytes()->size() == 12);
+	const auto thumbnail = broker.call(file(0, true));
+	CHECK(IsOk(thumbnail) && *Payload(thumbnail).find("kind")->asText() == "thumbnail");
+	CHECK(Code(broker.call(file(1))) == "limit");
+	CHECK(Code(broker.call(file(2))) == "not_found");
+	CHECK(Code(broker.call(file(-1))) == "invalid");
+	CHECK(Code(broker.call(Request("messages.outgoing_file"))) == "invalid");
+	CHECK(Code(broker.call(Request("messages.outgoing_file", {
+		{ "index", Int(0) }, { "thumbnail", Int(1) } }))) == "invalid");
+	(void)broker.finishOutgoing();
+	CHECK(Code(broker.call(file(0))) == "invalid");
+
+	fixture.data.queuedSend = 8;
+	broker.beginOutgoing(true, 1, 100, 7);
+	CHECK(Code(broker.call(file(0))) == "not_found");
+	(void)broker.finishOutgoing();
+	broker.beginOutgoing(true, 1, 100, 8);
+	CHECK(IsOk(broker.call(file(0))));
+	(void)broker.finishOutgoing();
+	fixture.data.queuedSend = 0;
+
+	broker.beginOutgoing(true, 5);
+	CHECK(Code(broker.call(file(0))) == "denied");
+	(void)broker.finishOutgoing();
+	broker.beginOutgoing(true, api::kServiceChat);
+	CHECK(Code(broker.call(file(0))) == "denied");
+	(void)broker.finishOutgoing();
+
+	auto restricted = Fixture({ "messages.transform_outgoing", "media.read_outgoing" });
+	auto restrictedBroker = restricted.make();
+	restrictedBroker.beginOutgoing(true, 3);
+	CHECK(Code(restrictedBroker.call(file(0))) == "not_found");
+	(void)restrictedBroker.finishOutgoing();
+
+	auto readOnly = Fixture({ "messages.transform_outgoing", "media.read" });
+	auto readOnlyBroker = readOnly.make();
+	readOnlyBroker.beginOutgoing(true, 1);
+	CHECK(Code(readOnlyBroker.call(file(0))) == "denied");
+	(void)readOnlyBroker.finishOutgoing();
+	auto noHook = Fixture({ "media.read_outgoing" });
+	auto noHookBroker = noHook.make();
+	noHookBroker.beginOutgoing(true, 1);
+	CHECK(Code(noHookBroker.call(file(0))) == "denied");
+	(void)noHookBroker.finishOutgoing();
 }
 
 void TestMessageLookups() {
@@ -1344,6 +1426,7 @@ void TestModeration() {
 	broker.noteUserAction("menu.click");
 	CHECK(ban(1, 7).empty());
 	CHECK(ban(1, 7, "chats.unban").empty());
+	CHECK(ban(1, 7) == "denied");
 	CHECK(ban(1, 0) == "invalid");
 	CHECK(ban(1, -3) == "invalid");
 	CHECK(ban(1, 42) == "denied");
@@ -1456,6 +1539,220 @@ void TestEntitiesInMessages() {
 	CHECK(Code(broker.call(Request("messages.edit", {
 		{ "chat", Int(1) }, { "id", Int(100) }, { "text", Text("new") }, { "entities", Text("bold") },
 	}))) == "invalid");
+}
+
+void TestSetDisplay() {
+	auto fixture = Fixture({ "messages.transform_incoming" });
+	auto broker = fixture.make();
+	const auto bold = cbor::Value::FromMap({ { "type", Text("bold") }, { "offset", Int(0) }, { "length", Int(2) } });
+	CHECK(IsOk(broker.call(Request("messages.set_display", { { "chat", Int(1) }, { "id", Int(100) }, { "text", Text("new") } }))));
+	CHECK(IsOk(broker.call(Request("messages.set_display", {
+		{ "chat", Int(1) }, { "id", Int(100) }, { "text", Text("new") },
+		{ "entities", cbor::Value::FromArray({ bold }) },
+	}))));
+	CHECK(IsOk(broker.call(Request("messages.set_display", { { "chat", Int(1) }, { "id", Int(100) } }))));
+	CHECK(IsOk(broker.call(Request("messages.set_display", { { "chat", Int(1) }, { "id", Int(100) }, { "text", cbor::Value() } }))));
+	CHECK(fixture.data.actions.size() == 4);
+	if (fixture.data.actions.size() == 4) {
+		CHECK(fixture.data.actions[0] == "set_display com.example.test 1 100 text new");
+		CHECK(fixture.data.actions[1] == "set_display com.example.test 1 100 text new e1");
+		CHECK(fixture.data.actions[2] == "set_display com.example.test 1 100 reset");
+		CHECK(fixture.data.actions[3] == "set_display com.example.test 1 100 reset");
+	}
+	CHECK(Code(broker.call(Request("messages.set_display", { { "chat", Int(1) }, { "id", Int(100) }, { "text", Text("") } }))) == "invalid");
+	CHECK(Code(broker.call(Request("messages.set_display", { { "chat", Int(1) }, { "id", Int(0) }, { "text", Text("x") } }))) == "invalid");
+	CHECK(Code(broker.call(Request("messages.set_display", { { "chat", Int(1) }, { "id", Int(-5) }, { "text", Text("x") } }))) == "invalid");
+	CHECK(Code(broker.call(Request("messages.set_display", { { "chat", Int(1) }, { "id", Int(100) }, { "text", Int(5) } }))) == "invalid");
+	CHECK(Code(broker.call(Request("messages.set_display", {
+		{ "chat", Int(1) }, { "id", Int(100) }, { "text", Text("x") }, { "format", Text("markdown") },
+		{ "entities", cbor::Value::FromArray({ bold }) },
+	}))) == "invalid");
+	CHECK(Code(broker.call(Request("messages.set_display", {
+		{ "chat", Int(1) }, { "id", Int(100) }, { "entities", cbor::Value::FromArray({ bold }) },
+	}))) == "invalid");
+	CHECK(Code(broker.call(Request("messages.set_display", { { "chat", Int(1) }, { "id", Int(100) }, { "text", Text("x") }, { "entities", Text("bold") } }))) == "invalid");
+	CHECK(Code(broker.call(Request("messages.set_display", { { "chat", Int(1) }, { "id", Int(7) }, { "text", Text("x") } }))) == "not_found");
+
+	broker.beginIncoming();
+	CHECK(Code(broker.call(Request("messages.set_display", { { "chat", Int(1) }, { "id", Int(100) }, { "text", Text("x") } }))) == "unavailable");
+}
+
+void TestFoldersAndSettings() {
+	auto fixture = Fixture({ "folders.manage", "settings.write" });
+	auto broker = fixture.make();
+	CHECK(IsOk(broker.call(Request("folders.add_chat", { { "chat", Int(1) }, { "folder", Int(2) } }))));
+	CHECK(IsOk(broker.call(Request("folders.remove_chat", { { "chat", Int(1) }, { "folder", Int(2) } }))));
+	CHECK(Code(broker.call(Request("folders.add_chat", { { "chat", Int(1) }, { "folder", Int(3) } }))) == "not_found");
+	CHECK(Code(broker.call(Request("folders.add_chat", { { "chat", Int(1) }, { "folder", Int(0) } }))) == "invalid");
+	CHECK(Code(broker.call(Request("folders.add_chat", { { "chat", Int(1) } }))) == "invalid");
+	CHECK(Code(broker.call(Request("folders.add_chat", { { "chat", Int(3) }, { "folder", Int(2) } }))) == "not_found");
+	CHECK(Code(broker.call(Request("folders.add_chat", { { "chat", Int(api::kServiceChat) }, { "folder", Int(2) } }))) == "denied");
+	CHECK(fixture.data.actions.size() == 3);
+	if (fixture.data.actions.size() == 3) {
+		CHECK(fixture.data.actions[0] == "folder_add 2 1");
+		CHECK(fixture.data.actions[1] == "folder_remove 2 1");
+	}
+
+	fixture.data.actions.clear();
+	fixture.time += 1000;
+	CHECK(IsOk(broker.call(Request("settings.set", { { "theme", Text("dark") } }))));
+	CHECK(Code(broker.call(Request("settings.set", { { "streamerMode", cbor::Value::FromBool(true) } }))) == "limit");
+	fixture.time += 5000;
+	CHECK(IsOk(broker.call(Request("settings.set", { { "streamerMode", cbor::Value::FromBool(true) } }))));
+	fixture.time += 5000;
+	CHECK(Code(broker.call(Request("settings.set", { { "theme", Text("light") }, { "streamerMode", cbor::Value::FromBool(false) } }))) == "denied");
+	fixture.time += 5000;
+	broker.noteUserAction("menu.click");
+	CHECK(IsOk(broker.call(Request("settings.set", { { "theme", Text("light") }, { "streamerMode", cbor::Value::FromBool(false) } }))));
+	fixture.time += 5000;
+	CHECK(fixture.data.actions.size() == 3);
+	if (fixture.data.actions.size() == 3) {
+		CHECK(fixture.data.actions[0] == "settings theme=dark");
+		CHECK(fixture.data.actions[1] == "settings streamer=on");
+		CHECK(fixture.data.actions[2] == "settings theme=light streamer=off");
+	}
+	fixture.time += 5000;
+	CHECK(Code(broker.call(Request("settings.set"))) == "invalid");
+	fixture.time += 5000;
+	CHECK(Code(broker.call(Request("settings.set", { { "theme", Text("blue") } }))) == "invalid");
+	fixture.time += 5000;
+	CHECK(Code(broker.call(Request("settings.set", { { "theme", Int(1) } }))) == "invalid");
+	fixture.time += 5000;
+	CHECK(Code(broker.call(Request("settings.set", { { "streamerMode", Text("yes") } }))) == "invalid");
+	fixture.time += 5000;
+	CHECK(Code(broker.call(Request("settings.set", { { "language", Text("en") } }))) == "invalid");
+
+	auto scoped = Fixture({ "folders.manage" });
+	scoped.grants.chats = std::set<int64_t>{ 2 };
+	auto narrow = scoped.make();
+	CHECK(Code(narrow.call(Request("folders.add_chat", { { "chat", Int(1) }, { "folder", Int(2) } }))) == "denied");
+}
+
+void TestNotifyRules() {
+	auto fixture = Fixture({ "notifications.suppress" });
+	auto broker = fixture.make();
+	const auto rule = [](cbor::Map entries) {
+		return cbor::Value::FromMap(std::move(entries));
+	};
+	const auto set = [&](cbor::Array rules) {
+		return broker.call(Request("notify.set_rules", { { "rules", cbor::Value::FromArray(std::move(rules)) } }));
+	};
+	CHECK(IsOk(set({ rule({ { "chat", Int(5) }, { "contains", Text("spam") } }), rule({ { "sender", Int(7) } }), rule({ { "contains", Text("x") } }) })));
+	CHECK(IsOk(set({})));
+	CHECK(Code(set({ rule({}) })) == "invalid");
+	CHECK(fixture.data.actions.size() == 2);
+	if (fixture.data.actions.size() == 2) {
+		CHECK(fixture.data.actions[0] == "notify_rules com.example.test 5/0/spam 0/7/ 0/0/x");
+		CHECK(fixture.data.actions[1] == "notify_rules com.example.test");
+	}
+	CHECK(Code(broker.call(Request("notify.set_rules"))) == "invalid");
+	CHECK(Code(set({ Text("x") })) == "invalid");
+	CHECK(Code(set({ rule({ { "chat", Int(0) } }) })) == "invalid");
+	CHECK(Code(set({ rule({ { "chat", Text("1") } }) })) == "invalid");
+	CHECK(Code(set({ rule({ { "contains", Text("") } }) })) == "invalid");
+	CHECK(Code(set({ rule({ { "contains", Text(std::string(201, 'x')) } }) })) == "invalid");
+	CHECK(Code(set({ rule({ { "regex", Text("x") } }) })) == "invalid");
+	auto many = cbor::Array();
+	for (auto i = 0; i != 51; ++i) {
+		many.push_back(rule({ { "chat", Int(1) } }));
+	}
+	CHECK(Code(set(std::move(many))) == "invalid");
+
+	auto scoped = Fixture({ "notifications.suppress" });
+	scoped.grants.chats = std::set<int64_t>{ 2 };
+	auto narrow = scoped.make();
+	const auto narrowSet = [&](cbor::Array rules) {
+		return Code(narrow.call(Request("notify.set_rules", { { "rules", cbor::Value::FromArray(std::move(rules)) } })));
+	};
+	CHECK(narrowSet({ rule({ { "chat", Int(2) } }) }) == "");
+	CHECK(narrowSet({ rule({ { "chat", Int(1) } }) }) == "denied");
+	CHECK(narrowSet({ rule({ { "contains", Text("code") } }) }) == "invalid");
+	CHECK(narrowSet({ rule({ { "sender", Int(7) } }) }) == "invalid");
+	CHECK(Code(Fixture({ "notifications.suppress" }).make().call(Request("notify.set_rules", {
+		{ "rules", cbor::Value::FromArray({ rule({ { "chat", Int(api::kServiceChat) } }) }) } }))) == "denied");
+}
+
+void TestSql() {
+	const auto directory = std::filesystem::temp_directory_path() / "fgpl-broker-sql";
+	std::filesystem::remove_all(directory);
+	auto fixture = Fixture({ "storage.sql" });
+	fixture.services.database = std::make_shared<SqliteDatabase>(directory / "a.sqlite");
+	fixture.grants.storageQuotaBytes = uint64_t(64) << 10;
+	auto broker = fixture.make();
+	const auto statement = [](std::string sql, cbor::Array params = {}) {
+		return cbor::Value::FromMap({
+			{ "sql", Text(sql) },
+			{ "params", cbor::Value::FromArray(std::move(params)) },
+		});
+	};
+
+	CHECK(IsOk(broker.call(Request("sql.run", { { "sql", Text("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)") } }))));
+	const auto inserted = broker.call(Request("sql.run", {
+		{ "sql", Text("INSERT INTO t (v) VALUES (?)") },
+		{ "params", cbor::Value::FromArray({ Text("one") }) },
+	}));
+	CHECK(IsOk(inserted));
+	CHECK(*Payload(inserted).find("changes")->asInt() == 1);
+	CHECK(*Payload(inserted).find("last_id")->asInt() == 1);
+	const auto selected = broker.call(Request("sql.run", { { "sql", Text("SELECT id, v FROM t") } }));
+	CHECK(IsOk(selected));
+	CHECK(Payload(selected).find("columns")->asArray()->size() == 2);
+	CHECK(Payload(selected).find("rows")->asArray()->size() == 1);
+	CHECK(!*Payload(selected).find("truncated")->asBool());
+
+	const auto batch = broker.call(Request("sql.batch", { { "statements", cbor::Value::FromArray({
+		statement("INSERT INTO t (v) VALUES (?)", { Text("two") }),
+		statement("INSERT INTO t (v) VALUES ('three')"),
+	}) } }));
+	CHECK(IsOk(batch));
+	CHECK(Payload(batch).asArray() && Payload(batch).asArray()->size() == 2);
+	CHECK(Code(broker.call(Request("sql.batch", { { "statements", cbor::Value::FromArray({
+		statement("INSERT INTO t (v) VALUES ('four')"),
+		statement("INSERT INTO nothing VALUES (1)"),
+	}) } }))) == "invalid");
+	const auto count = broker.call(Request("sql.run", { { "sql", Text("SELECT COUNT(*) FROM t") } }));
+	CHECK(*Payload(count).find("rows")->asArray()->front().asArray()->front().asInt() == 3);
+
+	const auto usage = broker.call(Request("sql.usage"));
+	CHECK(IsOk(usage));
+	CHECK(*Payload(usage).find("quota")->asInt() == (64 << 10));
+	CHECK(*Payload(usage).find("used")->asInt() > 0);
+
+	CHECK(Code(broker.call(Request("sql.run", { { "sql", Text("ATTACH 'x' AS y") } }))) == "denied");
+	CHECK(Code(broker.call(Request("sql.run", { { "sql", Text("") } }))) == "invalid");
+	CHECK(Code(broker.call(Request("sql.run", { { "sql", Int(5) } }))) == "invalid");
+	CHECK(Code(broker.call(Request("sql.run", { { "sql", Text("SELECT 1") }, { "limit", Int(0) } }))) == "invalid");
+	CHECK(Code(broker.call(Request("sql.run", { { "sql", Text("SELECT ?") }, { "params", Text("x") } }))) == "invalid");
+	CHECK(Code(broker.call(Request("sql.run", {
+		{ "sql", Text("SELECT ?") },
+		{ "params", cbor::Value::FromArray({ cbor::Value::FromArray({}) }) },
+	}))) == "invalid");
+	CHECK(Code(broker.call(Request("sql.run", { { "sql", Text(std::string(70000, 'x')) } }))) == "invalid");
+	CHECK(Code(broker.call(Request("sql.batch", { { "statements", cbor::Value::FromArray({}) } }))) == "invalid");
+	CHECK(Code(broker.call(Request("sql.drop"))) == "invalid");
+	CHECK(Code(broker.call(Request("sql.run", { { "sql", Text("SELECT 1") }, { "limit", Text("5") } }))) == "invalid");
+	CHECK(Code(broker.call(Request("sql.run", { { "sql", Text("SELECT zeroblob(1000000), zeroblob(1000000)") } }))) == "limit");
+
+	auto bloated = std::string(1000, 'x');
+	auto full = std::string();
+	for (auto i = 0; i != 200 && full.empty(); ++i) {
+		full = Code(broker.call(Request("sql.run", {
+			{ "sql", Text("INSERT INTO t (v) VALUES (?)") },
+			{ "params", cbor::Value::FromArray({ Text(bloated) }) },
+		})));
+	}
+	CHECK(full == "quota");
+
+	auto denied = Fixture({ "storage.private" });
+	denied.services.database = fixture.services.database;
+	auto other = denied.make();
+	CHECK(Code(other.call(Request("sql.run", { { "sql", Text("SELECT 1") } }))) == "denied");
+	auto missing = Fixture({ "storage.sql" });
+	auto none = missing.make();
+	CHECK(Code(none.call(Request("sql.run", { { "sql", Text("SELECT 1") } }))) == "unavailable");
+
+	fixture.services.database->close();
+	std::filesystem::remove_all(directory);
 }
 
 void TestPluginMessages() {
@@ -1899,6 +2196,13 @@ void TestBadges() {
 	CHECK(*received.back().second.find("user")->asInt() == 5);
 	CHECK(*received.back().second.find("items")->asArray()->front().find("tooltip")->asText() == "A star");
 	CHECK(IsOk(set(5, { badge("pic", { { "image", Png(64, 64) } }) })));
+	CHECK(IsOk(set(5, { badge("fire", { { "icon", Text("emoji:5368324170671202286") } }) })));
+	CHECK(received.back().second.find("items")->asArray()->front().find("icon")->asText()
+		&& *received.back().second.find("items")->asArray()->front().find("icon")->asText() == "emoji:5368324170671202286");
+	CHECK(Code(set(5, { badge("fire", { { "icon", Text("emoji:") } }) })) == "invalid");
+	CHECK(Code(set(5, { badge("fire", { { "icon", Text("emoji:12ab") } }) })) == "invalid");
+	CHECK(Code(set(5, { badge("fire", { { "icon", Text("emoji:123456789012345678901") } }) })) == "invalid");
+	CHECK(Code(set(5, { badge("who", { { "icon", Text("peer:5") } }) })) == "invalid");
 	CHECK(IsOk(set(5, {})));
 	CHECK(Code(set(5, { badge("pic", { { "image", Png(512, 512) } }) })) == "invalid");
 	CHECK(Code(set(5, { badge("pic", { { "icon", Text("star") }, { "image", Png(8, 8) } }) })) == "invalid");
@@ -2418,8 +2722,8 @@ void TestImageCalls() {
 	CHECK(invalid("image.resize", { { "data", file(png) }, { "width", Int(10) }, { "format", Text("gif") } }));
 	CHECK(invalid("image.convert", { { "data", file(png) } }));
 	CHECK(invalid("image.crop", { { "data", file(png) }, { "width", Int(3) } }));
-	CHECK(Code(call("image.info", { { "data", file(cbor::Bytes((size_t(16) << 20) + 1, 1)) } })) == "invalid"
-		|| Code(call("image.info", { { "data", file(cbor::Bytes((size_t(16) << 20) + 1, 1)) } })) == "limit");
+	CHECK(Code(call("image.info", { { "data", file(cbor::Bytes((size_t(128) << 20) + 1, 1)) } })) == "invalid"
+		|| Code(call("image.info", { { "data", file(cbor::Bytes((size_t(128) << 20) + 1, 1)) } })) == "limit");
 	auto failing = png;
 	failing.push_back(0xEE);
 	CHECK(Code(call("image.info", { { "data", file(failing) } })) == "failed");
@@ -2462,6 +2766,34 @@ void TestAiReply() {
 	CHECK(Code(Fixture({}).make().call(Request("ai.reply", {
 		{ "ticket", Int(7) }, { "text", Text("a") } }))) == "denied");
 	CHECK(Code(Fixture({ "translate.provide" }).make().call(Request("ai.reply", {
+		{ "ticket", Int(7) }, { "text", Text("a") } }))) == "denied");
+}
+
+void TestTranscribeReply() {
+	auto fixture = Fixture({ "transcribe.provide" });
+	auto seen = std::vector<std::tuple<int64_t, std::string, std::string>>();
+	fixture.services.transcribeReply = [&](
+			int64_t ticket,
+			std::string text,
+			std::string error) -> std::string {
+		seen.emplace_back(ticket, text, error);
+		return (ticket == 7) ? std::string() : std::string(api::error::kNotFound);
+	};
+	auto broker = fixture.make();
+	const auto reply = [&](cbor::Map args) {
+		return Code(broker.call(Request("transcribe.reply", std::move(args))));
+	};
+	CHECK(reply({ { "ticket", Int(7) }, { "text", Text("hello") } }) == "");
+	CHECK(IsOk(broker.call(Request("transcribe.reply", { { "ticket", Int(7) }, { "error", Text("no model") } }))));
+	CHECK(seen.size() == 2 && std::get<1>(seen[0]) == "hello" && std::get<2>(seen[1]) == "no model");
+	CHECK(reply({ { "ticket", Int(8) }, { "text", Text("a") } }) == "not_found");
+	CHECK(reply({ { "text", Text("a") } }) == "invalid");
+	CHECK(reply({ { "ticket", Int(7) } }) == "invalid");
+	CHECK(reply({ { "ticket", Int(7) }, { "text", Int(1) } }) == "invalid");
+	CHECK(reply({ { "ticket", Int(7) }, { "text", Text(std::string((size_t(16) << 10) + 1, 'x')) } }) == "invalid");
+	CHECK(Code(Fixture({}).make().call(Request("transcribe.reply", {
+		{ "ticket", Int(7) }, { "text", Text("a") } }))) == "denied");
+	CHECK(Code(Fixture({ "ai.provide" }).make().call(Request("transcribe.reply", {
 		{ "ticket", Int(7) }, { "text", Text("a") } }))) == "denied");
 }
 
@@ -2558,6 +2890,41 @@ void TestEvents() {
 	return request;
 }
 
+void RunQueued(std::vector<std::function<void()>> &queued) {
+	for (auto i = size_t(0); i != queued.size(); ++i) {
+		const auto work = queued[i];
+		work();
+	}
+	queued.clear();
+}
+
+void TestPoolShare() {
+	auto fixture = Fixture({ "net.https" });
+	auto queued = std::vector<std::function<void()>>();
+	auto results = std::map<int64_t, cbor::Value>();
+	fixture.services.post = [&](std::function<void()> work) {
+		queued.push_back(std::move(work));
+	};
+	fixture.services.after = [&](int64_t, std::function<void()> work) {
+		queued.push_back(std::move(work));
+	};
+	fixture.services.complete = [&](int64_t ticket, cbor::Value result) {
+		results.emplace(ticket, std::move(result));
+	};
+	const auto broker = std::make_shared<Broker>(fixture.grants, fixture.services);
+	for (auto i = 0; i != 6; ++i) {
+		CHECK(IsOk(broker->call(Awaited("net.fetch", { { "url", Text("https://api.example.com/x") } }))));
+		fixture.time += 10;
+	}
+	CHECK(queued.size() == 2 && broker->pending() == 6);
+	const auto first = std::move(queued.front());
+	queued.erase(queued.begin());
+	first();
+	CHECK(queued.size() == 2 && results.size() == 1);
+	RunQueued(queued);
+	CHECK(results.size() == 6 && broker->pending() == 0);
+}
+
 void TestAwaitableCalls() {
 	auto fixture = Fixture({ "storage.private", "net.https", "net.tcp" });
 	auto queued = std::vector<std::function<void()>>();
@@ -2589,10 +2956,7 @@ void TestAwaitableCalls() {
 		{ "url", Text("https://api.example.com/x") },
 	}));
 	CHECK(IsOk(fetch) && ticketOf(fetch) == 2);
-	for (auto &work : queued) {
-		work();
-	}
-	queued.clear();
+	RunQueued(queued);
 	CHECK(broker->pending() == 0);
 	CHECK(results.size() == 2 && IsOk(results[1]) && IsOk(results[2]));
 	CHECK(Payload(results[2]).find("status")->asInt() == 200);
@@ -2622,10 +2986,7 @@ void TestAwaitableCalls() {
 		fixture.time += 10;
 	}
 	CHECK(Code(broker->call(Awaited("storage.get", { { "key", Text("k") } }))) == "limit");
-	for (auto &work : queued) {
-		work();
-	}
-	queued.clear();
+	RunQueued(queued);
 	CHECK(broker->pending() == 0);
 
 	const auto socket = broker->call(Awaited("net.tcp.connect", {
@@ -2704,6 +3065,11 @@ void TestRateLimits() {
 	CHECK(Code(dialog()) == "limit");
 	broker.noteUserAction("menu.click");
 	CHECK(Code(dialog()) != "limit");
+	CHECK(Code(dialog()) != "limit");
+	fixture.time += 70000;
+	broker.noteUserAction("dialog.close");
+	CHECK(Code(dialog()) == "limit");
+	fixture.time += 61000;
 	CHECK(Code(dialog()) != "limit");
 }
 
@@ -2871,6 +3237,8 @@ void TestLevelTwoCalls() {
 	CHECK(Code(broker.call(Request("notify.show", { { "text", Text("x") } }))) == "limit");
 	fixture.time += 5000;
 	CHECK(IsOk(broker.call(Request("notify.show", { { "text", Text("y") } }))));
+	CHECK(std::ranges::find(fixture.data.actions, "notify com.example.test: T x") != fixture.data.actions.end());
+	CHECK(std::ranges::find(fixture.data.actions, "notify com.example.test y") != fixture.data.actions.end());
 
 	CHECK(Code(broker.call(Request("clipboard.write", { { "text", Text("x") } }))) == "denied");
 	CHECK(Code(broker.call(Request("clipboard.read"))) == "denied");
@@ -2880,6 +3248,9 @@ void TestLevelTwoCalls() {
 	CHECK(IsOk(pasted) && *Payload(pasted).asText() == "copied");
 	fixture.time += 10000;
 	CHECK(Code(broker.call(Request("clipboard.read"))) == "denied");
+	broker.noteUserAction("link.open");
+	CHECK(Code(broker.call(Request("clipboard.read"))) == "denied");
+	CHECK(Code(broker.call(Request("clipboard.write", { { "text", Text("x") } }))) == "denied");
 
 	CHECK(Code(broker.call(Request("files.pick"))) == "invalid");
 	CHECK(Code(broker.call(Request("files.save", { { "name", Text("a") }, { "data", Text("b") } }))) == "invalid");
@@ -2906,13 +3277,17 @@ void TestLevelTwoCalls() {
 }
 
 void TestMediaCalls() {
-	auto fixture = Fixture({ "media.read", "messages.send" });
+	auto fixture = Fixture({ "media.read", "media.download", "messages.send" });
 	fixture.time = 100000;
 	fixture.grants.chats = std::set<int64_t>{ 1, 2 };
 	auto broker = fixture.make();
 	auto &data = fixture.data;
 
 	CHECK(Code(broker.call(Request("media.get", { { "chat", Int(1) }, { "message", Int(101) } }))) == "not_found");
+	auto readOnly = Fixture({ "media.read" });
+	readOnly.grants.chats = std::set<int64_t>{ 1, 2 };
+	CHECK(Code(readOnly.make().call(Request("media.get", {
+		{ "chat", Int(1) }, { "message", Int(101) }, { "download", cbor::Value::FromBool(true) } }))) == "denied");
 	const auto loaded = broker.call(Request("media.get", {
 		{ "chat", Int(1) }, { "message", Int(101) }, { "download", cbor::Value::FromBool(true) } }));
 	CHECK(IsOk(loaded) && *Payload(loaded).find("name")->asText() == "a.pdf");
@@ -3084,10 +3459,7 @@ void TestFolderCalls() {
 		if (!IsOk(response)) {
 			return response;
 		}
-		for (auto &work : queued) {
-			work();
-		}
-		queued.clear();
+		RunQueued(queued);
 		return results[*Payload(response).find("ticket")->asInt()];
 	};
 
@@ -3164,10 +3536,7 @@ void TestFilesAndTimers() {
 	const auto run = [&](cbor::Value request) {
 		const auto response = broker->call(request);
 		CHECK(IsOk(response));
-		for (auto &work : queued) {
-			work();
-		}
-		queued.clear();
+		RunQueued(queued);
 		return results[*Payload(response).find("ticket")->asInt()];
 	};
 
@@ -3179,6 +3548,7 @@ void TestFilesAndTimers() {
 	fixture.data.cancelPick = true;
 	const auto cancelled = run(Awaited("files.pick"));
 	CHECK(IsOk(cancelled) && Payload(cancelled).isNull());
+	broker->noteUserAction("command");
 	const auto saved = run(Awaited("files.save", { { "name", Text("out.txt") }, { "data", Text("abc") } }));
 	CHECK(IsOk(saved) && *Payload(saved).asBool());
 	CHECK(fixture.data.actions.back() == "save out.txt 3");
@@ -3213,9 +3583,7 @@ void TestClosedBrokerDropsAwaitedWork() {
 	request.asMap()->push_back({ "async", cbor::Value::FromBool(true) });
 	CHECK(IsOk(broker->call(request)));
 	broker->close();
-	for (auto &work : queued) {
-		work();
-	}
+	RunQueued(queued);
 	CHECK(results.size() == 1 && Code(results.begin()->second) == "unavailable");
 	CHECK(!fixture.storage.get("k"));
 }
@@ -3273,6 +3641,84 @@ void TestSavedMessagesAreHidden() {
 	CHECK(!reduced.find("chat") && !reduced.find("text") && !reduced.find("self"));
 }
 
+void TestSilenceIncoming() {
+	auto fixture = Fixture({ "messages.transform_incoming", "notifications.suppress" });
+	auto broker = fixture.make();
+	CHECK(Code(broker.call(Request("messages.silence_incoming"))) == "invalid");
+	broker.beginIncoming();
+	CHECK(IsOk(broker.call(Request("messages.silence_incoming"))));
+	auto edit = broker.finishOutgoing();
+	CHECK(edit.silence && !edit.drop && !edit.text);
+	broker.beginOutgoing();
+	CHECK(Code(broker.call(Request("messages.silence_incoming"))) == "invalid");
+	(void)broker.finishOutgoing();
+
+	auto noPermission = Fixture({ "messages.transform_incoming" });
+	auto denied = noPermission.make();
+	denied.beginIncoming();
+	CHECK(Code(denied.call(Request("messages.silence_incoming"))) == "denied");
+	(void)denied.finishOutgoing();
+	auto noHook = Fixture({ "notifications.suppress" });
+	auto alone = noHook.make();
+	alone.beginIncoming();
+	CHECK(Code(alone.call(Request("messages.silence_incoming"))) == "denied");
+	(void)alone.finishOutgoing();
+}
+
+void TestComposerFormatting() {
+	auto fixture = Fixture({ "composer.draft" });
+	auto broker = fixture.make();
+	const auto bold = cbor::Value::FromMap({ { "type", Text("bold") }, { "offset", Int(0) }, { "length", Int(2) } });
+	const auto entities = cbor::Value::FromArray({ bold });
+	CHECK(IsOk(broker.call(Request("composer.set_draft", { { "chat", Int(1) }, { "text", Text("hi") }, { "entities", entities } }))));
+	CHECK(IsOk(broker.call(Request("composer.insert", { { "chat", Int(1) }, { "text", Text("yo") }, { "entities", entities } }))));
+	CHECK(Code(broker.call(Request("composer.set_draft", {
+		{ "chat", Int(1) }, { "text", Text("x") }, { "replace", cbor::Value::FromBool(true) },
+		{ "format", Text("markdown") }, { "entities", entities },
+	}))) == "invalid");
+	CHECK(IsOk(broker.call(Request("composer.set_draft", {
+		{ "chat", Int(1) }, { "text", Text("**x**") }, { "replace", cbor::Value::FromBool(true) },
+		{ "format", Text("markdown") },
+	}))));
+	CHECK(Code(broker.call(Request("composer.set_draft", { { "chat", Int(1) }, { "text", Text("y") } }))) == "invalid");
+	const auto plain = broker.call(Request("composer.draft", { { "chat", Int(1) } }));
+	CHECK(IsOk(plain) && Payload(plain).asText());
+	const auto withEntities = broker.call(Request("composer.draft", {
+		{ "chat", Int(1) }, { "entities", cbor::Value::FromBool(true) },
+	}));
+	CHECK(IsOk(withEntities)
+		&& Payload(withEntities).find("text")
+		&& Payload(withEntities).find("entities")
+		&& Payload(withEntities).find("entities")->asArray());
+}
+
+void TestMediaProgress() {
+	auto fixture = Fixture({ "media.read", "media.download" });
+	auto events = std::vector<cbor::Value>();
+	fixture.services.emit = [&](cbor::Value event) {
+		events.push_back(std::move(event));
+	};
+	auto broker = fixture.make();
+	const auto yes = cbor::Value::FromBool(true);
+	CHECK(IsOk(broker.call(Request("media.get", {
+		{ "chat", Int(1) }, { "message", Int(101) }, { "download", yes },
+	}))));
+	CHECK(events.empty());
+	CHECK(IsOk(broker.call(Request("media.get", {
+		{ "chat", Int(1) }, { "message", Int(101) }, { "download", yes }, { "progress", yes },
+	}))));
+	CHECK(events.size() == 2);
+	if (events.size() == 2) {
+		CHECK(*events[0].find("type")->asText() == "media.progress");
+		CHECK(events[1].find("loaded")->asInt() == std::optional<int64_t>(10));
+		CHECK(events[1].find("total")->asInt() == std::optional<int64_t>(10));
+		CHECK(events[1].find("message")->asInt() == std::optional<int64_t>(101));
+	}
+	CHECK(Code(broker.call(Request("media.get", {
+		{ "chat", Int(1) }, { "message", Int(101) }, { "progress", Text("yes") },
+	}))) == "invalid");
+}
+
 int main() {
 	TestUrlParsing();
 	TestEndpoints();
@@ -3281,6 +3727,13 @@ int main() {
 	TestHeaderRules();
 	TestMetaAndLog();
 	TestEveryOperationNeedsItsPermission();
+	TestSetDisplay();
+	TestSql();
+	TestNotifyRules();
+	TestFoldersAndSettings();
+	TestSilenceIncoming();
+	TestComposerFormatting();
+	TestMediaProgress();
 	TestStorage();
 	TestKeyCountLimit();
 	TestNetwork();
@@ -3321,14 +3774,17 @@ int main() {
 	TestActivityEvents();
 	TestTranslateReply();
 	TestAiReply();
+	TestTranscribeReply();
 	TestTextFormats();
 	TestImageCalls();
 	TestToastActions();
 	TestAwaitableCalls();
+	TestPoolShare();
 	TestRateLimits();
 	TestClosedBrokerDropsAwaitedWork();
 	TestLevelTwoCalls();
 	TestMediaCalls();
+	TestOutgoingFileRead();
 	TestSentIds();
 	TestFilesAndTimers();
 	TestFolderCalls();

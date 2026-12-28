@@ -349,6 +349,10 @@ bool ValidRichIcon(const std::string &name) {
 		});
 }
 
+bool ValidEmojiIcon(const std::string &name) {
+	return name.starts_with("emoji:") && ValidRichIcon(name);
+}
+
 const std::set<std::string> &BuiltinIcons() {
 	static const auto result = std::set<std::string>{
 		"add", "archive", "block", "bot", "cancel", "chat", "chats", "clear",
@@ -420,8 +424,8 @@ Result<cbor::Value, std::string> ValidateBadges(const cbor::Value &items) {
 		entry.push_back({ "id", Text(*id) });
 		if (icon) {
 			const auto name = icon->asText();
-			if (!name || !ValidIconName(*name)) {
-				return std::string("a badge has a bad icon name");
+			if (!name || !(ValidIconName(*name) || ValidEmojiIcon(*name))) {
+				return std::string("a badge icon is a name or emoji:<id>");
 			}
 			entry.push_back({ "icon", Text(*name) });
 		} else {
@@ -666,8 +670,9 @@ Result<cbor::Value, std::string> ValidatePage(const cbor::Value &page) {
 			} else if (*type == "input") {
 				if (!check.keys(item, {
 						"type", "id", "label", "value", "placeholder",
-						"multiline", "password", "max", "hint", "disabled", "mask" })
-					|| !takeId(item, entry)) {
+						"multiline", "password", "max", "hint", "disabled", "mask", "alias" })
+					|| !takeId(item, entry)
+					|| !takeAlias(item, entry)) {
 					return check.error();
 				}
 				const auto mask = check.text(item, "mask", kMaxMask, false);
@@ -709,8 +714,9 @@ Result<cbor::Value, std::string> ValidatePage(const cbor::Value &page) {
 				}
 			} else if (*type == "slider") {
 				if (!check.keys(item, {
-						"type", "id", "label", "min", "max", "step", "value", "hint", "disabled" })
-					|| !takeId(item, entry)) {
+						"type", "id", "label", "min", "max", "step", "value", "hint", "disabled", "alias" })
+					|| !takeId(item, entry)
+					|| !takeAlias(item, entry)) {
 					return check.error();
 				}
 				const auto label = check.text(item, "label", kMaxLabel, true);

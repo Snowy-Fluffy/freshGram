@@ -16,6 +16,7 @@
 #include "base/unixtime.h"
 #include "core/file_utilities.h"
 #include "core/mime_type.h"
+#include "storage/file_download.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
@@ -30,6 +31,7 @@
 #include "window/window_separate_id.h"
 #include "apiwrap.h"
 #include "core/application.h"
+#include "base/timer.h"
 #include "crl/crl_on_main.h"
 #include "data/data_changes.h"
 #include "data/data_chat_filters.h"
@@ -64,6 +66,7 @@
 #include "core/version.h"
 #include "ui/image/image.h"
 #include "window/themes/window_theme.h"
+#include "boxes/choose_filter_box.h"
 #include "dialogs/dialogs_entry.h"
 #include "dialogs/dialogs_indexed_list.h"
 #include "dialogs/dialogs_main_list.h"
@@ -110,6 +113,7 @@ constexpr auto kWaitServer = std::chrono::milliseconds(10000);
 constexpr auto kWaitPhoto = std::chrono::milliseconds(30000);
 constexpr auto kWaitUser = std::chrono::minutes(5);
 constexpr auto kWaitDownload = std::chrono::minutes(5);
+constexpr auto kProgressEvery = crl::time(250);
 constexpr auto kWaitSend = std::chrono::seconds(100);
 constexpr auto kSendTimeout = crl::time(90 * 1000);
 constexpr auto kEditMediaTimeout = crl::time(270 * 1000);
@@ -1174,13 +1178,36 @@ public:
 		}, std::string());
 	}
 
+	std::vector<fgpl::TextEntity> draftEntities(int64_t chat) override {
+		return OnMain<std::vector<fgpl::TextEntity>>([=] {
+			const auto history = historyOf(chat);
+			if (!history || HiddenPeer(history->peer)) {
+				return std::vector<fgpl::TextEntity>();
+			}
+			const auto draft = history->localDraft({}, {});
+			return draft
+				? EntitiesOf(draft->textWithTags)
+				: std::vector<fgpl::TextEntity>();
+		}, std::vector<fgpl::TextEntity>());
+	}
+
 	bool setDraft(int64_t chat, const std::string &text) override {
+		return setDraftFormatted(chat, text, {});
+	}
+
+	bool setDraftFormatted(
+			int64_t chat,
+			const std::string &text,
+			const std::vector<fgpl::TextEntity> &entities) override {
 		return OnMain<bool>([=] {
 			const auto history = historyOf(chat);
 			if (!history || HiddenPeer(history->peer)) {
 				return false;
 			}
-			const auto textWithTags = TextWithTags{ QString::fromStdString(text) };
+			const auto textWithTags = TextWithEntitiesOf(
+				&history->session(),
+				QString::fromStdString(text),
+				entities);
 			const auto cursor = MessageCursor{
 				int(textWithTags.text.size()),
 				int(textWithTags.text.size()),
@@ -1268,6 +1295,41 @@ public:
 						done(fgpl::api::error::kFailed);
 					},
 					false);
+			});
+		}, fgpl::api::error::kUnavailable, kWaitSend);
+	}
+
+	std::string setDisplay(
+			const std::string &plugin,
+			int64_t chat,
+			int64_t id,
+			const std::optional<std::string> &text,
+			const std::vector<fgpl::TextEntity> &entities) override {
+		return OnMainAsync<std::string>([=](Fn<void(std::string)> done) {
+			resolveMessage(chat, id, [=](HistoryItem *item, std::string error) {
+				if (!error.empty()) {
+					done(std::move(error));
+					return;
+				} else if (item->out()) {
+					done(fgpl::api::error::kDenied);
+					return;
+				} else if (item->isService()) {
+					done(fgpl::api::error::kInvalid);
+					return;
+				} else if (item->isLocal()) {
+					done(fgpl::api::error::kNotFound);
+					return;
+				}
+				if (text) {
+					item->setPluginDisplay(DisplayTextOf(
+						&item->history()->session(),
+						QString::fromStdString(*text),
+						entities));
+				} else {
+					item->setPluginDisplay(std::nullopt);
+				}
+				SetDisplayedByPlugin(item, plugin, text.has_value());
+				done({});
 			});
 		}, fgpl::api::error::kUnavailable, kWaitSend);
 	}
@@ -1464,6 +1526,50 @@ public:
 				value.period = int(seconds);
 			}
 			session->data().notifySettings().update(peer, value);
+			return std::string();
+		}, std::string(fgpl::api::error::kUnavailable));
+	}
+
+	std::string changeFolder(int64_t folder, int64_t chat, bool add) override {
+		return OnMain<std::string>([=] {
+			const auto history = historyOf(chat);
+			if (!history || HiddenPeer(history->peer)) {
+				return std::string(fgpl::api::error::kNotFound);
+			}
+			const auto id = FilterId(folder);
+			const auto &list = history->owner().chatsFilters().list();
+			const auto i = ranges::find(list, id, &Data::ChatFilter::id);
+			if (i == end(list)) {
+				return std::string(fgpl::api::error::kNotFound);
+			} else if (i->contains(history) == add) {
+				return std::string();
+			}
+			const auto validator = ChooseFilterValidator(history);
+			if (add ? !validator.canAdd(id) : !validator.canRemove(id)) {
+				return std::string(fgpl::api::error::kDenied);
+			} else if (add) {
+				if (validator.limitReached(id, true).reached) {
+					return std::string(fgpl::api::error::kLimit);
+				}
+				validator.add(id);
+			} else {
+				validator.remove(id);
+			}
+			return std::string();
+		}, std::string(fgpl::api::error::kUnavailable));
+	}
+
+	std::string changeSettings(const fgpl::SettingsChange &change) override {
+		return OnMain<std::string>([=] {
+			if (change.theme && (*change.theme == "dark") != Window::Theme::IsNightMode()) {
+				if (!Window::Theme::Background()->nightModeChangeAllowed()) {
+					return std::string(fgpl::api::error::kDenied);
+				}
+				Window::Theme::ToggleNightMode();
+			}
+			if (change.streamerMode) {
+				AyuSettings::getInstance().setStreamerMode(*change.streamerMode);
+			}
 			return std::string();
 		}, std::string(fgpl::api::error::kUnavailable));
 	}
@@ -1937,6 +2043,13 @@ public:
 	}
 
 	std::string composerInsert(int64_t chat, const std::string &text) override {
+		return composerInsertFormatted(chat, text, {});
+	}
+
+	std::string composerInsertFormatted(
+			int64_t chat,
+			const std::string &text,
+			const std::vector<fgpl::TextEntity> &entities) override {
 		return OnMain<std::string>([=] {
 			const auto history = historyOf(chat);
 			if (!history || HiddenPeer(history->peer)) {
@@ -1944,7 +2057,11 @@ public:
 			}
 			const auto previous = history->localDraft({}, {});
 			auto current = previous ? previous->textWithTags : TextWithTags();
-			const auto inserted = QString::fromStdString(text);
+			const auto insertedTags = TextWithEntitiesOf(
+				&history->session(),
+				QString::fromStdString(text),
+				entities);
+			const auto inserted = insertedTags.text;
 			const auto at = previous
 				? std::clamp(int(previous->cursor.position), 0, int(current.text.size()))
 				: int(current.text.size());
@@ -1956,6 +2073,14 @@ public:
 					tag.length += int(inserted.size());
 				}
 			}
+			for (auto tag : insertedTags.tags) {
+				tag.offset += at;
+				current.tags.push_back(std::move(tag));
+			}
+			std::stable_sort(
+				current.tags.begin(),
+				current.tags.end(),
+				[](const auto &a, const auto &b) { return a.offset < b.offset; });
 			const auto position = at + int(inserted.size());
 			const auto cursor = MessageCursor{ position, position, Ui::kQFixedMax };
 			history->setLocalDraft(std::make_unique<Data::Draft>(
@@ -2286,7 +2411,8 @@ public:
 			int64_t chat,
 			int64_t message,
 			bool thumbnail,
-			size_t maxBytes) override {
+			size_t maxBytes,
+			std::function<void(uint64_t, uint64_t)> progress) override {
 		struct Loaded {
 			std::string error;
 			fgpl::Media media;
@@ -2304,12 +2430,16 @@ public:
 			base->deleted = item->isDeleted();
 			base->kind = thumbnail ? "thumbnail" : MediaKindOf(item);
 			const auto origin = Data::FileOrigin(item->fullId());
+			const auto finished = std::make_shared<bool>(false);
 			const auto finish = [=](QByteArray bytes) {
+				*finished = true;
 				done({ .media = *base, .bytes = std::move(bytes) });
 			};
 			const auto fail = [=](const char *error) {
+				*finished = true;
 				done({ .error = error });
 			};
+			auto measure = Fn<std::pair<uint64, uint64>()>();
 			auto check = Fn<bool()>();
 			if (const auto photo = media->photo()) {
 				const auto view = photo->createMediaView();
@@ -2317,6 +2447,12 @@ public:
 					? Data::PhotoSize::Thumbnail
 					: Data::PhotoSize::Large;
 				base->mime = "image/jpeg";
+				measure = [=] {
+					const auto total = uint64(std::max(photo->imageByteSize(size), 0));
+					return std::make_pair(
+						uint64(photo->progress() * float64(total)),
+						total);
+				};
 				check = [=] {
 					if (const auto image = view->image(size)) {
 						auto bytes = view->imageBytes(size);
@@ -2339,6 +2475,16 @@ public:
 				base->mime = thumbnail ? "image/jpeg" : Utf8(document->mimeString());
 				base->name = thumbnail ? std::string() : Utf8(document->filename());
 				const auto view = document->createMediaView();
+				// WHY: until save() is called the state is not ours: a cancelled or failed
+				// earlier download, or a video the player cached in slices, which
+				// media() cannot read, so the download has to be started anyway.
+				const auto started = std::make_shared<bool>(false);
+				measure = [=] {
+					const auto total = uint64(std::max<int64>(document->size, 0));
+					return std::make_pair(
+						uint64(document->progress() * float64(total)),
+						total);
+				};
 				check = [=] {
 					if (thumbnail) {
 						if (const auto image = view->thumbnail()) {
@@ -2350,11 +2496,12 @@ public:
 						return true;
 					} else if (!document->loading()
 						&& (!document->filepath(true).isEmpty()
-							|| document->loadedInMediaCache())) {
+							|| (*started && document->loadedInMediaCache()))) {
 						finish(QByteArray());
 						return true;
 					}
-					if (!document->loading()
+					if (*started
+						&& !document->loading()
 						&& (document->status == FileDownloadFailed
 							|| document->cancelled())) {
 						fail(fgpl::api::error::kFailed);
@@ -2363,10 +2510,19 @@ public:
 					return false;
 				};
 				if (!check()) {
+					*started = true;
 					if (thumbnail) {
 						document->loadThumbnail(origin);
-					} else {
+					} else if (document->size < Storage::kMaxFileInMemory) {
+						// Without a file name a document that is not cached by default is dropped once loaded.
+						document->forceToCache(true);
 						document->save(origin, QString());
+					} else {
+						const auto folder = OutboxPath()
+							+ QString::number(base::RandomValue<uint64>(), 16)
+							+ '/';
+						QDir().mkpath(folder);
+						document->save(origin, folder + QString::number(document->id));
 					}
 				}
 			} else {
@@ -2380,6 +2536,24 @@ public:
 					lifetime->destroy();
 				}
 			}, *lifetime);
+			if (progress && measure && !*finished) {
+				const auto timer = std::make_shared<base::Timer>();
+				const auto raw = timer.get();
+				const auto last = std::make_shared<uint64>(~uint64(0));
+				timer->setCallback([=] {
+					if (*finished) {
+						raw->cancel();
+						return;
+					}
+					const auto [loaded, total] = measure();
+					if (loaded != *last) {
+						*last = loaded;
+						progress(loaded, total);
+					}
+				});
+				timer->callEach(kProgressEvery);
+				lifetime->add([=] { timer->cancel(); });
+			}
 			base::call_delayed(
 				std::chrono::duration_cast<std::chrono::milliseconds>(kWaitDownload).count(),
 				[=] { lifetime->destroy(); });
@@ -2872,6 +3046,20 @@ public:
 		return ProcessImage(request);
 	}
 
+	std::string setNotifyRules(
+			const std::string &plugin,
+			std::vector<fgpl::NotifyRule> rules) override {
+		return OnMain<std::string>([=, rules = std::move(rules)]() mutable -> std::string {
+			const auto snapshot = Snapshot();
+			const auto info = snapshot ? snapshot->plugin(plugin) : nullptr;
+			if (!info || !info->enabled) {
+				return std::string(fgpl::api::error::kUnavailable);
+			}
+			SetPluginNotifyRules(plugin, _account, std::move(rules));
+			return {};
+		}, fgpl::api::error::kUnavailable);
+	}
+
 	std::string notify(const std::string &title, const std::string &text) override {
 		return OnMain<std::string>([=]() -> std::string {
 			const auto session = FindSession(_account);
@@ -3186,6 +3374,48 @@ public:
 		if (bytes.isEmpty()) {
 			return std::nullopt;
 		}
+		bytes.truncate(qsizetype(std::min<size_t>(size_t(bytes.size()), maxBytes + 1)));
+		result.bytes.assign(bytes.constData(), bytes.constData() + bytes.size());
+		return result;
+	}
+
+	std::optional<fgpl::Media> outgoingFile(
+			int64_t chat,
+			uint64_t send,
+			size_t index,
+			bool thumbnail,
+			size_t maxBytes) override {
+		// Only the queue is read on the main thread, the file itself is read here.
+		const auto source = OnMain<std::optional<OutgoingFileSource>>([=]()
+				-> std::optional<OutgoingFileSource> {
+			const auto history = historyOf(chat);
+			if (!history || HiddenPeer(history->peer)) {
+				return std::nullopt;
+			}
+			return PendingOutgoingFile(history, send, index, thumbnail);
+		}, std::nullopt);
+		if (!source) {
+			return std::nullopt;
+		}
+		auto bytes = source->bytes;
+		auto mime = QString::fromStdString(source->mime);
+		if (bytes.isEmpty()) {
+			auto file = QFile(source->path);
+			if (!file.open(QIODevice::ReadOnly)) {
+				return std::nullopt;
+			}
+			bytes = file.read(qint64(maxBytes) + 1);
+			mime = Core::MimeTypeForFile(QFileInfo(source->path)).name();
+		} else if (mime.isEmpty()) {
+			mime = Core::MimeTypeForData(bytes).name();
+		}
+		if (bytes.isEmpty()) {
+			return std::nullopt;
+		}
+		auto result = fgpl::Media();
+		result.kind = source->kind;
+		result.name = source->name;
+		result.mime = Utf8(mime);
 		bytes.truncate(qsizetype(std::min<size_t>(size_t(bytes.size()), maxBytes + 1)));
 		result.bytes.assign(bytes.constData(), bytes.constData() + bytes.size());
 		return result;
@@ -3683,7 +3913,8 @@ void CloseData() {
 }
 
 void ReleaseData() {
-	GetData().providers.clear();
+	// WHY: callbacks of requests still in flight and brokers that outlive the
+	// manager hold a provider, and it only keeps an account id.
 }
 
 std::vector<fgpl::TextEntity> EntitiesOf(const TextWithTags &text) {
@@ -3703,9 +3934,14 @@ TextWithTags TextWithEntitiesOf(
 
 namespace {
 
+using HiddenKey = std::pair<uint64, FullMsgId>;
+
 struct PluginHidden {
-	base::flat_set<FullMsgId> hidden;
-	base::flat_set<FullMsgId> pending;
+	base::flat_set<HiddenKey> hidden;
+	base::flat_set<HiddenKey> pending;
+	base::flat_set<HiddenKey> silenced;
+	base::flat_map<HiddenKey, std::string> displayed;
+	base::flat_map<std::pair<std::string, std::string>, std::vector<fgpl::NotifyRule>> rules;
 };
 
 [[nodiscard]] PluginHidden &PluginHiddenState() {
@@ -3713,12 +3949,70 @@ struct PluginHidden {
 	return result;
 }
 
+[[nodiscard]] HiddenKey HiddenKeyOf(not_null<const HistoryItem*> item) {
+	return { item->history()->session().uniqueId(), item->fullId() };
+}
+
 } // namespace
 
 bool IsHiddenByPlugin(not_null<const HistoryItem*> item) {
 	const auto &state = PluginHiddenState();
-	const auto id = item->fullId();
-	return state.hidden.contains(id) || state.pending.contains(id);
+	const auto key = HiddenKeyOf(item);
+	return state.hidden.contains(key) || state.pending.contains(key);
+}
+
+bool IsSilencedByPlugin(not_null<const HistoryItem*> item) {
+	const auto &state = PluginHiddenState();
+	if (state.silenced.contains(HiddenKeyOf(item))) {
+		return true;
+	} else if (state.rules.empty()) {
+		return false;
+	}
+	const auto session = &item->history()->session();
+	const auto peer = item->history()->peer;
+	if (HiddenPeer(peer)) {
+		return false;
+	}
+	const auto account = AccountId(session).toStdString();
+	const auto from = item->from();
+	const auto text = item->originalText().text;
+	for (const auto &[key, rules] : state.rules) {
+		if (key.second != account) {
+			continue;
+		}
+		for (const auto &rule : rules) {
+			if ((!rule.chat || rule.chat == ChatId(peer))
+				&& (!rule.sender || rule.sender == int64_t(from->id.value))
+				&& (rule.contains.empty()
+					|| text.contains(
+						QString::fromStdString(rule.contains),
+						Qt::CaseInsensitive))) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+void SetPluginNotifyRules(
+		const std::string &plugin,
+		const std::string &account,
+		std::vector<fgpl::NotifyRule> rules) {
+	auto &map = PluginHiddenState().rules;
+	if (rules.empty()) {
+		map.remove({ plugin, account });
+	} else {
+		map[{ plugin, account }] = std::move(rules);
+	}
+}
+
+void SetSilencedByPlugin(not_null<const HistoryItem*> item, bool silenced) {
+	auto &set = PluginHiddenState().silenced;
+	if (silenced) {
+		set.emplace(HiddenKeyOf(item));
+	} else {
+		set.remove(HiddenKeyOf(item));
+	}
 }
 
 void SetHiddenByPlugin(not_null<HistoryItem*> item, bool hidden, bool pending) {
@@ -3733,12 +4027,13 @@ void SetHiddenByPlugin(not_null<HistoryItem*> item, bool hidden, bool pending) {
 	}
 	for (const auto &one : items) {
 		auto &set = pending ? state.pending : state.hidden;
+		const auto key = HiddenKeyOf(one);
 		if (hidden) {
-			set.emplace(one->fullId());
+			set.emplace(key);
 		} else {
-			set.remove(one->fullId());
+			set.remove(key);
 			if (!pending) {
-				state.pending.remove(one->fullId());
+				state.pending.remove(key);
 			}
 		}
 		one->invalidateChatListEntry();
@@ -3746,10 +4041,67 @@ void SetHiddenByPlugin(not_null<HistoryItem*> item, bool hidden, bool pending) {
 	FiltersCacheController::fireUpdate();
 }
 
-void ForgetHiddenByPlugin(FullMsgId id) {
+void ForgetHiddenByPlugin(not_null<const HistoryItem*> item) {
 	auto &state = PluginHiddenState();
-	state.hidden.remove(id);
-	state.pending.remove(id);
+	const auto key = HiddenKeyOf(item);
+	state.hidden.remove(key);
+	state.pending.remove(key);
+	state.silenced.remove(key);
+	state.displayed.remove(key);
+}
+
+void SetDisplayedByPlugin(
+		not_null<const HistoryItem*> item,
+		const std::string &plugin,
+		bool displayed) {
+	auto &map = PluginHiddenState().displayed;
+	if (displayed) {
+		map[HiddenKeyOf(item)] = plugin;
+	} else {
+		map.remove(HiddenKeyOf(item));
+	}
+}
+
+void ClearPluginDisplays(const std::string &plugin, const std::string &account) {
+	auto &rules = PluginHiddenState().rules;
+	for (auto i = rules.begin(); i != rules.end();) {
+		if ((plugin.empty() || i->first.first == plugin)
+			&& (account.empty() || i->first.second == account)) {
+			i = rules.erase(i);
+		} else {
+			++i;
+		}
+	}
+	auto &map = PluginHiddenState().displayed;
+	if (map.empty()) {
+		return;
+	}
+	auto sessions = base::flat_map<uint64, not_null<Main::Session*>>();
+	for (const auto &entry : Core::App().domain().accounts()) {
+		const auto session = entry.account->maybeSession();
+		if (session
+			&& (account.empty()
+				|| AccountId(session).toStdString() == account)) {
+			sessions.emplace(session->uniqueId(), session);
+		}
+	}
+	auto cleared = std::vector<std::pair<not_null<Main::Session*>, FullMsgId>>();
+	auto kept = base::flat_map<HiddenKey, std::string>();
+	for (auto &entry : map) {
+		const auto session = sessions.find(entry.first.first);
+		if (session != sessions.end()
+			&& (plugin.empty() || entry.second == plugin)) {
+			cleared.emplace_back(session->second, entry.first.second);
+		} else {
+			kept.emplace(entry.first, std::move(entry.second));
+		}
+	}
+	map = std::move(kept);
+	for (const auto &[session, fullId] : cleared) {
+		if (const auto item = session->data().message(fullId)) {
+			item->setPluginDisplay(std::nullopt);
+		}
+	}
 }
 
 void ReleasePendingHidden() {
@@ -3969,7 +4321,29 @@ bool IsHiddenByPlugin(not_null<const HistoryItem*>) {
 void SetHiddenByPlugin(not_null<HistoryItem*>, bool, bool) {
 }
 
-void ForgetHiddenByPlugin(FullMsgId) {
+bool IsSilencedByPlugin(not_null<const HistoryItem*>) {
+	return false;
+}
+
+void SetSilencedByPlugin(not_null<const HistoryItem*>, bool) {
+}
+
+void ForgetHiddenByPlugin(not_null<const HistoryItem*>) {
+}
+
+void SetDisplayedByPlugin(
+		not_null<const HistoryItem*>,
+		const std::string &,
+		bool) {
+}
+
+void ClearPluginDisplays(const std::string &, const std::string &) {
+}
+
+void SetPluginNotifyRules(
+		const std::string &,
+		const std::string &,
+		std::vector<fgpl::NotifyRule>) {
 }
 
 void ReleasePendingHidden() {

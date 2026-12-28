@@ -12,6 +12,9 @@
 #include "data/stickers/data_custom_emoji.h"
 #include "ui/dynamic_image.h"
 #include "ui/dynamic_thumbnails.h"
+#include "ui/emoji_config.h"
+#include "ui/power_saving.h"
+#include "ui/text/text_custom_emoji.h"
 #include "ayu/features/plugins/plugins_transport.h"
 #include "ayu/secret/secret_peer.h"
 #include "core/application.h"
@@ -25,6 +28,7 @@
 #include "boxes/filters/edit_filter_chats_list.h"
 #include "boxes/peer_list_box.h"
 #include "ayu/ui/fagram/fagram_nav_drawer.h"
+#include "base/flat_map.h"
 #include "base/timer.h"
 #include "lottie/lottie_icon.h"
 #include "base/weak_ptr.h"
@@ -55,6 +59,7 @@
 #include "ui/toast/toast.h"
 #include "ui/layers/generic_box.h"
 #include "ui/painter.h"
+#include "ui/rp_widget.h"
 #include "ui/text/text_utilities.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
@@ -72,6 +77,7 @@
 #include "data/data_thread.h"
 #include "styles/style_chat_helpers.h"
 #include "ui/widgets/labels.h"
+#include "ui/widgets/shadow.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
@@ -85,6 +91,7 @@
 #include "fgpl/folder.h"
 #include "fgpl/manager.h"
 #include "fgpl/permissions.h"
+#include "fgpl/ui_tree.h"
 #endif
 
 #include <QtCore/QBuffer>
@@ -111,8 +118,12 @@ namespace {
 namespace cbor = fgpl::cbor;
 
 constexpr auto kMaxPluginChats = 100;
+constexpr auto kLinkEachMs = crl::time(500);
+constexpr auto kMaxLinkFields = size_t(16);
+constexpr auto kMaxLinkKey = 64;
+constexpr auto kMaxLinkValue = 1024;
 constexpr auto kSettingsWaitMs = crl::time(5000);
-constexpr auto kUncloseableDialogMs = crl::time(120000);
+constexpr auto kUncloseableDialogMs = crl::time(15000);
 
 [[nodiscard]] bool HiddenPeer(not_null<const PeerData*> peer) {
 	return FreshSecret::IsSecretPeerId(peer->id) || peer->isSelf();
@@ -125,6 +136,7 @@ struct Entry {
 	std::string menuId;
 	QString text;
 	std::string icon;
+	int priority = 0;
 };
 
 struct Pages {
@@ -238,6 +250,22 @@ struct Pages {
 	return (i != icons.end()) ? i->second : nullptr;
 }
 
+[[nodiscard]] QImage DecodeRaster(const QByteArray &bytes) {
+	constexpr auto kMaxPixels = qint64(4) * 1024 * 1024;
+	auto buffer = QBuffer();
+	buffer.setData(bytes);
+	buffer.open(QIODevice::ReadOnly);
+	auto reader = QImageReader(&buffer);
+	const auto format = reader.format();
+	const auto size = reader.size();
+	if ((format != "png" && format != "jpeg")
+		|| size.isEmpty()
+		|| qint64(size.width()) * size.height() > kMaxPixels) {
+		return QImage();
+	}
+	return reader.read();
+}
+
 [[nodiscard]] QImage IconMask(
 		const std::string &plugin,
 		const std::string &name,
@@ -283,7 +311,7 @@ struct Pages {
 					(image.height() - fitted.height()) / 2.),
 				fitted));
 		} else {
-			const auto source = QImage::fromData(data).scaled(
+			const auto source = DecodeRaster(data).scaled(
 				image.size(),
 				Qt::KeepAspectRatio,
 				Qt::SmoothTransformation);
@@ -330,13 +358,13 @@ void PaintPluginIcon(
 		return;
 	}
 	auto tinted = QImage(mask.size(), QImage::Format_ARGB32_Premultiplied);
+	tinted.setDevicePixelRatio(mask.devicePixelRatio());
 	tinted.fill(color);
 	{
 		auto q = QPainter(&tinted);
 		q.setCompositionMode(QPainter::CompositionMode_DestinationIn);
 		q.drawImage(0, 0, mask);
 	}
-	tinted.setDevicePixelRatio(mask.devicePixelRatio());
 	p.drawImage(style::rtlrect(QRect(position, fallback.size()), outerWidth).topLeft(), tinted);
 }
 
@@ -422,7 +450,9 @@ void AddPluginAction(
 		return nullptr;
 	}
 	const auto snapshot = Snapshot();
-	const auto grant = snapshot ? snapshot->grantsOf(plugin) : std::nullopt;
+	const auto grant = snapshot
+		? snapshot->grantsOf(plugin, AccountOf(session))
+		: std::nullopt;
 	if (!grant
 		|| !(grant->granted.contains("chat.info") || grant->granted.contains("chats.list"))
 		|| (grant->chats && !grant->chats->contains(int64_t(id)))
@@ -507,7 +537,7 @@ void AddButtonIcon(
 	const auto &hidden = settings.pluginMenuHidden();
 	for (const auto &plugin : snapshot->contributions(AccountOf(session), Language())) {
 		if (peer) {
-			const auto grant = snapshot->grantsOf(plugin.id);
+			const auto grant = snapshot->grantsOf(plugin.id, AccountOf(session));
 			if (grant
 				&& grant->chats
 				&& !grant->chats->contains(int64_t(peer->id.value))) {
@@ -539,9 +569,13 @@ void AddButtonIcon(
 					lt_plugin,
 					Utf8(plugin.name)),
 				menu.icon,
+				menu.priority,
 			});
 		}
 	}
+	std::stable_sort(result.begin(), result.end(), [](const Entry &a, const Entry &b) {
+		return a.priority > b.priority;
+	});
 	if (const auto &order = settings.pluginMenuOrder(); !order.empty()) {
 		const auto rank = [&](const Entry &entry) {
 			return std::find(
@@ -899,7 +933,6 @@ void ApplyTextColor(not_null<Ui::FlatLabel*> label, const QString &style) {
 		const QByteArray &bytes,
 		const QString &kind,
 		QSize want) {
-	constexpr auto kMaxPixels = 4 * 1024 * 1024;
 	if (kind == u"svg"_q || kind == u"lottie"_q) {
 		if (want.isEmpty() || want.width() > 512 || want.height() > 512) {
 			return QImage();
@@ -923,18 +956,7 @@ void ApplyTextColor(not_null<Ui::FlatLabel*> label, const QString &style) {
 		}
 		return icon->frame().convertToFormat(QImage::Format_ARGB32_Premultiplied);
 	}
-	auto buffer = QBuffer();
-	buffer.setData(bytes);
-	buffer.open(QIODevice::ReadOnly);
-	auto reader = QImageReader(&buffer);
-	const auto format = reader.format();
-	const auto size = reader.size();
-	if ((format != "png" && format != "jpeg")
-		|| size.isEmpty()
-		|| size.width() * size.height() > kMaxPixels) {
-		return QImage();
-	}
-	return reader.read();
+	return DecodeRaster(bytes);
 }
 
 [[nodiscard]] QByteArray BytesOf(const cbor::Value &item, const char *name) {
@@ -948,7 +970,29 @@ void ApplyTextColor(not_null<Ui::FlatLabel*> label, const QString &style) {
 struct SubPage {
 	cbor::Value item;
 	rpl::event_stream<> changed;
+	QString reveal;
 };
+
+[[nodiscard]] const cbor::Value *SubPageWithAlias(
+		const cbor::Value &page,
+		const QString &alias) {
+	const auto has = [&](const cbor::Value &item, const auto &self) -> bool {
+		for (const auto flat : Flattened(item)) {
+			if (TextOf(*flat, "alias") == alias) {
+				return true;
+			} else if (TextOf(*flat, "type") == u"page"_q && self(*flat, self)) {
+				return true;
+			}
+		}
+		return false;
+	};
+	for (const auto flat : Flattened(page)) {
+		if (TextOf(*flat, "type") == u"page"_q && has(*flat, has)) {
+			return flat;
+		}
+	}
+	return nullptr;
+}
 
 void FillSubPageBox(
 	not_null<Ui::GenericBox*> box,
@@ -1166,7 +1210,11 @@ void FillSubPageBox(
 					QString(),
 					host->value());
 				button->addClickHandler([=] {
-					UrlClickHandler::Open(*url);
+					HiddenUrlClickHandler::Open(
+						*url,
+						QVariant::fromValue(ClickHandlerContext{
+							.sessionWindow = base::make_weak(controller),
+						}));
 				});
 				update = crl::guard(button, [=](const cbor::Value &now) {
 					*label = TextOf(now, "label");
@@ -1269,6 +1317,7 @@ void FillSubPageBox(
 				const auto slider = made.slider;
 				const auto value = made.label;
 				content->add(std::move(made.widget), st::recentStickersLimitPadding);
+				attachMenu(slider, item);
 				const auto show = [=](int64_t number) {
 					value->setText(QString::number(number));
 				};
@@ -1333,6 +1382,7 @@ void FillSubPageBox(
 					const auto wrap = content->add(
 						object_ptr<Ui::RpWidget>(content),
 						st::boxRowPadding);
+					attachMenu(wrap, item);
 					const auto field = Ui::CreateChild<Ui::PasswordInput>(
 						wrap,
 						st::defaultInputField,
@@ -1365,6 +1415,7 @@ void FillSubPageBox(
 							std::move(fieldPlaceholder),
 							TextOf(item, "value")),
 						st::boxRowPadding);
+					attachMenu(field, item);
 					field->setMaxLength(max);
 					field->changes() | rpl::on_next([=] {
 						if (!mask.isEmpty() && !*suppress) {
@@ -1807,6 +1858,33 @@ void FillSubPageBox(
 			{ "items", cbor::Value::FromArray(cbor::Array(ArrayOf(sub->item, "items"))) },
 		});
 		ShowPage(content, controller, weak, plugin, &page, target, window, *shown);
+		if (!sub->reveal.isEmpty() && *shown) {
+			const auto found = (*shown)->aliases.find(sub->reveal.toStdString());
+			if (found != (*shown)->aliases.end() && found->second) {
+				sub->reveal = QString();
+				const auto widget = found->second;
+				Ui::PostponeCall(box, [=] {
+					if (widget) {
+						box->scrollToWidget(widget.data());
+					}
+				});
+			} else if (const auto deeper = SubPageWithAlias(page, sub->reveal)) {
+				const auto next = std::make_shared<SubPage>(SubPage{
+					.item = *deeper,
+					.reveal = std::exchange(sub->reveal, QString()),
+				});
+				Ui::PostponeCall(box, [=] {
+					controller->show(Box(
+						FillSubPageBox,
+						controller,
+						weak,
+						plugin,
+						next,
+						target,
+						window));
+				});
+			}
+		}
 	};
 	rebuild();
 	sub->changed.events(
@@ -1842,6 +1920,14 @@ void AddSourceRow(
 		SourcePadding());
 }
 
+void ExportPluginSettings(
+	not_null<Window::SessionController*> controller,
+	const std::string &plugin);
+void ImportPluginSettings(
+	not_null<Window::SessionController*> controller,
+	const std::string &plugin,
+	const QString &name);
+
 void FillSettingsBox(
 		not_null<Ui::GenericBox*> box,
 		not_null<Window::SessionController*> controller,
@@ -1876,6 +1962,24 @@ void FillSettingsBox(
 						box->scrollToWidget(target.data());
 					}
 				});
+			} else if (page) {
+				if (const auto inside = SubPageWithAlias(*page, alias)) {
+					*revealed = true;
+					const auto next = std::make_shared<SubPage>(SubPage{
+						.item = *inside,
+						.reveal = alias,
+					});
+					Ui::PostponeCall(box, [=] {
+						controller->show(Box(
+							FillSubPageBox,
+							controller,
+							weak,
+							plugin,
+							next,
+							Target::Settings,
+							std::string()));
+					});
+				}
 			}
 		}
 		if (!page) {
@@ -1908,6 +2012,26 @@ void FillSettingsBox(
 			(*shown)->flushAll();
 		}
 	}, box->lifetime());
+	const auto snapshot = Snapshot();
+	const auto parsed = snapshot ? snapshot->manifest(plugin) : nullptr;
+	if (parsed && parsed->storageExport.declared) {
+		Settings::AddButtonWithIcon(
+			box->verticalLayout(),
+			tr::fresh_PluginSettingsExport(),
+			st::settingsButton,
+			{ &st::menuIconExport }
+		)->addClickHandler([=] {
+			ExportPluginSettings(controller, plugin);
+		});
+		Settings::AddButtonWithIcon(
+			box->verticalLayout(),
+			tr::fresh_PluginSettingsImport(),
+			st::settingsButton,
+			{ &st::menuIconDownload }
+		)->addClickHandler([=] {
+			ImportPluginSettings(controller, plugin, pluginName);
+		});
+	}
 	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 }
 
@@ -2071,7 +2195,9 @@ void FillActionLogBox(
 
 [[nodiscard]] bool UsesNetwork(const fgpl::PluginInfo &info) {
 	const auto snapshot = Snapshot();
-	const auto grant = snapshot ? snapshot->grantsOf(info.id) : std::nullopt;
+	const auto grant = snapshot
+		? snapshot->grantsOf(info.id, std::string())
+		: std::nullopt;
 	if (!grant) {
 		return false;
 	}
@@ -2105,7 +2231,7 @@ void FillPermissionsBox(
 		box,
 		controller,
 		*parsed,
-		snapshot->grantsOf(plugin),
+		snapshot->grantsOf(plugin, account),
 		{});
 	box->addButton(tr::fresh_PluginApply(), [=] {
 		const auto chosen = decision();
@@ -2309,7 +2435,42 @@ void FillMenuItemsBox(
 	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 }
 
-[[nodiscard]] QString AboutText(
+void AddInfoBlock(
+		not_null<Ui::VerticalLayout*> container,
+		rpl::producer<QStringList> rows) {
+	const auto block = container->add(
+		object_ptr<Ui::RpWidget>(container),
+		st::boxRowPadding);
+	const auto inner = Ui::CreateChild<Ui::VerticalLayout>(block);
+	inner->show();
+	Ui::ResizeFitChild(block, inner);
+	block->paintRequest(
+	) | rpl::on_next([=] {
+		auto p = QPainter(block);
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::windowBgOver);
+		p.drawRoundedRect(block->rect(), st::boxRadius, st::boxRadius);
+	}, block->lifetime());
+	std::move(rows) | rpl::on_next([=](const QStringList &list) {
+		inner->clear();
+		for (auto i = 0, count = int(list.size()); i != count; ++i) {
+			if (i) {
+				inner->add(
+					object_ptr<Ui::PlainShadow>(inner),
+					st::pluginInfoRowDividerMargins);
+			}
+			inner->add(
+				object_ptr<Ui::FlatLabel>(
+					inner,
+					list[i],
+					st::boxDividerLabel),
+				st::pluginInfoBlockPadding);
+		}
+	}, block->lifetime());
+}
+
+[[nodiscard]] QStringList AboutLines(
 		const fgpl::ManagerSnapshot &snapshot,
 		const fgpl::PluginInfo &info,
 		const fgpl::Manifest *parsed,
@@ -2345,7 +2506,7 @@ void FillMenuItemsBox(
 			QString::number(info.stats.unloads)));
 	}
 	lines.push_back(tr::fresh_PluginId(tr::now, lt_id, Utf8(info.id)));
-	return lines.join('\n');
+	return lines;
 }
 
 void BuildDetails(
@@ -2391,7 +2552,9 @@ void BuildDetails(
 			: PluginHeader{
 				.name = name,
 				.version = Utf8(info->version),
-				.official = IsOfficialPublisher(info->publisher),
+				.trust = TrustOf(info->publisher),
+				.key = PublisherShort(info->publisher),
+				.trusted = RememberedPublisher(info->publisher),
 			});
 	Ui::AddSkip(content);
 	if (broken) {
@@ -2458,7 +2621,9 @@ void BuildDetails(
 		Ui::AddSkip(content);
 	}
 	if (parsed) {
-		const auto granted = snapshot->grantsOf(plugin);
+		const auto granted = snapshot->grantsOf(
+			plugin,
+			AccountOf(&controller->session()));
 		const auto total = int(parsed->permissions.size());
 		const auto allowed = int(ranges::count_if(parsed->permissions, [&](const auto &request) {
 			return request.required
@@ -2487,6 +2652,34 @@ void BuildDetails(
 			{ &st::menuIconCustomize }
 		)->addClickHandler([=] {
 			controller->show(Box(FillMenuItemsBox, controller, plugin));
+		});
+	}
+	if (TrustOf(info->publisher) == PluginTrust::Signed) {
+		const auto publisher = info->publisher;
+		const auto remembered = RememberedPublisher(publisher);
+		const auto id = Utf8(plugin);
+		const auto reopen = [=] {
+			box->closeBox();
+			ShowPluginDetails(controller, id);
+		};
+		Settings::AddButtonWithIcon(
+			content,
+			remembered.isEmpty()
+				? tr::fresh_PluginRememberPublisher()
+				: tr::fresh_PluginForgetPublisher(),
+			st::settingsButton,
+			{ remembered.isEmpty() ? &st::menuIconInfo : &st::menuIconDelete }
+		)->addClickHandler([=] {
+			if (remembered.isEmpty()) {
+				ShowRememberPublisher(
+					controller,
+					publisher,
+					name,
+					reopen);
+			} else {
+				AyuSettings::getInstance().setPluginPublisher(publisher, std::string());
+				reopen();
+			}
 		});
 	}
 	Settings::AddButtonWithIcon(
@@ -2542,10 +2735,6 @@ void BuildDetails(
 		});
 	}
 	Ui::AddSkip(content);
-	Ui::AddDividerText(
-		content,
-		rpl::single(AboutText(*snapshot, *info, parsed.get(), account)));
-	Ui::AddSkip(content);
 
 	const auto weak = base::make_weak(box);
 	Settings::AddButtonWithIcon(
@@ -2575,6 +2764,10 @@ void BuildDetails(
 			.confirmStyle = &st::attentionBoxButton,
 		}));
 	});
+	Ui::AddSkip(content);
+	AddInfoBlock(
+		content,
+		rpl::single(AboutLines(*snapshot, *info, parsed.get(), account)));
 }
 
 [[nodiscard]] std::optional<QString> StateKey(const std::string &plugin) {
@@ -2583,7 +2776,10 @@ void BuildDetails(
 	if (!info) {
 		return std::nullopt;
 	}
-	const auto granted = snapshot->grantsOf(plugin);
+	const auto session = Core::App().activeAccount().maybeSession();
+	const auto granted = snapshot->grantsOf(
+		plugin,
+		session ? AccountOf(session) : std::string());
 	auto permissions = QStringList();
 	if (granted) {
 		for (const auto &id : granted->granted) {
@@ -3046,6 +3242,9 @@ void FillNetworkBox(
 		state->rows.clear();
 		for (const auto info : shownPlugins) {
 			const auto id = Utf8(info->id);
+			if (info != shownPlugins.front()) {
+				Ui::AddDivider(content);
+			}
 			Ui::AddSubsectionTitle(content, rpl::single(PluginName(info->id)));
 			auto &total = state->totals[id];
 			total = std::make_unique<rpl::variable<QString>>(NetworkTotalText(*info));
@@ -3116,6 +3315,7 @@ namespace {
 	case fgpl::Risk::Files: return tr::fresh_RiskFiles(tr::now);
 	case fgpl::Risk::Folder: return tr::fresh_RiskFolder(tr::now);
 	case fgpl::Risk::AiProvider: return tr::fresh_RiskAiProvider(tr::now);
+	case fgpl::Risk::TranscribeProvider: return tr::fresh_RiskTranscribeProvider(tr::now);
 	case fgpl::Risk::FolderExfiltration: return tr::fresh_RiskFolderExfiltration(tr::now);
 	case fgpl::Risk::PluginMessages: return tr::fresh_RiskPlugins(tr::now);
 	}
@@ -3131,6 +3331,8 @@ namespace {
 		{ "messages.transform_incoming", &st::menuIconEdit },
 		{ "messages.history", &st::menuIconChatBubble },
 		{ "media.read", &st::menuIconFile },
+		{ "media.download", &st::menuIconDownload },
+		{ "media.read_outgoing", &st::menuIconFile },
 		{ "chats.list", &st::menuIconChats },
 		{ "chat.info", &st::menuIconInfo },
 		{ "account.info", &st::menuIconProfile },
@@ -3139,20 +3341,25 @@ namespace {
 		{ "contacts.list", &st::menuIconProfile },
 		{ "settings.read", &st::menuIconSettings },
 		{ "folders.list", &st::menuIconShowInFolder },
+		{ "folders.manage", &st::menuIconShowInFolder },
+		{ "settings.write", &st::menuIconSettings },
 		{ "ui.menu", &st::menuIconCustomize },
 		{ "ui.command", &st::menuIconBotCommands },
+		{ "ui.link", &st::menuIconLink },
 		{ "ui.settings_page", &st::menuIconSettings },
 		{ "ui.composer_button", &st::menuIconCustomize },
 		{ "ui.dialog", &st::menuIconCustomize },
 		{ "ui.toast", &st::menuIconInfo },
 		{ "ui.badges", &st::menuIconInfo },
 		{ "notifications", &st::menuIconNotifications },
+		{ "notifications.suppress", &st::menuIconMute },
 		{ "net.https", &st::menuIconNetwork },
 		{ "net.tcp", &st::menuIconNetwork },
 		{ "net.udp", &st::menuIconNetwork },
 		{ "net.ws", &st::menuIconNetwork },
 		{ "net.local", &st::menuIconNetwork },
 		{ "storage.private", &st::menuIconDownload },
+		{ "storage.sql", &st::menuIconDownload },
 		{ "plugins.message", &st::menuIconBot },
 		{ "fs.user_selected", &st::menuIconFile },
 		{ "fs.folder", &st::menuIconFile },
@@ -3185,10 +3392,10 @@ namespace {
 	static const auto scoped = std::set<std::string>{
 		"messages.read", "messages.read_deleted", "messages.history",
 		"messages.send", "messages.transform_outgoing", "messages.transform_incoming", "chats.list",
-		"chat.info", "media.read", "composer.draft", "folders.list",
+		"chat.info", "media.read", "media.read_outgoing", "media.download", "composer.draft", "folders.list",
 		"messages.edit", "messages.delete", "messages.react", "chats.active",
 		"messages.ids", "chats.activity", "stories.read", "calls.activity",
-		"chats.manage", "chats.moderate",
+		"chats.manage", "chats.moderate", "folders.manage", "transcribe.provide", "notifications.suppress",
 	};
 	return ranges::any_of(manifest.permissions, [](const auto &request) {
 		return scoped.contains(request.id);
@@ -3212,7 +3419,7 @@ void ChooseChats(
 	auto list = std::make_unique<EditFilterChatsListController>(
 		session,
 		tr::fresh_PluginChatsChoose(),
-		Data::ChatFilter::Flags(),
+		Data::ChatFilter::Flag::Chatlist,
 		Data::ChatFilter::Flags(),
 		peers,
 		kMaxPluginChats,
@@ -3269,7 +3476,10 @@ Fn<std::optional<fgpl::GrantDecision>()> AddPermissionsEditor(
 			: &st::settingsIconBg2;
 	};
 	const auto addRow = [&](const fgpl::PermissionRequest *request) {
-		const auto fresh = ranges::find(added, request->id) != end(added);
+		const auto fresh = ranges::any_of(added, [&](const std::string &id) {
+			return (id == request->id)
+				|| id.starts_with(request->id + ':');
+		});
 		const auto checked = request->required
 			|| !current
 			|| fresh
@@ -3344,6 +3554,10 @@ Fn<std::optional<fgpl::GrantDecision>()> AddPermissionsEditor(
 		}
 	}
 	if (!optional.empty()) {
+		if (!required.empty()) {
+			Ui::AddSkip(container);
+			Ui::AddDivider(container);
+		}
 		Ui::AddSkip(container);
 		Ui::AddSubsectionTitle(
 			container,
@@ -3366,6 +3580,10 @@ Fn<std::optional<fgpl::GrantDecision>()> AddPermissionsEditor(
 		(current && current->chats) ? *current->chats : std::set<int64_t>());
 	const auto chatsShown = SeesChats(manifest);
 	if (chatsShown) {
+		if (!manifest.permissions.empty()) {
+			Ui::AddSkip(container);
+			Ui::AddDivider(container);
+		}
 		Ui::AddSkip(container);
 		Ui::AddSubsectionTitle(container, tr::fresh_PluginChats());
 		const auto all = box->addRow(object_ptr<Ui::Radiobutton>(
@@ -3472,17 +3690,20 @@ Fn<std::optional<fgpl::GrantDecision>()> AddPermissionsEditor(
 	}
 
 	Ui::AddSkip(container);
-	Ui::AddDividerText(
+	AddInfoBlock(
 		container,
 		granted->value() | rpl::map([](const std::set<std::string> &now) {
 			auto lines = QStringList();
 			for (const auto &note : fgpl::RiskNotes(now)) {
 				lines.push_back(u"• "_q + RiskText(note.risk));
 			}
-			return lines.isEmpty()
-				? tr::fresh_PluginRisksNone(tr::now)
-				: (tr::fresh_PluginRisks(tr::now) + '\n' + lines.join('\n'));
+			if (lines.isEmpty()) {
+				return QStringList{ tr::fresh_PluginRisksNone(tr::now) };
+			}
+			lines.push_front(tr::fresh_PluginRisks(tr::now));
+			return lines;
 		}));
+	Ui::AddSkip(container);
 
 	return [=]() -> std::optional<fgpl::GrantDecision> {
 		auto result = fgpl::GrantDecision();
@@ -3509,6 +3730,78 @@ Fn<std::optional<fgpl::GrantDecision>()> AddPermissionsEditor(
 	};
 }
 
+PluginTrust TrustOf(const std::string &publisher) {
+	return IsOfficialPublisher(publisher)
+		? PluginTrust::Official
+		: publisher.empty()
+		? PluginTrust::Unsigned
+		: PluginTrust::Signed;
+}
+
+QString PublisherShort(const std::string &publisher) {
+	auto digits = QString();
+	for (const auto ch : publisher) {
+		if (ch != ' ') {
+			digits.push_back(QChar(uchar(ch)).toUpper());
+		}
+	}
+	return (digits.size() < 8)
+		? digits
+		: digits.mid(0, 4) + QChar(0x00B7) + digits.mid(4, 4);
+}
+
+QString RememberedPublisher(const std::string &publisher) {
+	const auto &known = AyuSettings::getInstance().pluginPublishers();
+	const auto found = known.find(publisher);
+	return (found != known.end() && TrustOf(publisher) == PluginTrust::Signed)
+		? Utf8(found->second)
+		: QString();
+}
+
+namespace {
+
+void FillRememberBox(
+		not_null<Ui::GenericBox*> box,
+		std::string publisher,
+		QString suggested,
+		Fn<void()> done) {
+	box->setTitle(tr::fresh_PluginRememberTitle());
+	const auto field = box->addRow(object_ptr<Ui::InputField>(
+		box,
+		st::defaultInputField,
+		tr::fresh_PluginRememberName(),
+		suggested));
+	field->setMaxLength(40);
+	box->setFocusCallback([=] { field->setFocusFast(); });
+	const auto save = [=] {
+		const auto name = field->getLastText().trimmed();
+		if (name.isEmpty()) {
+			field->showError();
+			return;
+		}
+		AyuSettings::getInstance().setPluginPublisher(
+			publisher,
+			name.toUtf8().toStdString());
+		box->closeBox();
+		if (done) {
+			done();
+		}
+	};
+	field->submits() | rpl::on_next(save, field->lifetime());
+	box->addButton(tr::lng_settings_save(), save);
+	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+}
+
+} // namespace
+
+void ShowRememberPublisher(
+		not_null<Window::SessionController*> controller,
+		const std::string &publisher,
+		const QString &suggested,
+		Fn<void()> done) {
+	controller->show(Box(FillRememberBox, publisher, suggested, std::move(done)));
+}
+
 PluginHeader HeaderFor(
 		const fgpl::Manifest &manifest,
 		const std::string &publisher,
@@ -3522,7 +3815,9 @@ PluginHeader HeaderFor(
 		.homepage = Utf8(manifest.homepage.empty() ? manifest.authorUrl : manifest.homepage),
 		.repository = Utf8(manifest.repository),
 		.support = Utf8(manifest.support),
-		.official = IsOfficialPublisher(publisher),
+		.trust = TrustOf(publisher),
+		.key = PublisherShort(publisher),
+		.trusted = RememberedPublisher(publisher),
 		.icon = std::move(icon),
 	};
 }
@@ -3570,6 +3865,10 @@ namespace {
 
 } // namespace
 
+QImage DecodePluginIcon(const QByteArray &bytes) {
+	return DecodeRaster(bytes);
+}
+
 void AddPluginHeader(
 		not_null<Ui::VerticalLayout*> container,
 		const PluginHeader &data) {
@@ -3577,7 +3876,7 @@ void AddPluginHeader(
 		object_ptr<Ui::RpWidget>(container),
 		st::boxRowPadding);
 	const auto size = st::pluginHeaderIconSize;
-	auto image = data.icon.isEmpty() ? QImage() : QImage::fromData(data.icon);
+	auto image = data.icon.isEmpty() ? QImage() : DecodeRaster(data.icon);
 	if (!image.isNull()) {
 		const auto ratio = style::DevicePixelRatio();
 		image = image.scaled(
@@ -3624,22 +3923,71 @@ void AddPluginHeader(
 		row,
 		details.join(u" · "_q),
 		st::pluginHeaderSubtitle);
+	const auto keyed = (data.trust == PluginTrust::Signed);
 	const auto badge = Ui::CreateChild<Ui::FlatLabel>(
 		row,
-		data.official
+		(data.trust == PluginTrust::Official)
 			? (u"✓ "_q + tr::fresh_PluginOfficial(tr::now))
+			: keyed
+			? tr::fresh_PluginSignedKey(tr::now, lt_key, data.key)
 			: (u"⚠ "_q + tr::fresh_PluginUnofficial(tr::now)),
-		data.official ? st::pluginHeaderOfficial : st::pluginHeaderUnofficial);
-	for (const auto label : { title, subtitle, badge }) {
+		(data.trust == PluginTrust::Official)
+			? st::pluginHeaderOfficial
+			: keyed
+			? st::pluginHeaderSubtitle
+			: st::pluginHeaderUnofficial);
+	auto labels = std::vector<Ui::FlatLabel*>{ title, subtitle, badge };
+	const auto keyIcon = keyed ? Ui::CreateChild<Ui::RpWidget>(row) : nullptr;
+	if (keyed) {
+		labels.push_back(Ui::CreateChild<Ui::FlatLabel>(
+			row,
+			tr::fresh_PluginNotOfficial(tr::now),
+			st::pluginHeaderSubtitle));
+		keyIcon->resize(st::pluginHeaderKeySize, st::pluginHeaderKeySize);
+		keyIcon->setAttribute(Qt::WA_TransparentForMouseEvents);
+		keyIcon->show();
+		keyIcon->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(keyIcon);
+			PainterHighQualityEnabler hq(p);
+			const auto side = qreal(st::pluginHeaderKeySize);
+			const auto ring = side * 0.2;
+			auto pen = QPen(st::pluginHeaderSubtitle.textFg->c);
+			pen.setWidthF(side / 10.);
+			pen.setCapStyle(Qt::RoundCap);
+			p.setPen(pen);
+			p.setBrush(Qt::NoBrush);
+			p.drawEllipse(QPointF(side * 0.25, side * 0.5), ring, ring);
+			p.drawLine(QPointF(side * 0.45, side * 0.5), QPointF(side * 0.95, side * 0.5));
+			p.drawLine(QPointF(side * 0.95, side * 0.5), QPointF(side * 0.95, side * 0.72));
+			p.drawLine(QPointF(side * 0.75, side * 0.5), QPointF(side * 0.75, side * 0.68));
+		}, keyIcon->lifetime());
+	}
+	if (keyed && !data.trusted.isEmpty()) {
+		labels.push_back(Ui::CreateChild<Ui::FlatLabel>(
+			row,
+			tr::fresh_PluginTrustedPublisher(tr::now, lt_name, data.trusted),
+			st::pluginHeaderSubtitle));
+	}
+	for (const auto label : labels) {
 		label->show();
 	}
+	const auto indent = keyed
+		? (st::pluginHeaderKeySize + st::pluginHeaderKeySkip)
+		: 0;
 	row->widthValue() | rpl::on_next([=](int width) {
 		const auto left = size + st::pluginHeaderSkip;
 		const auto available = std::max(width - left, 1);
 		auto top = 0;
-		for (const auto label : { title, subtitle, badge }) {
-			label->resizeToWidth(available);
-			label->moveToLeft(left, top, width);
+		for (const auto label : labels) {
+			const auto shift = (label == badge) ? indent : 0;
+			label->resizeToWidth(std::max(available - shift, 1));
+			label->moveToLeft(left + shift, top, width);
+			if (keyIcon && label == badge) {
+				keyIcon->moveToLeft(
+					left,
+					top + (st::pluginHeaderSubtitle.style.font->height - st::pluginHeaderKeySize) / 2,
+					width);
+			}
 			top += label->height() + st::pluginHeaderLineSkip;
 		}
 		const auto height = std::max(size, top);
@@ -3698,7 +4046,9 @@ QString AcceptsFrom(const std::vector<std::string> &senders) {
 
 QString LimitsText(const fgpl::Manifest &manifest) {
 	const auto size = [](int megabytes) {
-		return Ui::FormatSizeText(qint64(megabytes) << 20);
+		return Ui::FormatSizeText(qint64(megabytes) << 20).replace(
+			QChar(' '),
+			QChar(QChar::Nbsp));
 	};
 	const auto timeout = manifest.eventTimeoutMs;
 	return tr::fresh_PluginLimits(
@@ -3732,6 +4082,8 @@ QString PermissionTitle(const std::string &id, const std::string &scope) {
 		{ "messages.transform_outgoing", tr::fresh_PermMessagesTransform },
 		{ "messages.transform_incoming", tr::fresh_PermMessagesTransformIncoming },
 		{ "media.read", tr::fresh_PermMediaRead },
+		{ "media.download", tr::fresh_PermMediaDownload },
+		{ "media.read_outgoing", tr::fresh_PermMediaReadOutgoing },
 		{ "chats.list", tr::fresh_PermChatsList },
 		{ "chat.info", tr::fresh_PermChatInfo },
 		{ "messages.history", tr::fresh_PermMessagesHistory },
@@ -3741,20 +4093,25 @@ QString PermissionTitle(const std::string &id, const std::string &scope) {
 		{ "contacts.list", tr::fresh_PermContactsList },
 		{ "settings.read", tr::fresh_PermSettingsRead },
 		{ "folders.list", tr::fresh_PermFoldersList },
+		{ "folders.manage", tr::fresh_PermFoldersManage },
+		{ "settings.write", tr::fresh_PermSettingsWrite },
 		{ "ui.menu", tr::fresh_PermUiMenu },
 		{ "ui.command", tr::fresh_PermUiCommand },
+		{ "ui.link", tr::fresh_PermUiLink },
 		{ "ui.settings_page", tr::fresh_PermUiSettingsPage },
 		{ "ui.composer_button", tr::fresh_PermUiComposerButton },
 		{ "ui.dialog", tr::fresh_PermUiDialog },
 		{ "ui.toast", tr::fresh_PermUiToast },
 		{ "ui.badges", tr::fresh_PermUiBadges },
 		{ "notifications", tr::fresh_PermNotifications },
+		{ "notifications.suppress", tr::fresh_PermNotificationsSuppress },
 		{ "net.https", tr::fresh_PermNetHttps },
 		{ "net.tcp", tr::fresh_PermNetTcp },
 		{ "net.udp", tr::fresh_PermNetUdp },
 		{ "net.ws", tr::fresh_PermNetWs },
 		{ "net.local", tr::fresh_PermNetLocal },
 		{ "storage.private", tr::fresh_PermStorage },
+		{ "storage.sql", tr::fresh_PermStorageSql },
 		{ "plugins.message", tr::fresh_PermPluginsMessage },
 		{ "fs.user_selected", tr::fresh_PermFiles },
 		{ "clipboard", tr::fresh_PermClipboard },
@@ -3773,6 +4130,7 @@ QString PermissionTitle(const std::string &id, const std::string &scope) {
 		{ "app.activity", tr::fresh_PermAppActivity },
 		{ "translate.provide", tr::fresh_PermTranslateProvide },
 		{ "ai.provide", tr::fresh_PermAiProvide },
+		{ "transcribe.provide", tr::fresh_PermTranscribeProvide },
 		{ "bots.inline", tr::fresh_PermBotsInline },
 		{ "chats.manage", tr::fresh_PermChatsManage },
 		{ "chats.moderate", tr::fresh_PermChatsModerate },
@@ -3967,14 +4325,116 @@ namespace {
 
 constexpr auto kBadgeGap = 3;
 
+struct EmojiBadge {
+	std::shared_ptr<Ui::DynamicImage> image;
+	QColor color;
+};
+
+using EmojiKey = std::pair<Main::Session*, uint64>;
+
 struct BadgeStore {
 	std::map<std::pair<std::string, int64_t>, std::vector<PluginBadge>> users;
+	std::map<EmojiKey, std::unique_ptr<EmojiBadge>> emoji;
+	std::set<Main::Session*> watched;
 	rpl::event_stream<> changes;
+	rpl::event_stream<> animated;
 };
 
 [[nodiscard]] BadgeStore &GetBadgeStore() {
 	static auto result = BadgeStore();
 	return result;
+}
+
+[[nodiscard]] bool IsEmojiBadge(const std::string &icon) {
+	return fgpl::ui::ValidEmojiIcon(icon);
+}
+
+[[nodiscard]] uint64 EmojiBadgeId(const std::string &icon) {
+	return uint64(std::strtoull(icon.c_str() + icon.find(':') + 1, nullptr, 10));
+}
+
+void RepaintEmojiBadgeViews() {
+	auto users = std::set<int64_t>();
+	for (const auto &[key, list] : GetBadgeStore().users) {
+		for (const auto &badge : list) {
+			if (IsEmojiBadge(badge.icon)) {
+				users.insert(key.second);
+				break;
+			}
+		}
+	}
+	if (users.empty() || !Core::App().domain().started()) {
+		return;
+	}
+	for (const auto &entry : Core::App().domain().accounts()) {
+		const auto session = entry.account->maybeSession();
+		if (!session) {
+			continue;
+		}
+		session->data().requestViewsRepaint([&](not_null<const HistoryItem*> item) {
+			const auto from = item->from();
+			const auto shown = item->displayFrom();
+			return (from && users.contains(int64_t(from->id.value)))
+				|| (shown && users.contains(int64_t(shown->id.value)));
+		});
+	}
+}
+
+[[nodiscard]] EmojiBadge &EmojiBadgeFor(
+		not_null<Main::Session*> session,
+		uint64 id) {
+	auto &store = GetBadgeStore();
+	auto &slot = store.emoji[{ session.get(), id }];
+	if (slot) {
+		return *slot;
+	}
+	if (store.watched.emplace(session.get()).second) {
+		session->lifetime().add([=] {
+			auto &store = GetBadgeStore();
+			store.watched.erase(session.get());
+			for (auto i = store.emoji.begin(); i != store.emoji.end();) {
+				i = (i->first.first == session.get())
+					? store.emoji.erase(i)
+					: std::next(i);
+			}
+		});
+	}
+	slot = std::make_unique<EmojiBadge>();
+	const auto raw = slot.get();
+	raw->image = Ui::MakeEmojiThumbnail(
+		&session->data(),
+		Data::SerializeCustomEmojiId(DocumentId(id)),
+		[] { return PowerSaving::On(PowerSaving::kEmojiStatus); },
+		[=] { return raw->color; });
+	raw->image->subscribeToUpdates([] {
+		RepaintEmojiBadgeViews();
+		GetBadgeStore().animated.fire({});
+	});
+	return *raw;
+}
+
+[[nodiscard]] QImage EmojiBadgeGlyph(
+		const PluginBadge &badge,
+		int side,
+		QColor color) {
+	if (!badge.session) {
+		return QImage();
+	}
+	auto &emoji = EmojiBadgeFor(badge.session, EmojiBadgeId(badge.icon));
+	emoji.color = color;
+	const auto ratio = style::DevicePixelRatio();
+	const auto full = QSize(side, side) * ratio;
+	const auto native = Ui::Text::AdjustCustomEmojiSize(
+		Ui::Emoji::GetSizeLarge() / ratio);
+	auto frame = emoji.image->image(native);
+	if (frame.isNull()) {
+		return QImage();
+	}
+	frame.setDevicePixelRatio(1.);
+	return frame.scaled(
+		full,
+		Qt::KeepAspectRatio,
+		Qt::SmoothTransformation);
 }
 
 using GlyphKey = std::tuple<std::string, std::string, size_t, int, int, QRgb>;
@@ -4041,6 +4501,11 @@ using GlyphKey = std::tuple<std::string, std::string, size_t, int, int, QRgb>;
 		const PluginBadge &badge,
 		int side,
 		QColor color) {
+	if (IsEmojiBadge(badge.icon)) {
+		auto glyph = EmojiBadgeGlyph(badge, side, color);
+		glyph.setDevicePixelRatio(style::DevicePixelRatio());
+		return glyph;
+	}
 	const auto ratio = style::DevicePixelRatio();
 	const auto picture = !badge.image.isEmpty();
 	const auto key = GlyphKey{
@@ -4117,7 +4582,7 @@ void RefreshBadgeViews(int64_t user) {
 class BadgeLinkHandler final : public ClickHandler {
 public:
 	BadgeLinkHandler(
-		not_null<PeerData*> peer,
+		PeerId peer,
 		PluginBadge badge,
 		const char *surface,
 		FullMsgId item)
@@ -4132,8 +4597,12 @@ public:
 			return;
 		}
 		const auto my = context.other.value<ClickHandlerContext>();
-		if (const auto controller = my.sessionWindow.get()) {
-			ClickBadge(controller, _peer, _badge, _surface, _item);
+		const auto controller = my.sessionWindow.get();
+		const auto peer = controller
+			? controller->session().data().peerLoaded(_peer)
+			: nullptr;
+		if (peer) {
+			ClickBadge(controller, peer, _badge, _surface, _item);
 		}
 	}
 
@@ -4142,7 +4611,7 @@ public:
 	}
 
 private:
-	const not_null<PeerData*> _peer;
+	const PeerId _peer;
 	const PluginBadge _badge;
 	const char *_surface;
 	const FullMsgId _item;
@@ -4202,18 +4671,28 @@ void StoreBadges(
 
 void ForgetBadges(const std::string &plugin) {
 	auto &store = GetBadgeStore();
+	auto users = std::vector<int64_t>();
 	for (auto i = store.users.begin(); i != store.users.end();) {
 		auto &list = i->second;
+		const auto was = list.size();
 		list.erase(
 			std::remove_if(list.begin(), list.end(), [&](const PluginBadge &badge) {
 				return badge.plugin == plugin;
 			}),
 			list.end());
+		if (list.size() != was) {
+			users.push_back(i->first.second);
+		}
 		i = list.empty() ? store.users.erase(i) : std::next(i);
+	}
+	if (users.empty()) {
+		return;
 	}
 	GlyphCache().clear();
 	store.changes.fire({});
-	RefreshBadgeViews(0);
+	for (const auto user : users) {
+		RefreshBadgeViews(user);
+	}
 }
 
 namespace {
@@ -4248,18 +4727,22 @@ std::vector<PluginBadge> BadgesFor(not_null<PeerData*> peer) {
 	auto result = std::vector<PluginBadge>();
 	for (const auto &badge : i->second) {
 		const auto info = snapshot->plugin(badge.plugin);
-		const auto grants = snapshot->grantsOf(badge.plugin);
+		const auto grants = snapshot->grantsOf(
+			badge.plugin,
+			AccountOf(&peer->session()));
 		if (!info
 			|| !info->enabled
 			|| !grants
 			|| !grants->granted.contains("ui.badges")) {
 			continue;
 		} else if (badge.image.isEmpty()
+			&& !IsEmojiBadge(badge.icon)
 			&& !BuiltinIcon(badge.icon)
 			&& !HasCustomIcon(badge.plugin, badge.icon)) {
 			continue;
 		}
 		result.push_back(badge);
+		result.back().session = &peer->session();
 	}
 	return result;
 }
@@ -4271,6 +4754,10 @@ rpl::producer<> BadgesChanged() {
 		AyuFeatures::StreamerMode::spoilersActiveValue()
 			| rpl::skip(1)
 			| rpl::to_empty);
+}
+
+rpl::producer<> BadgesAnimated() {
+	return GetBadgeStore().animated.events();
 }
 
 int BadgesWidth(const std::vector<PluginBadge> &badges, int side) {
@@ -4374,7 +4861,8 @@ ClickHandlerPtr BadgeLink(
 		const char *surface,
 		FullMsgId item) {
 	static auto cache = std::map<std::string, ClickHandlerPtr>();
-	auto key = badge.plugin
+	auto key = std::to_string(peer->session().uniqueId())
+		+ '|' + badge.plugin
 		+ '|' + badge.id
 		+ '|' + surface
 		+ '|' + std::to_string(peer->id.value)
@@ -4389,7 +4877,7 @@ ClickHandlerPtr BadgeLink(
 	}
 	return cache.emplace(
 		std::move(key),
-		std::make_shared<BadgeLinkHandler>(peer, badge, surface, item)
+		std::make_shared<BadgeLinkHandler>(peer->id, badge, surface, item)
 	).first->second;
 }
 
@@ -4778,7 +5266,7 @@ std::vector<PluginCommand> CommandsFor(
 		return result;
 	}
 	for (const auto &plugin : snapshot->contributions(AccountOf(session), Language())) {
-		const auto grant = snapshot->grantsOf(plugin.id);
+		const auto grant = snapshot->grantsOf(plugin.id, AccountOf(session));
 		const auto info = snapshot->plugin(plugin.id);
 		const auto parsed = snapshot->manifest(plugin.id);
 		const auto startable = info
@@ -4834,7 +5322,7 @@ CommandResult RunCommand(
 		if (!target.isEmpty() && Utf8(plugin.id).toLower() != target) {
 			continue;
 		}
-		const auto grant = snapshot->grantsOf(plugin.id);
+		const auto grant = snapshot->grantsOf(plugin.id, AccountOf(session));
 		if (grant
 			&& grant->chats
 			&& !grant->chats->contains(int64_t(peer->id.value))) {
@@ -4872,6 +5360,31 @@ CommandResult RunCommand(
 		}
 	}
 	return CommandResult::None;
+}
+
+void OpenPluginLink(
+		not_null<Window::SessionController*> controller,
+		const QString &pluginId,
+		const QString &path,
+		const QMap<QString, QString> &query) {
+	static auto last = base::flat_map<QString, crl::time>();
+	const auto now = crl::now();
+	auto &when = last[pluginId];
+	if (when && now - when < kLinkEachMs) {
+		return;
+	}
+	when = now;
+	auto fields = cbor::Map();
+	for (auto i = query.begin(); i != query.end() && fields.size() < kMaxLinkFields; ++i) {
+		if (i.key().size() <= kMaxLinkKey && i.value().size() <= kMaxLinkValue) {
+			fields.push_back({ i.key().toStdString(), Text(i.value()) });
+		}
+	}
+	Send(&controller->session(), pluginId.toStdString(), cbor::Value::FromMap({
+		{ "type", cbor::Value::FromText("link.open") },
+		{ "path", Text(path) },
+		{ "query", cbor::Value::FromMap(std::move(fields)) },
+	}));
 }
 
 void ShowPluginSettings(
@@ -4952,6 +5465,13 @@ void ShowPluginSettings(
 }
 
 void OpenPluginSettings(const std::string &, const std::string &) {
+}
+
+void OpenPluginLink(
+		not_null<Window::SessionController*>,
+		const QString &,
+		const QString &,
+		const QMap<QString, QString> &) {
 }
 
 void ShowPluginDetails(not_null<Window::SessionController*>, const QString &) {
@@ -5037,6 +5557,10 @@ void SetBadgesHidden(bool) {
 }
 
 rpl::producer<> BadgesChanged() {
+	return rpl::never<>();
+}
+
+rpl::producer<> BadgesAnimated() {
 	return rpl::never<>();
 }
 

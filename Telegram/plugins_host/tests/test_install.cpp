@@ -5,6 +5,7 @@
 #include "fgpl/permissions.h"
 #include "python_support.h"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 
@@ -46,6 +47,12 @@ void TestPermissions() {
 	CHECK(RiskNotes({ "net.https" }).size() == 1);
 	CHECK(RiskNotes({ "net.udp" }).size() == 2);
 	CHECK(RiskNotes({ "messages.read" }).empty());
+	for (const auto hook : { "messages.transform_incoming", "messages.transform_outgoing" }) {
+		const auto hooked = RiskNotes({ hook, "net.https" });
+		CHECK(std::any_of(hooked.begin(), hooked.end(), [](const RiskNote &note) {
+			return note.risk == Risk::ExfiltrationPossible;
+		}));
+	}
 	CHECK(RiskNotes({ "messages.read_deleted", "net.tcp", "messages.send", "background" }).size() == 6);
 
 	auto next = manifest;
@@ -66,6 +73,22 @@ void TestPermissions() {
 	for (const auto &id : KnownPermissions()) {
 		CHECK(PermissionDanger(id) <= Danger::High);
 	}
+}
+
+void TestReservedNames() {
+	const auto claim = [](const char *id, const char *author) {
+		auto manifest = Manifest();
+		manifest.id = id;
+		manifest.authorName = author;
+		return ClaimedReservedName(manifest);
+	};
+	CHECK(claim("com.example.demo", "Alice") == ReservedName::None);
+	CHECK(claim("com.example.freshgramfan", "Alice") == ReservedName::None);
+	CHECK(claim("org.freshgram.translate", "Alice") == ReservedName::Id);
+	CHECK(claim("io.github.snowy_fluffy.tool", "Alice") == ReservedName::Id);
+	CHECK(claim("com.example.demo", "freshGram Team") == ReservedName::Author);
+	CHECK(claim("com.example.demo", "Fresh Gram") == ReservedName::Author);
+	CHECK(claim("com.example.demo", "fr\xD0\xB5shgr\xD0\xB0m") == ReservedName::Author);
 }
 
 void TestInstalledPackageRunsInTheSandbox() {
@@ -125,6 +148,7 @@ void TestInstalledPackageRunsInTheSandbox() {
 
 int main() {
 	TestPermissions();
+	TestReservedNames();
 	TestInstalledPackageRunsInTheSandbox();
 	return Failures() ? 1 : 0;
 }

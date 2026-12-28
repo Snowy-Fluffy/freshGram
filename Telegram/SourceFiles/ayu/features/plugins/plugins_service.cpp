@@ -49,6 +49,7 @@
 #include "storage/storage_account.h"
 #include "storage/storage_domain.h"
 
+#include <QtCore/QBuffer>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 
@@ -98,6 +99,7 @@ struct Events {
 
 struct Watched {
 	std::string id;
+	Main::Session *session = nullptr;
 	rpl::lifetime lifetime;
 	rpl::lifetime events;
 };
@@ -114,12 +116,15 @@ struct Outgoing {
 	std::optional<MsgId> localMessageId;
 	bool byPlugin = false;
 	std::unique_ptr<OutgoingFiles> files;
+	uint64 send = 0;
 };
 
 struct Service {
 	std::unique_ptr<Control> control;
 	std::map<Main::Account*, Watched> watched;
 	std::map<not_null<History*>, std::deque<Outgoing>> outgoing;
+	uint64 lastSend = 0;
+	uint64 generation = 0;
 	bool sending = false;
 	rpl::variable<State> state = State::Disabled;
 	rpl::event_stream<> list;
@@ -151,8 +156,16 @@ struct Service {
 		Service &service) {
 	auto config = fgpl::ManagerConfig();
 	config.root = PathOf(StorePath());
+	config.privateFolders = { PathOf(cWorkingDir() + u"tdata"_q) };
 	config.host.path = HostBinary().toStdString();
 	config.services.dataFor = &DataFor;
+	config.services.stopped = [](
+			const std::string &plugin,
+			const std::string &account) {
+		crl::on_main([=] {
+			ClearPluginDisplays(plugin, account);
+		});
+	};
 	config.services.transport = NetworkTransport();
 	config.services.settingsPage = [](
 			const std::string &id,
@@ -234,8 +247,12 @@ struct Service {
 		return std::nullopt;
 	}
 
-	config.environment.app = *fgpl::ParseVersion(AppVersionStr);
-	config.environment.apiLevel = 7;
+	const auto app = fgpl::ParseAppVersion(AppVersionStr);
+	if (!app) {
+		return std::nullopt;
+	}
+	config.environment.app = *app;
+	config.environment.apiLevel = 8;
 	if (!Platform::TrayIconSupported()) {
 		config.environment.features.erase("menu.tray");
 	}
@@ -268,8 +285,11 @@ void StartAccounts(Service &service) {
 	}
 }
 
+void Next(not_null<History*> history);
+
 void DropManager(Service &service) {
 	if (service.control) {
+		++service.generation;
 		CloseData();
 		service.control = nullptr;
 		ReleaseData();
@@ -281,9 +301,26 @@ void DropManager(Service &service) {
 	service.revision = 0;
 }
 
+// Sends queued behind a dropped manager go through the hooks of the new one.
+void ResumeOutgoing(Service &service, uint64 generation) {
+	if (service.generation == generation) {
+		return;
+	}
+	auto histories = std::vector<not_null<History*>>();
+	for (const auto &[history, queue] : service.outgoing) {
+		if (!queue.empty()) {
+			histories.push_back(history);
+		}
+	}
+	for (const auto history : histories) {
+		Next(history);
+	}
+}
+
 void Refresh() {
 	auto &service = GetService();
 	LoadLogs();
+	const auto generation = service.generation;
 	const auto wanted = Compute();
 	if (wanted != State::Ready) {
 		DropManager(service);
@@ -303,9 +340,11 @@ void Refresh() {
 		} else {
 			DropManager(service);
 			service.state = FreshVault::HasKey() ? State::NoRuntime : State::NoKey;
+			ResumeOutgoing(service, generation);
 			return;
 		}
 	}
+	ResumeOutgoing(service, generation);
 	service.state = wanted;
 	service.list.fire({});
 }
@@ -405,6 +444,7 @@ void ApplyIncoming(
 	}
 	SetHiddenByPlugin(item, result.hidden, true);
 	SetHiddenByPlugin(item, result.hidden, false);
+	SetSilencedByPlugin(item, result.silenced);
 	if (result.hidden) {
 		return;
 	}
@@ -448,7 +488,7 @@ void RunIncoming(
 		return;
 	}
 	auto info = IncomingInfoOf(item, edited);
-	const auto mode = snapshot->transformsIncoming(info);
+	const auto mode = snapshot->transformsIncoming(account, info);
 	if (mode == fgpl::IncomingMode::None) {
 		return;
 	}
@@ -812,7 +852,7 @@ void WatchEvents(
 		const auto fullId = item->fullId();
 		events->seen.erase(fullId);
 		events->incoming.erase(fullId);
-		ForgetHiddenByPlugin(fullId);
+		ForgetHiddenByPlugin(item);
 		events->sending.remove(fullId);
 		events->byPlugin.remove(fullId);
 		if (!WantsEvents() || !Reportable(item) || item->isDeleted()) {
@@ -838,6 +878,12 @@ void WatchAccount(Service &service, not_null<Main::Account*> account) {
 		}
 		i->second.events.destroy();
 		if (!session) {
+			if (const auto ended = std::exchange(i->second.session, nullptr)) {
+				auto &outgoing = service.outgoing;
+				for (auto j = begin(outgoing); j != end(outgoing);) {
+					j = (&j->first->session() == ended) ? outgoing.erase(j) : std::next(j);
+				}
+			}
 			const auto id = std::exchange(i->second.id, std::string());
 			if (!id.empty()) {
 				Post([=](not_null<fgpl::PluginManager*> manager) {
@@ -848,7 +894,12 @@ void WatchAccount(Service &service, not_null<Main::Account*> account) {
 		}
 		const auto id = AccountId(session).toStdString();
 		i->second.id = id;
+		i->second.session = session;
+		const auto active = (&Core::App().activeAccount() == account.get());
 		Post([=](not_null<fgpl::PluginManager*> manager) {
+			if (active) {
+				manager->claimChats(id);
+			}
 			manager->startEnabled(id);
 		});
 		WatchEvents(session, id, i->second.events);
@@ -967,6 +1018,7 @@ void Stop() {
 	service.lifetime.destroy();
 	service.watched.clear();
 	ReleasePendingHidden();
+	ClearPluginDisplays({}, {});
 	for (auto &[history, queue] : base::take(service.outgoing)) {
 		for (const auto &outgoing : queue) {
 			if (!outgoing.byPlugin && !outgoing.files) {
@@ -986,6 +1038,27 @@ void Stop() {
 
 namespace {
 
+[[nodiscard]] std::string OutgoingKindOf(
+		SendMediaType type,
+		const Ui::PreparedFile &file) {
+	using Type = Ui::PreparedFile::Type;
+	return (type == SendMediaType::File)
+		? "file"
+		: (file.type == Type::Photo)
+		? "photo"
+		: (file.type == Type::Video)
+		? "video"
+		: (file.type == Type::Music)
+		? "audio"
+		: "file";
+}
+
+[[nodiscard]] std::string OutgoingNameOf(const Ui::PreparedFile &file) {
+	return (file.displayName.isEmpty()
+		? QFileInfo(file.path).fileName()
+		: file.displayName).toStdString();
+}
+
 [[nodiscard]] fgpl::OutgoingInfo InfoOf(
 		const Api::MessageToSend &message,
 		const OutgoingFiles *files = nullptr) {
@@ -1004,22 +1077,10 @@ namespace {
 	result.text = message.textWithTags.text.toStdString();
 	result.entities = EntitiesOf(message.textWithTags);
 	if (files) {
-		using Type = Ui::PreparedFile::Type;
 		for (const auto &file : files->list.files) {
-			const auto kind = (files->type == SendMediaType::File)
-				? "file"
-				: (file.type == Type::Photo)
-				? "photo"
-				: (file.type == Type::Video)
-				? "video"
-				: (file.type == Type::Music)
-				? "audio"
-				: "file";
 			result.files.push_back({
-				.kind = kind,
-				.name = (file.displayName.isEmpty()
-					? QFileInfo(file.path).fileName()
-					: file.displayName).toStdString(),
+				.kind = OutgoingKindOf(files->type, file),
+				.name = OutgoingNameOf(file),
 				.size = file.size,
 			});
 		}
@@ -1038,13 +1099,15 @@ namespace {
 		&& !options.welcomeTemplate
 		&& !options.suggest.exists
 		&& (!snapshot->loaded
-			|| snapshot->transformsOutgoing(InfoOf(message, files)));
+			|| snapshot->transformsOutgoing(
+				AccountId(&message.action.history->session()).toStdString(),
+				InfoOf(message, files)));
 }
 
 void ApplyChanges(
 		Api::MessageToSend &message,
 		const fgpl::OutgoingResult &result) {
-	auto &action = message.action;
+	auto action = message.action;
 	const auto history = action.history;
 	const auto peer = history->peer;
 	if (result.silent) {
@@ -1090,6 +1153,7 @@ void ApplyChanges(
 	if (replyTo.topicRootId && !replyTo.messageId) {
 		replyTo.messageId = FullMsgId(peer->id, replyTo.topicRootId);
 	}
+	message.action = std::move(action);
 }
 
 void SendNow(Outgoing &&outgoing) {
@@ -1174,15 +1238,16 @@ void Drop(const fgpl::OutgoingResult &result) {
 		QString::fromStdString(result.reason)));
 }
 
-void Next(not_null<History*> history);
-
 void Finish(
 		not_null<History*> history,
 		base::weak_ptr<Main::Session> weak,
+		uint64 generation,
 		fgpl::OutgoingResult result) {
 	auto &service = GetService();
 	const auto i = service.outgoing.find(history);
-	if (i == end(service.outgoing)) {
+	if (service.generation != generation) {
+		return;
+	} else if (i == end(service.outgoing)) {
 		return;
 	} else if (!weak || i->second.empty()) {
 		service.outgoing.erase(i);
@@ -1223,8 +1288,10 @@ void Next(not_null<History*> history) {
 		}
 		const auto &message = i->second.front().message;
 		const auto account = AccountId(&history->session()).toStdString();
-		const auto info = InfoOf(message, i->second.front().files.get());
+		auto info = InfoOf(message, i->second.front().files.get());
+		info.send = i->second.front().send;
 		const auto weak = base::make_weak(&history->session());
+		const auto generation = service.generation;
 		const auto posted = Post([=](not_null<fgpl::PluginManager*> manager) {
 			manager->transformOutgoingAsync(
 				account,
@@ -1232,7 +1299,7 @@ void Next(not_null<History*> history) {
 				kOutgoingTimeoutMs,
 				[=](fgpl::OutgoingResult result) {
 					crl::on_main([=, result = std::move(result)] {
-						Finish(history, weak, result);
+						Finish(history, weak, generation, result);
 					});
 				});
 		}, false);
@@ -1274,7 +1341,13 @@ bool ApplyOutgoing(
 			&& IsPluginMessage(
 				&history->session(),
 				FullMsgId(history->peer->id, *localMessageId)));
-	queue.push_back({ std::move(message), localMessageId, byPlugin });
+	queue.push_back({
+		std::move(message),
+		localMessageId,
+		byPlugin,
+		nullptr,
+		++service.lastSend,
+	});
 	if (!waiting) {
 		Next(history);
 	}
@@ -1315,13 +1388,63 @@ bool ApplyOutgoingFiles(
 		return false;
 	}
 	auto &queue = service.outgoing[history];
-	queue.push_back({ std::move(message), std::nullopt, false, std::move(files) });
+	queue.push_back({
+		std::move(message),
+		std::nullopt,
+		false,
+		std::move(files),
+		++service.lastSend,
+	});
 	if (!waiting) {
 		Next(history);
 	}
 	return true;
 #else
 	return false;
+#endif
+}
+
+std::optional<OutgoingFileSource> PendingOutgoingFile(
+		not_null<History*> history,
+		uint64 send,
+		size_t index,
+		bool thumbnail) {
+#ifdef FRESHGRAM_PLUGINS
+	const auto &outgoing = GetService().outgoing;
+	const auto i = outgoing.find(history);
+	if (i == end(outgoing)
+		|| i->second.empty()
+		|| i->second.front().send != send) {
+		return std::nullopt;
+	}
+	const auto &files = i->second.front().files;
+	if (!files || index >= files->list.files.size()) {
+		return std::nullopt;
+	}
+	const auto &file = files->list.files[index];
+	auto result = OutgoingFileSource{
+		.kind = OutgoingKindOf(files->type, file),
+		.name = OutgoingNameOf(file),
+	};
+	if (thumbnail) {
+		if (file.preview.isNull()) {
+			return std::nullopt;
+		}
+		auto buffer = QBuffer(&result.bytes);
+		buffer.open(QIODevice::WriteOnly);
+		file.preview.save(&buffer, "JPEG", 87);
+		result.kind = "thumbnail";
+		result.mime = "image/jpeg";
+	} else if (!file.content.isEmpty()) {
+		result.bytes = file.content;
+	} else if (!file.path.isEmpty()) {
+		result.path = file.path;
+	} else {
+		return std::nullopt;
+	}
+	return result;
+#else
+	return std::nullopt;
 #endif
 }
 

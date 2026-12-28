@@ -605,3 +605,7 @@ if (Platform::IsLinux()) {
 	UnixSpecificCode();
 }
 ```
+
+## No QImageReader::setAllocationLimit
+
+`QImageReader::setAllocationLimit` is static in Qt 6, so calling it on a reader changes the limit for every image decoded in the process, not just that reader. Bound the decoded size with a pixel check before `read()` instead.

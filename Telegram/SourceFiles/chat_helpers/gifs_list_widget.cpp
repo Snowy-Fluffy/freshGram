@@ -63,8 +63,7 @@ void AddGifAction(
 		return;
 	}
 	auto &data = document->owner();
-	const auto index = data.stickers().savedGifs().indexOf(document);
-	const auto saved = (index >= 0);
+	const auto saved = (data.stickers().savedGifs().indexOf(document) >= 0);
 	const auto text = (saved
 		? tr::lng_context_delete_gif
 		: tr::lng_context_save_gif)(tr::now);
@@ -80,7 +79,7 @@ void AddGifAction(
 
 		const auto &data = document->owner();
 		if (saved) {
-			data.stickers().savedGifsRef().remove(index);
+			data.stickers().savedGifsRef().removeOne(document.get());
 			document->session().local().writeSavedGifs();
 		}
 		data.stickers().notifySavedGifsUpdated();
@@ -128,7 +127,9 @@ GifsListWidget::GifsListWidget(
 
 	session().data().stickers().savedGifsUpdated(
 	) | rpl::on_next([=] {
-		if (underMouse()) {
+		// WHY: only a reorder waits for the mouse to leave, so the grid
+		// doesn't jump under it, but a removed GIF has to go at once.
+		if (underMouse() && !shownGifRemoved()) {
 			_refreshDelayed = true;
 		} else {
 			refreshSavedGifs();
@@ -402,10 +403,12 @@ base::unique_qptr<Ui::PopupMenu> GifsListWidget::fillContextMenu(
 
 	auto menu = base::make_unique_q<Ui::PopupMenu>(this, st().menu);
 	const auto selected = _selected;
+	const auto item = _mosaic.maybeItemAt(selected);
 	const auto send = crl::guard(this, [=](Api::SendOptions options) {
-		selectInlineResult(selected, options, true);
+		if (_mosaic.maybeItemAt(selected) == item) {
+			selectInlineResult(selected, options, true);
+		}
 	});
-	const auto item = _mosaic.maybeItemAt(_selected);
 	const auto isInlineResult = !item->getPhoto()
 		&& !item->getDocument()
 		&& item->getResult();
@@ -430,7 +433,9 @@ base::unique_qptr<Ui::PopupMenu> GifsListWidget::fillContextMenu(
 		menu->addAction(
 			tr::lng_send_gif_with_caption(tr::now),
 			crl::guard(this, [=] {
-				selectInlineResult(selected, {}, true, true);
+				if (_mosaic.maybeItemAt(selected) == item) {
+					selectInlineResult(selected, {}, true, true);
+				}
 			}),
 			&icons->menuGifCaption);
 	}
@@ -638,6 +643,17 @@ void GifsListWidget::clearHeavyData() {
 	for (const auto &[document, layout] : _inlineLayouts) {
 		layout->unloadHeavyPart();
 	}
+}
+
+bool GifsListWidget::shownGifRemoved() const {
+	if (_section != Section::Gifs) {
+		return false;
+	}
+	const auto &saved = session().data().stickers().savedGifs();
+	return ranges::any_of(_gifLayouts, [&](const auto &pair) {
+		return (pair.second->position() >= 0)
+			&& (saved.indexOf(pair.first.get()) < 0);
+	});
 }
 
 void GifsListWidget::refreshSavedGifs() {

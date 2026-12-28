@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "platform/linux/specific_linux.h"
 
+#include "ayu/ayu_settings.h"
+#include "ayu/ui/ayu_logo.h"
 #include "base/openssl_help.h"
 #include "base/random.h"
 #include "base/platform/base_platform_info.h"
@@ -41,6 +43,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <xdprequest/xdprequest.hpp>
 
 #include <sys/socket.h>
+#include <atomic>
+#include <mutex>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>
@@ -246,7 +251,7 @@ bool GenerateDesktopFile(
 	DEBUG_LOG(("App Info: placing .desktop file to %1").arg(targetPath));
 	if (!QDir(targetPath).exists()) QDir().mkpath(targetPath);
 
-	const auto sourceFile = u":/misc/io.github.snowy-fluffy.freshgram.desktop"_q;
+	const auto sourceFile = u":/misc/io.github.snowy_fluffy.freshgram.desktop"_q;
 	const auto targetFile = targetPath
 		+ QGuiApplication::desktopFileName()
 		+ u".desktop"_q;
@@ -452,7 +457,7 @@ bool GenerateServiceFile(bool silent = false) {
 		const auto d = QFile::encodeName(QDir(cWorkingDir()).absolutePath());
 		hashMd5Hex(d.constData(), d.size(), md5Hash);
 
-		QFile::remove(u"%1io.github.snowy-fluffy.freshgram._%2.service"_q.arg(
+		QFile::remove(u"%1io.github.snowy_fluffy.freshgram._%2.service"_q.arg(
 			targetPath,
 			md5Hash));
 	}
@@ -476,15 +481,19 @@ bool GenerateServiceFile(bool silent = false) {
 	return true;
 }
 
-void InstallLauncher() {
+[[nodiscard]] bool LauncherInstallDisabled() {
 	static const auto DisabledByEnv = !qEnvironmentVariableIsEmpty(
 		"DESKTOPINTEGRATION");
 
 	// don't update desktop file for alpha version or if updater is disabled
-	if (cAlphaVersion()
-			|| Core::UpdaterDisabled()
-			|| KSandbox::isInside()
-			|| DisabledByEnv) {
+	return cAlphaVersion()
+		|| Core::UpdaterDisabled()
+		|| KSandbox::isInside()
+		|| DisabledByEnv;
+}
+
+void InstallLauncher() {
+	if (LauncherInstallDisabled()) {
 		return;
 	}
 
@@ -786,11 +795,11 @@ void start() {
 		}
 
 		if (!Core::UpdaterDisabled()) {
-			return u"io.github.snowy-fluffy.freshgram._%1"_q.arg(
+			return u"io.github.snowy_fluffy.freshgram._%1"_q.arg(
 				Core::Launcher::Instance().instanceHash().constData());
 		}
 
-		return u"io.github.snowy-fluffy.freshgram"_q;
+		return u"io.github.snowy_fluffy.freshgram"_q;
 	}());
 
 	LOG(("App ID: %1").arg(QGuiApplication::desktopFileName()));
@@ -962,6 +971,70 @@ CoreCounts CountCores() {
 
 std::vector<QString> KeyboardLanguages() {
 	return {};
+}
+
+void UpdateLauncherIcon() {
+	if (LauncherInstallDisabled()) {
+		return;
+	}
+	static auto Generation = std::atomic<int>(0);
+	static auto Mutex = std::mutex();
+
+	const auto name = AyuSettings::getInstance().appIcon();
+	const auto custom = (name != AyuAssets::DEFAULT_ICON);
+	const auto hicolor = QStandardPaths::writableLocation(
+		QStandardPaths::GenericDataLocation) + u"/icons/hicolor/"_q;
+	const auto iconName = ApplicationIconName();
+	const auto generation = ++Generation;
+
+	crl::async([=] {
+		const auto lock = std::lock_guard(Mutex);
+
+		// Every size the package installs, or its own closer one is shown.
+		const auto sizes = { 16, 32, 48, 64, 128, 256, 512 };
+		for (const auto size : sizes) {
+			for (const auto scale : { 1, 2 }) {
+				if (Generation != generation) {
+					return;
+				}
+				const auto apps = hicolor
+					+ u"%1x%1%2/apps/"_q.arg(size).arg(
+						(scale > 1) ? u"@2"_q : QString());
+				const auto path = apps + iconName + u".png"_q;
+				QFile::remove(path);
+				if (!custom) {
+					continue;
+				}
+				QDir().mkpath(apps);
+				if (!AyuAssets::appLogo(name, size * scale).save(path, "PNG")) {
+					LOG(("App Error: Could not save icon '%1'.").arg(path));
+				}
+			}
+		}
+
+		crl::on_main([=] {
+			if (Generation != generation) {
+				return;
+			}
+			if (!custom) {
+				InstallLauncher();
+			}
+
+			// WHY: shells reload a theme only when its folder changes, and
+			// look again after update-desktop-database; Qt keeps the folders
+			// it found until the search paths are set, even to the same ones.
+			utimensat(
+				AT_FDCWD,
+				QFile::encodeName(hicolor).constData(),
+				nullptr,
+				0);
+			QProcess::startDetached(u"update-desktop-database"_q, {
+				QStandardPaths::writableLocation(
+					QStandardPaths::ApplicationsLocation),
+			});
+			QIcon::setThemeSearchPaths(QIcon::themeSearchPaths());
+		});
+	});
 }
 
 void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail) {

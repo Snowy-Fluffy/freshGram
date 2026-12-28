@@ -134,7 +134,18 @@
 "fresh_PluginPermissions" = "权限";
 "fresh_PluginInstalledToast" = "插件已安装。";
 "fresh_PluginInstallFailed" = "无法安装插件：{reason}";
-"fresh_PluginPublisherChanged" = "此插件的发布者已更改。仍要安装吗？";
+"fresh_PluginPublisherChanged" = "此插件的已安装版本由密钥 {from} 签名，而此安装包由 {to} 签名。它可能来自其他作者，并将获得该插件的权限和数据。仍要安装吗？";
+"fresh_PluginPublisherUnknown" = "此插件的已安装版本未签名，无法确认此安装包来自同一作者。它将获得该插件的权限和数据。仍要安装吗？";
+"fresh_PluginPublisherDropped" = "此插件的已安装版本由密钥 {from} 签名，但此安装包未签名，无法确认它来自同一作者。它将获得该插件的权限和数据。仍要安装吗？";
+"fresh_PluginPublisherSigned" = "此插件的已安装版本未签名，无法确认由密钥 {to} 签名的此安装包来自同一作者。它将获得该插件的权限和数据。仍要安装吗？";
+"fresh_PluginSamePublisher" = "与已安装版本的发布者相同";
+"fresh_PluginTrustedPublisher" = "你信任此发布者：{name}";
+"fresh_PluginRememberPublisher" = "记住此发布者";
+"fresh_PluginForgetPublisher" = "忘记此发布者";
+"fresh_PluginRememberTitle" = "记住发布者";
+"fresh_PluginRememberName" = "名称";
+"fresh_PluginPublisherRemembered" = "已记住发布者。";
+"fresh_PluginReservedName" = "此插件使用了 freshGram 或其作者的名称，但未使用 freshGram 的密钥签名，因此无法安装。";
 "fresh_PluginsEnableFirst" = "请先在设置中启用插件。";
 "fresh_PluginsVersions" = "Wasmtime {wasmtime} · Python {python}";
 "fresh_PluginsRevision" = "修订版本";
@@ -199,6 +210,7 @@
 "fresh_PluginsBlockUdp" = "对所有插件屏蔽 UDP";
 "fresh_PluginsProxy" = "插件代理";
 "fresh_PluginsProxyOff" = "关闭";
+"fresh_PluginsProxyAbout" = "插件无法通过代理访问这台电脑或你的局域网。为此，插件连接的地址会在本设备上解析，而不是由代理解析。";
 "fresh_PermMessagesEdit" = "编辑你发送的消息";
 "fresh_PermMessagesDelete" = "删除你发送的消息";
 "fresh_PermMessagesReact" = "对消息做出回应";
@@ -245,6 +257,8 @@
 "fresh_PluginVersionShort" = "版本 {version}";
 "fresh_PluginBy" = "作者：{author}";
 "fresh_PluginUnofficial" = "非官方插件";
+"fresh_PluginSignedKey" = "密钥 {key}";
+"fresh_PluginNotOfficial" = "非 freshGram 官方插件";
 "fresh_PluginHomepage" = "网站";
 "fresh_PluginRepository" = "源代码";
 "fresh_PluginSupport" = "支持";
@@ -257,6 +271,7 @@
 "fresh_PluginLogNothingFound" = "未找到结果。";
 "fresh_PluginLogCopy" = "复制";
 "fresh_PluginLogClear" = "清空";
+"fresh_PluginLogCopyLine" = "复制行";
 "fresh_PermMessagesRead" = "读取消息";
 "fresh_PermMessagesReadAll" = "读取所有聊天中的消息";
 "fresh_PermMessagesReadSelected" = "读取你选择的聊天中的消息";
@@ -265,6 +280,8 @@
 "fresh_PermMessagesTransform" = "修改你发送的消息";
 "fresh_PermMessagesTransformIncoming" = "更改或隐藏你收到的消息";
 "fresh_PermMediaRead" = "读取已下载的媒体";
+"fresh_PermMediaDownload" = "从你的聊天中下载媒体文件";
+"fresh_PermMediaReadOutgoing" = "读取你正在发送的文件";
 "fresh_PermChatsList" = "查看聊天列表";
 "fresh_PermChatInfo" = "查看聊天详情";
 "fresh_PermMessagesHistory" = "读取聊天记录";
@@ -274,14 +291,18 @@
 "fresh_PermContactsList" = "查看联系人";
 "fresh_PermSettingsRead" = "读取应用设置";
 "fresh_PermFoldersList" = "查看聊天文件夹";
+"fresh_PermFoldersManage" = "将聊天加入文件夹或从文件夹移除";
+"fresh_PermSettingsWrite" = "更改主题和主播模式";
 "fresh_PermUiMenu" = "添加菜单项";
 "fresh_PermUiCommand" = "添加聊天命令";
+"fresh_PermUiLink" = "接收 tg://plugin 链接";
 "fresh_PermUiSettingsPage" = "显示设置页面";
 "fresh_PermUiComposerButton" = "在输入框旁添加按钮";
 "fresh_PermUiDialog" = "显示对话框";
 "fresh_PermUiToast" = "显示简短提示";
 "fresh_PermUiBadges" = "在名称旁显示图标";
 "fresh_PermNotifications" = "显示系统通知";
+"fresh_PermNotificationsSuppress" = "隐藏所选消息的通知";
 "fresh_PermNetHttps" = "发送 HTTPS 请求";
 "fresh_PermNetTcp" = "打开 TCP 连接";
 "fresh_PermNetUdp" = "打开 UDP 连接";
@@ -289,6 +310,7 @@
 "fresh_PermNetLocal" = "与本机上的程序通信";
 "fresh_PermLocalPorts" = "端口：{ports}";
 "fresh_PermStorage" = "保存自己的数据";
+"fresh_PermStorageSql" = "使用自己的数据库";
 "fresh_PermPluginsMessage" = "与其他插件交换消息";
 "fresh_PermFiles" = "打开和保存你选择的文件";
 "fresh_PermClipboard" = "使用剪贴板";
@@ -311,7 +333,7 @@
 "fresh_PluginChatsSelected" = "仅选定的聊天";
 "fresh_PluginChatsChoose" = "选择聊天";
 "fresh_PluginChatsCount" = "已选 {amount} 个";
-"fresh_PluginChatsAbout" = "插件只能看到允许的聊天中的消息、聊天和事件。";
+"fresh_PluginChatsAbout" = "插件只能看到允许的聊天中的消息、聊天和事件。所选聊天仅适用于此账号。";
 "fresh_PluginChatsNone" = "请至少选择一个聊天，或允许所有聊天。";
 "fresh_PluginRisks" = "拥有这些权限后，插件：";
 "fresh_PluginRisksNone" = "这些权限没有特别的风险。";
@@ -491,6 +513,9 @@
 "ayu_FiltersClearPopupActionText" = "清空";
 "ayu_FiltersClearPopupAltActionText" = "清空未知项";
 "ayu_AppIconHeader" = "应用图标";
+"ayu_AppIconChooseFile" = "选择应用图标图片";
+"ayu_AppIconRemoveCustom" = "删除图标";
+"ayu_AppIconLoadFailed" = "无法读取此图片。";
 "ayu_IconDefault" = "默认";
 "ayu_IconAlternative" = "备用";
 "ayu_WALMode" = "启用 WAL 模式";
@@ -767,6 +792,7 @@
 "fresh_StashFilesLimit" = "文件过多或过大，无法暂存。";
 "fresh_ClearMetadata" = "清除元数据";
 "fresh_ClearMetadataFailed" = "无法清除 {name} 的元数据。";
+"fresh_RandomizeFilename" = "随机文件名";
 "fresh_StashHint" = "按 {shortcut} 暂存此草稿。";
 "fresh_KeepDeletedDays" = "已删除消息和编辑记录保留时长";
 "fresh_DeleteSavedFiles" = "随已保存消息一起删除文件";

@@ -44,6 +44,12 @@ public:
 		int64_t id,
 		const std::string &text,
 		const std::vector<TextEntity> &entities) override;
+	std::string setDisplay(
+		const std::string &plugin,
+		int64_t chat,
+		int64_t id,
+		const std::optional<std::string> &text,
+		const std::vector<TextEntity> &entities) override;
 	std::string remove(
 		int64_t chat,
 		const std::vector<int64_t> &ids,
@@ -72,10 +78,13 @@ public:
 		bool pinned,
 		bool silent) override;
 	std::string muteChat(int64_t chat, int64_t seconds) override;
+	std::string changeFolder(int64_t folder, int64_t chat, bool add) override;
+	std::string changeSettings(const SettingsChange &change) override;
 	std::string archiveChat(int64_t chat, bool archived) override;
 	std::string pinChat(int64_t chat, bool pinned) override;
 	std::string composerInsert(int64_t chat, const std::string &text) override;
 	std::string notify(const std::string &title, const std::string &text) override;
+	std::string setNotifyRules(const std::string &plugin, std::vector<NotifyRule> rules) override;
 	std::string clipboardWrite(const std::string &text) override;
 	std::optional<std::string> clipboardRead() override;
 	std::string saveFile(const std::string &name, const cbor::Bytes &bytes) override;

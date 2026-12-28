@@ -149,6 +149,7 @@ private:
 	void cancelGifsSearch();
 	void switchToSavedGifs();
 	void refreshSavedGifs();
+	[[nodiscard]] bool shownGifRemoved() const;
 	int refreshInlineRows(const InlineCacheEntry *results, bool resultsDeleted);
 	void checkLoadMore();
 

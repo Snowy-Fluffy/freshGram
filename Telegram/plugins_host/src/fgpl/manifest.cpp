@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <string_view>
 
 namespace fgpl {
 namespace {
@@ -32,6 +33,21 @@ const auto kTopKeys = std::set<std::string>{
 		}
 	}
 	return true;
+}
+
+[[nodiscard]] bool IsAppName(std::string_view name) {
+	auto letters = std::string();
+	for (const auto ch : name) {
+		if (std::isalnum(static_cast<unsigned char>(ch))) {
+			letters.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
+		}
+	}
+	for (const auto reserved : { "telegram", "telegramdesktop", "freshgram", "freshgramdesktop", "ayugram", "ayugramdesktop" }) {
+		if (letters == reserved) {
+			return true;
+		}
+	}
+	return false;
 }
 
 [[nodiscard]] bool ValidId(const std::string &id) {
@@ -158,6 +174,9 @@ public:
 		} else if (text->size() > maxSize || (text->empty() && !allowEmpty)) {
 			error(name, "has a bad length");
 			return std::nullopt;
+		} else if (!ui::SafeText(*text, maxSize, false)) {
+			error(name, "has control or bidirectional characters");
+			return std::nullopt;
 		}
 		return *text;
 	}
@@ -220,7 +239,8 @@ public:
 			const char *key,
 			const std::string &where,
 			bool required,
-			size_t maxSize) {
+			size_t maxSize,
+			bool multiline = false) {
 		const auto value = parent.find(key);
 		const auto name = where.empty() ? std::string(key) : where + "." + key;
 		if (!value) {
@@ -233,6 +253,9 @@ public:
 		if (const auto plain = value->asText()) {
 			if (plain->empty() || plain->size() > maxSize) {
 				error(name, "has a bad length");
+				return std::nullopt;
+			} else if (!ui::SafeText(*plain, maxSize, multiline)) {
+				error(name, "has control or bidirectional characters");
 				return std::nullopt;
 			}
 			result.text["default"] = *plain;
@@ -248,7 +271,7 @@ public:
 			if ((entry.key != "default" && !ValidLanguage(entry.key))
 				|| !line
 				|| line->empty()
-				|| line->size() > maxSize) {
+				|| !ui::SafeText(*line, maxSize, multiline)) {
 				error(name, "has a bad entry '" + entry.key + "'");
 				return std::nullopt;
 			}
@@ -427,6 +450,36 @@ bool Matches(const MenuWhen &when, const MenuContext &context) {
 	return true;
 }
 
+bool MatchesEvent(const EventFilter &filter, const cbor::Value &event) {
+	const auto text = [&](const char *key) {
+		const auto value = event.find(key);
+		const auto result = value ? value->asText() : nullptr;
+		return result ? *result : std::string();
+	};
+	const auto flag = [&](const char *key) {
+		const auto value = event.find(key);
+		return value && value->asBool().value_or(false);
+	};
+	if (!filter.where.chats.empty()) {
+		const auto chat = event.find("chat");
+		const auto id = chat ? chat->asInt() : std::nullopt;
+		if (!id || !filter.where.chats.contains(*id)) {
+			return false;
+		}
+	}
+	if (!filter.where.chatTypes.empty()
+		&& !filter.where.chatTypes.contains(text("chat_type"))) {
+		return false;
+	}
+	return Matches(filter.when, MenuContext{
+		.chatType = text("chat_type"),
+		.out = flag("out"),
+		.media = text("media"),
+		.hasText = !text("text").empty(),
+		.forwarded = flag("forwarded"),
+	});
+}
+
 namespace {
 
 const std::map<std::string, const char*> &EventPermissions() {
@@ -528,19 +581,19 @@ const std::set<std::string> &HostFeatures() {
 const std::set<std::string> &KnownPermissions() {
 	static const auto known = std::set<std::string>{
 		"messages.read", "messages.read_deleted", "messages.send",
-		"messages.transform_outgoing", "media.read", "chats.list", "chat.info",
+		"messages.transform_outgoing", "media.read", "media.read_outgoing", "media.download", "chats.list", "chat.info",
 		"messages.history", "account.info", "stars.balance", "composer.draft",
 		"contacts.list", "settings.read", "folders.list", "ui.menu",
-		"ui.command", "ui.settings_page", "ui.composer_button", "ui.dialog",
-		"ui.toast", "ui.badges", "notifications", "net.https", "net.tcp", "net.udp", "net.ws", "net.local", "storage.private",
+		"ui.command", "ui.link", "ui.settings_page", "ui.composer_button", "ui.dialog",
+		"ui.toast", "ui.badges", "notifications", "notifications.suppress", "net.https", "net.tcp", "net.udp", "net.ws", "net.local", "storage.private", "storage.sql",
 		"plugins.message",
 		"fs.user_selected", "fs.folder", "clipboard", "background",
 		"messages.edit", "messages.delete", "messages.react", "users.info",
 		"chats.active", "messages.ids", "chats.activity", "users.presence",
-		"app.activity", "translate.provide", "ai.provide", "bots.inline", "chats.manage",
+		"app.activity", "translate.provide", "ai.provide", "transcribe.provide", "bots.inline", "chats.manage",
 		"stories.read", "calls.activity", "image.process",
 		"messages.transform_incoming",
-		"contacts.manage", "ghost.control", "chats.moderate",
+		"contacts.manage", "ghost.control", "chats.moderate", "folders.manage", "settings.write",
 	};
 	return known;
 }
@@ -574,6 +627,12 @@ Result<Manifest, std::vector<std::string>> ParseManifest(
 		manifest.id = *id;
 	}
 	if (const auto name = reader.localized(document, "name", "", true, 80)) {
+		for (const auto &[language, text] : name->text) {
+			if (IsAppName(text)) {
+				reader.error("name", "must not be the name of the app");
+				break;
+			}
+		}
 		manifest.name = *name;
 	}
 	if (const auto version = reader.text(document, "version", "", true, 64)) {
@@ -583,13 +642,7 @@ Result<Manifest, std::vector<std::string>> ParseManifest(
 			reader.error("version", "must be a semantic version");
 		}
 	}
-	if (const auto description = reader.localized(document, "description", "", false, 1000)) {
-		for (const auto &[language, text] : description->text) {
-			if (!ui::SafeText(text, 1000, true)) {
-				reader.error("description", "has control or bidirectional characters");
-				break;
-			}
-		}
+	if (const auto description = reader.localized(document, "description", "", false, 1000, true)) {
 		manifest.description = *description;
 	}
 	if (const auto author = reader.object(document, "author", "", false, { "name", "url", "contact" })) {
@@ -696,7 +749,7 @@ Result<Manifest, std::vector<std::string>> ParseManifest(
 	}
 
 	if (const auto activation = reader.object(document, "activation", "", false, { "on", "background" })) {
-		if (const auto list = reader.array(*activation, "on", "activation", 8)) {
+		if (const auto list = reader.array(*activation, "on", "activation", 16)) {
 			manifest.activation.clear();
 			for (const auto &item : *list) {
 				const auto name = item.asText();
@@ -704,7 +757,7 @@ Result<Manifest, std::vector<std::string>> ParseManifest(
 					|| (*name != "startup" && *name != "command" && *name != "event"
 						&& *name != "menu" && *name != "settings" && *name != "message"
 						&& *name != "timer" && *name != "translate" && *name != "ai"
-						&& *name != "toast")) {
+						&& *name != "toast" && *name != "link" && *name != "transcribe")) {
 					reader.error("activation.on", "has an unknown trigger");
 				} else {
 					manifest.activation.insert(*name);
@@ -795,8 +848,8 @@ Result<Manifest, std::vector<std::string>> ParseManifest(
 	}
 
 	if (const auto contributes = reader.object(document, "contributes", "", false, {
-			"events", "menus", "commands", "settingsPage", "outgoing", "incoming", "messages", "icons",
-			"translator", "aiProvider" })) {
+			"events", "eventFilters", "menus", "commands", "links", "settingsPage", "outgoing", "incoming", "messages", "icons",
+			"translator", "aiProvider", "transcriber" })) {
 		if (const auto icons = contributes->find("icons"); icons && !icons->asMap()) {
 			reader.error("contributes.icons", "must be an object");
 		} else if (icons) {
@@ -824,13 +877,72 @@ Result<Manifest, std::vector<std::string>> ParseManifest(
 				manifest.events.push_back(*name);
 			}
 		}
+		if (const auto filters = contributes->find("eventFilters")) {
+			if (!filters->asMap()) {
+				reader.error("contributes.eventFilters", "must be an object");
+			} else {
+				for (const auto &entry : *filters->asMap()) {
+					const auto where = std::string("contributes.eventFilters.") + entry.key;
+					if (std::find(manifest.events.begin(), manifest.events.end(), entry.key)
+						== manifest.events.end()) {
+						reader.error("contributes.eventFilters", "filters an event that is not listed in events");
+						continue;
+					} else if (!entry.value.asMap()) {
+						reader.error(where, "must be an object");
+						continue;
+					}
+					const auto messages = (entry.key.rfind("message.", 0) == 0);
+					auto allowed = std::set<std::string>{ "chats", "chat_types" };
+					if (messages) {
+						allowed.insert({ "out", "has_media", "has_text", "media", "forwarded" });
+					}
+					reader.checkKeys(entry.value, where, allowed);
+					if (!EventIsChatScoped(entry.key)) {
+						for (const auto &key : *entry.value.asMap()) {
+							reader.error(where, key.key + " does not apply to " + entry.key);
+						}
+						continue;
+					}
+					auto parsed = EventFilter();
+					const auto chats = reader.array(entry.value, "chats", where, 256);
+					for (const auto &item : chats ? *chats : cbor::Array()) {
+						const auto chat = item.asInt();
+						if (!chat || !*chat) {
+							reader.error(where + ".chats", "has a bad entry");
+						} else {
+							parsed.where.chats.insert(*chat);
+						}
+					}
+					const auto readKinds = [&](const char *key, const std::set<std::string> &known, std::set<std::string> &into) {
+						const auto list = reader.array(entry.value, key, where, 16);
+						for (const auto &kind : list ? *list : cbor::Array()) {
+							const auto text = kind.asText();
+							if (!text || !known.contains(*text)) {
+								reader.error(where + "." + key, "has an unknown entry");
+							} else {
+								into.insert(*text);
+							}
+						}
+					};
+					readKinds("chat_types", OutgoingChatTypes(), parsed.where.chatTypes);
+					if (messages) {
+						readKinds("media", MenuMediaKinds(), parsed.when.media);
+						parsed.when.out = reader.boolean(entry.value, "out", where);
+						parsed.when.hasMedia = reader.boolean(entry.value, "has_media", where);
+						parsed.when.hasText = reader.boolean(entry.value, "has_text", where);
+						parsed.when.forwarded = reader.boolean(entry.value, "forwarded", where);
+					}
+					manifest.eventFilters.emplace(entry.key, std::move(parsed));
+				}
+			}
+		}
 		const auto menus = reader.array(*contributes, "menus", "contributes", 32);
 		for (const auto &item : menus ? *menus : cbor::Array()) {
 			if (!item.asMap()) {
 				reader.error("contributes.menus", "entries must be objects");
 				continue;
 			}
-			reader.checkKeys(item, "contributes.menus", { "surface", "id", "title", "icon", "when" });
+			reader.checkKeys(item, "contributes.menus", { "surface", "id", "title", "icon", "when", "priority" });
 			auto menu = MenuItem();
 			if (const auto icon = item.find("icon")) {
 				const auto name = icon->asText();
@@ -842,6 +954,7 @@ Result<Manifest, std::vector<std::string>> ParseManifest(
 			}
 			menu.surface = reader.text(item, "surface", "contributes.menus", true, 32).value_or("");
 			menu.id = reader.text(item, "id", "contributes.menus", true, 64).value_or("");
+			menu.priority = int(reader.integer(item, "priority", "contributes.menus", -1000, 1000).value_or(0));
 			if (const auto title = reader.localized(item, "title", "contributes.menus", true, 80)) {
 				menu.title = *title;
 			}
@@ -904,6 +1017,26 @@ Result<Manifest, std::vector<std::string>> ParseManifest(
 			}
 			manifest.commands.push_back(std::move(command));
 		}
+		const auto links = reader.array(*contributes, "links", "contributes", 16);
+		for (const auto &item : links ? *links : cbor::Array()) {
+			if (!item.asMap()) {
+				reader.error("contributes.links", "entries must be objects");
+				continue;
+			}
+			reader.checkKeys(item, "contributes.links", { "path", "description" });
+			auto link = DeepLink();
+			link.path = reader.text(item, "path", "contributes.links", true, 64).value_or("");
+			for (const auto ch : link.path) {
+				if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')) {
+					reader.error("contributes.links", "bad link path");
+					break;
+				}
+			}
+			if (const auto description = reader.localized(item, "description", "contributes.links", false, 200)) {
+				link.description = *description;
+			}
+			manifest.links.push_back(std::move(link));
+		}
 		manifest.settingsPage = reader.boolean(*contributes, "settingsPage", "contributes").value_or(false);
 		if (const auto messages = reader.object(*contributes, "messages", "contributes", false, { "from" })) {
 			const auto from = reader.array(*messages, "from", "contributes.messages", 64);
@@ -939,16 +1072,28 @@ Result<Manifest, std::vector<std::string>> ParseManifest(
 			decl.name = reader.text(*provider, "name", "contributes.aiProvider", true, 40).value_or("");
 			decl.maxChars = int(reader.integer(*provider, "maxChars", "contributes.aiProvider", 64, 8192).value_or(4096));
 		}
+		if (const auto provider = reader.object(*contributes, "transcriber", "contributes", false, {
+				"name", "maxSeconds" })) {
+			auto &decl = manifest.transcriber;
+			decl.declared = true;
+			decl.name = reader.text(*provider, "name", "contributes.transcriber", true, 40).value_or("");
+			decl.maxSeconds = int(reader.integer(*provider, "maxSeconds", "contributes.transcriber", 5, 3600).value_or(300));
+		}
 		const auto readHook = [&](
 				const char *key,
 				bool &declared,
 				bool &block,
 				bool *hold,
 				OutgoingFilter &parsed,
+				int &priority,
 				bool *service = nullptr,
-				bool *media = nullptr) {
+				bool *media = nullptr,
+				bool *final = nullptr) {
 			const auto where = std::string("contributes.") + key;
-			auto allowed = std::set<std::string>{ "onFailure", "filter" };
+			auto allowed = std::set<std::string>{ "onFailure", "filter", "priority" };
+			if (final) {
+				allowed.insert("final");
+			}
 			if (hold) {
 				allowed.insert("mode");
 			}
@@ -968,6 +1113,10 @@ Result<Manifest, std::vector<std::string>> ParseManifest(
 				reader.error(where, "onFailure must be 'pass' or 'block'");
 			}
 			block = (policy == "block");
+			priority = int(reader.integer(*hook, "priority", where, -1000, 1000).value_or(0));
+			if (final) {
+				*final = reader.boolean(*hook, "final", where).value_or(false);
+			}
 			if (hold) {
 				const auto mode = reader.text(*hook, "mode", where, false, 8).value_or("swap");
 				if (mode != "swap" && mode != "hold") {
@@ -1004,8 +1153,8 @@ Result<Manifest, std::vector<std::string>> ParseManifest(
 				}
 			}
 		};
-		readHook("outgoing", manifest.outgoing.declared, manifest.outgoing.block, nullptr, manifest.outgoing.filter, nullptr, &manifest.outgoing.media);
-		readHook("incoming", manifest.incoming.declared, manifest.incoming.block, &manifest.incoming.hold, manifest.incoming.filter, &manifest.incoming.service);
+		readHook("outgoing", manifest.outgoing.declared, manifest.outgoing.block, nullptr, manifest.outgoing.filter, manifest.outgoing.priority, nullptr, &manifest.outgoing.media, &manifest.outgoing.final);
+		readHook("incoming", manifest.incoming.declared, manifest.incoming.block, &manifest.incoming.hold, manifest.incoming.filter, manifest.incoming.priority, &manifest.incoming.service);
 	}
 
 	ReadDependencies(reader, document, "dependencies", true, manifest.id, manifest.dependencies);
@@ -1099,6 +1248,9 @@ Result<Manifest, std::vector<std::string>> ParseManifest(
 	if (!manifest.commands.empty() && !hasPermission("ui.command")) {
 		reader.error("contributes.commands", "needs the ui.command permission");
 	}
+	if (!manifest.links.empty() && !hasPermission("ui.link")) {
+		reader.error("contributes.links", "needs the ui.link permission");
+	}
 	if (manifest.settingsPage && !hasPermission("ui.settings_page")) {
 		reader.error("contributes.settingsPage", "needs the ui.settings_page permission");
 	}
@@ -1110,6 +1262,11 @@ Result<Manifest, std::vector<std::string>> ParseManifest(
 	}
 	if (manifest.translator.declared && !hasPermission("translate.provide")) {
 		reader.error("contributes.translator", "needs the translate.provide permission");
+	}
+	if (manifest.transcriber.declared && !hasPermission("transcribe.provide")) {
+		reader.error("contributes.transcriber", "needs the transcribe.provide permission");
+	} else if (manifest.transcriber.declared && !hasPermission("media.read")) {
+		reader.error("contributes.transcriber", "needs the media.read permission");
 	}
 	if (manifest.aiProvider.declared && !hasPermission("ai.provide")) {
 		reader.error("contributes.aiProvider", "needs the ai.provide permission");
@@ -1191,6 +1348,61 @@ std::vector<CompatIssue> CheckCompatibility(
 		issues.push_back({ Problem::PremiumRequired, "needs a Premium account" });
 	}
 	return issues;
+}
+
+namespace {
+
+// Lowercase letters and digits only, with Cyrillic lookalikes mapped to Latin.
+[[nodiscard]] std::string LookalikeFold(std::string_view text) {
+	auto result = std::string();
+	for (auto i = size_t(0); i != text.size(); ++i) {
+		const auto byte = uint8_t(text[i]);
+		if (byte < 0x80) {
+			if (std::isalnum(byte)) {
+				result.push_back(char(std::tolower(byte)));
+			}
+		} else if (byte >= 0xC0 && byte < 0xE0 && i + 1 < text.size()) {
+			const auto code = ((byte & 0x1F) << 6) | (uint8_t(text[++i]) & 0x3F);
+			switch (code) {
+			case 0x0430: case 0x0410: result.push_back('a'); break;
+			case 0x0435: case 0x0415: result.push_back('e'); break;
+			case 0x043E: case 0x041E: result.push_back('o'); break;
+			case 0x0440: case 0x0420: result.push_back('p'); break;
+			case 0x0441: case 0x0421: result.push_back('c'); break;
+			case 0x0445: case 0x0425: result.push_back('x'); break;
+			case 0x0443: case 0x0423: result.push_back('y'); break;
+			case 0x0456: case 0x0406: result.push_back('i'); break;
+			case 0x0455: case 0x0405: result.push_back('s'); break;
+			case 0x04BB: case 0x04BA: result.push_back('h'); break;
+			}
+		}
+	}
+	return result;
+}
+
+[[nodiscard]] bool IsReservedWord(const std::string &folded) {
+	return folded.find("freshgram") != std::string::npos
+		|| folded.find("snowyfluffy") != std::string::npos;
+}
+
+} // namespace
+
+ReservedName ClaimedReservedName(const Manifest &manifest) {
+	auto label = std::string();
+	for (const auto ch : manifest.id + '.') {
+		if (ch != '.') {
+			label.push_back(ch);
+			continue;
+		}
+		const auto folded = LookalikeFold(label);
+		if (folded == "freshgram" || folded == "snowyfluffy") {
+			return ReservedName::Id;
+		}
+		label.clear();
+	}
+	return IsReservedWord(LookalikeFold(manifest.authorName))
+		? ReservedName::Author
+		: ReservedName::None;
 }
 
 } // namespace fgpl

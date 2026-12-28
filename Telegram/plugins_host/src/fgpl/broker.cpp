@@ -1,4 +1,5 @@
 #include "fgpl/broker.h"
+#include "fgpl/database.h"
 #include "fgpl/text_markup.h"
 #include "fgpl/folder.h"
 #include "fgpl/manifest.h"
@@ -46,6 +47,7 @@ constexpr auto kMaxHeaderValue = size_t(4096);
 constexpr auto kMaxToast = size_t(200);
 constexpr auto kMaxToastTitle = size_t(64);
 constexpr auto kMaxSleepMs = int64_t(60000);
+constexpr auto kPoolShare = 2;
 constexpr auto kMaxChatsScanned = size_t(5000);
 constexpr auto kSendBurst = 5.;
 constexpr auto kSendEachMs = 1000.;
@@ -54,6 +56,7 @@ constexpr auto kActionBurst = 20.;
 constexpr auto kToastEachMs = int64_t(2000);
 constexpr auto kDialogEachMs = int64_t(60000);
 constexpr auto kUserActionWindowMs = int64_t(10000);
+constexpr auto kUserActionCalls = 2;
 constexpr auto kMaxWindows = size_t(3);
 constexpr auto kMaxBadgeUsers = size_t(256);
 constexpr auto kWindowUpdateEachMs = int64_t(100);
@@ -80,9 +83,10 @@ constexpr auto kMaxTextEmoji = size_t(100);
 constexpr auto kMaxNotifyTitle = size_t(64);
 constexpr auto kMaxNotifyText = size_t(256);
 constexpr auto kNotifyEachMs = int64_t(5000);
+constexpr auto kSettingsEachMs = int64_t(5000);
 constexpr auto kResolveEachMs = int64_t(1000);
 constexpr auto kImageEachMs = int64_t(100);
-constexpr auto kMaxImageInput = size_t(16) << 20;
+constexpr auto kMaxImageInput = size_t(128) << 20;
 constexpr auto kMaxImageOutput = size_t(32) << 20;
 constexpr auto kMaxImageSide = int64_t(8192);
 constexpr auto kInlineEachMs = int64_t(1000);
@@ -117,8 +121,18 @@ constexpr auto kMaxTimerMs = int64_t(7) * 24 * 3600 * 1000;
 	return cbor::Value::FromInt(number);
 }
 
+constexpr auto kMaxSql = size_t(64) << 10;
+constexpr auto kMaxSqlParams = size_t(256);
+constexpr auto kMaxSqlValue = size_t(1) << 20;
+constexpr auto kMaxSqlRows = int64_t(5000);
+constexpr auto kMaxSqlBatch = size_t(100);
+
+constexpr auto kMaxNotifyRules = size_t(50);
+constexpr auto kMaxNotifyMatch = size_t(200);
+
 constexpr auto kMaxTranslateItems = size_t(20);
 constexpr auto kMaxAiAnswer = size_t(64) << 10;
+constexpr auto kMaxTranscript = size_t(16) << 10;
 constexpr auto kMaxTranslatedItem = size_t(32) << 10;
 constexpr auto kMaxTranslatedTotal = size_t(96) << 10;
 
@@ -654,9 +668,16 @@ void Broker::beginIncoming(bool service) {
 	_outgoingEdit = OutgoingEdit();
 }
 
-void Broker::beginOutgoing(bool media) {
+void Broker::beginOutgoing(
+		bool media,
+		int64_t chat,
+		size_t memoryBytes,
+		uint64_t send) {
 	_hook = HookKind::Outgoing;
 	_mediaHook = media;
+	_hookChat = chat;
+	_hookSend = send;
+	_hookMemoryBytes = memoryBytes;
 	_outgoingEdit = OutgoingEdit();
 }
 
@@ -769,8 +790,10 @@ cbor::Value Broker::call(const cbor::Value &request) {
 		&& *name != "time.now"
 		&& *name != "messages.set_outgoing"
 		&& *name != "messages.drop_outgoing"
+		&& *name != "messages.outgoing_file"
 		&& *name != "messages.set_incoming"
-		&& *name != "messages.hide_incoming") {
+		&& *name != "messages.hide_incoming"
+		&& *name != "messages.silence_incoming") {
 		response = api::Fail(api::error::kUnavailable, "not while changing an outgoing message");
 	} else if (*name == "time.sleep"
 		|| *name == "files.pick"
@@ -798,6 +821,7 @@ cbor::Value Broker::schedule(const std::string &op, const cbor::Value *args) {
 		|| op == "messages.drop_outgoing"
 		|| op == "messages.set_incoming"
 		|| op == "messages.hide_incoming"
+		|| op == "messages.silence_incoming"
 		|| op == "plugin.unload") {
 		return api::Fail(api::error::kInvalid, "this call cannot be awaited");
 	} else if (!_services.post || !_services.after || !_services.complete) {
@@ -842,7 +866,7 @@ cbor::Value Broker::schedule(const std::string &op, const cbor::Value *args) {
 				: self->socketCall(op, copy ? &*copy : nullptr));
 		});
 	} else {
-		_services.post([self, op, copy, finish] {
+		postShared([self, op, copy, finish] {
 			finish(self->_closed
 				? cbor::Value()
 				: self->dispatch(op, copy ? &*copy : nullptr));
@@ -851,16 +875,54 @@ cbor::Value Broker::schedule(const std::string &op, const cbor::Value *args) {
 	return api::Ok(cbor::Value::FromMap({ { "ticket", Int(ticket) } }));
 }
 
+void Broker::postShared(std::function<void()> work) {
+	{
+		const auto lock = std::scoped_lock(_poolMutex);
+		_poolQueue.push_back(std::move(work));
+	}
+	pumpShared();
+}
+
+void Broker::pumpShared() {
+	const auto self = weak_from_this().lock();
+	if (!self) {
+		return;
+	}
+	auto batch = std::vector<std::function<void()>>();
+	{
+		const auto lock = std::scoped_lock(_poolMutex);
+		while (_poolRunning < kPoolShare && !_poolQueue.empty()) {
+			++_poolRunning;
+			batch.push_back(std::move(_poolQueue.front()));
+			_poolQueue.pop_front();
+		}
+	}
+	for (auto &work : batch) {
+		_services.post([self, work = std::move(work)] {
+			work();
+			{
+				const auto lock = std::scoped_lock(self->_poolMutex);
+				--self->_poolRunning;
+			}
+			self->pumpShared();
+		});
+	}
+}
+
 void Broker::noteUserAction(std::string_view type, std::string_view window) {
 	const auto lock = std::scoped_lock(_limitsMutex);
 	// The app sends closes itself (toast timeout, refused dialog), so they are no gesture.
 	if (type != "dialog.close"
 		&& type != "window.close"
-		&& type != "toast.close") {
+		&& type != "toast.close"
+		&& type != "link.open"
+		&& type != "settings.open") {
 		_lastUserAction = _services.clockMs();
+		_userActionCalls = kUserActionCalls;
 	}
 	if (type == "dialog.close") {
 		_dialogOpen = false;
+		_lastDialog = _services.clockMs();
 	} else if (type == "window.close") {
 		_windows.erase(std::string(window));
 		_windowUpdated.erase(std::string(window));
@@ -885,6 +947,9 @@ std::optional<cbor::Value> Broker::throttle(const std::string &op) {
 		}
 		_sendTokens -= 1.;
 	} else if (op == "messages.edit"
+		|| op == "messages.set_display"
+		|| op == "folders.add_chat"
+		|| op == "folders.remove_chat"
 		|| op == "messages.delete"
 		|| op == "messages.react"
 		|| op == "chats.mark_read"
@@ -898,6 +963,11 @@ std::optional<cbor::Value> Broker::throttle(const std::string &op) {
 			return api::Fail(api::error::kLimit, "this is done too often");
 		}
 		_actionTokens -= 1.;
+	} else if (op == "settings.set") {
+		if (_lastSettings && now - _lastSettings < kSettingsEachMs) {
+			return api::Fail(api::error::kLimit, "settings are changed too often");
+		}
+		_lastSettings = now;
 	} else if (op == "ui.toast") {
 		if (_lastToast && now - _lastToast < kToastEachMs) {
 			return api::Fail(api::error::kLimit, "toasts are shown too often");
@@ -1030,6 +1100,48 @@ cbor::Value Broker::dispatch(const std::string &op, const cbor::Value *args) {
 		_outgoingEdit.drop = true;
 		_outgoingEdit.dropReason = *reason;
 		return api::Ok();
+	} else if (op == "messages.outgoing_file") {
+		if (!has("messages.transform_outgoing")) {
+			return api::Fail(api::error::kDenied, "messages.transform_outgoing");
+		} else if (!has("media.read_outgoing")) {
+			return api::Fail(api::error::kDenied, "media.read_outgoing");
+		} else if (_hook != HookKind::Outgoing || !_mediaHook) {
+			return api::Fail(api::error::kInvalid, "only while handling message.outgoing with files");
+		} else if (!_services.data) {
+			return api::Fail(api::error::kUnavailable, "data");
+		}
+		const auto index = IntArg(args, "index");
+		const auto thumbnail = BoolArg(args, "thumbnail", false);
+		if (!index || *index < 0 || !thumbnail) {
+			return api::Fail(api::error::kInvalid, "index or thumbnail");
+		} else if (_hookChat == api::kServiceChat || !chatInScope(_hookChat)) {
+			return api::Fail(api::error::kDenied, "this chat");
+		}
+		const auto info = _services.data->chat(_hookChat);
+		if (!info || info->restricted()) {
+			return api::Fail(api::error::kNotFound, "chat");
+		}
+		// The file and its copy in the plugin both have to fit its memory.
+		const auto limit = _hookMemoryBytes
+			? std::min(kMaxMedia, _hookMemoryBytes / 2)
+			: kMaxMedia;
+		const auto file = _services.data->outgoingFile(
+			_hookChat,
+			_hookSend,
+			size_t(*index),
+			*thumbnail,
+			limit);
+		if (!file) {
+			return api::Fail(api::error::kNotFound, "the file");
+		} else if (file->bytes.size() > limit) {
+			return api::Fail(api::error::kLimit, "the file is too large");
+		}
+		return api::Ok(cbor::Value::FromMap({
+			{ "kind", Text(file->kind) },
+			{ "mime", Text(file->mime) },
+			{ "name", Text(file->name) },
+			{ "data", cbor::Value::FromBytes(file->bytes) },
+		}));
 	} else if (op == "messages.set_incoming") {
 		if (!has("messages.transform_incoming")) {
 			return api::Fail(api::error::kDenied, "messages.transform_incoming");
@@ -1084,6 +1196,16 @@ cbor::Value Broker::dispatch(const std::string &op, const cbor::Value *args) {
 		}
 		_outgoingEdit.drop = true;
 		_outgoingEdit.dropReason = *reason;
+		return api::Ok();
+	} else if (op == "messages.silence_incoming") {
+		if (!has("messages.transform_incoming")) {
+			return api::Fail(api::error::kDenied, "messages.transform_incoming");
+		} else if (!has("notifications.suppress")) {
+			return api::Fail(api::error::kDenied, "notifications.suppress");
+		} else if (_hook != HookKind::Incoming) {
+			return api::Fail(api::error::kInvalid, "only while handling message.incoming");
+		}
+		_outgoingEdit.silence = true;
 		return api::Ok();
 	} else if (op == "translate.reply") {
 		if (!has("translate.provide")) {
@@ -1151,6 +1273,24 @@ cbor::Value Broker::dispatch(const std::string &op, const cbor::Value *args) {
 			}
 		}
 		const auto refused = _services.aiReply(*ticket, std::move(answer), std::move(marked), *error);
+		return Done(refused, "no such request");
+	} else if (op == "transcribe.reply") {
+		if (!has("transcribe.provide")) {
+			return api::Fail(api::error::kDenied, "transcribe.provide");
+		} else if (!_services.transcribeReply) {
+			return api::Fail(api::error::kUnavailable, "the transcriber");
+		}
+		const auto ticket = IntArg(args, "ticket");
+		const auto error = Arg(args, "error")
+			? TextArg(args, "error", 200)
+			: std::optional<std::string>(std::string());
+		const auto text = Arg(args, "text")
+			? TextArg(args, "text", kMaxTranscript)
+			: std::optional<std::string>(std::string());
+		if (!ticket || !error || !text || (error->empty() && text->empty())) {
+			return api::Fail(api::error::kInvalid, "ticket, text or error");
+		}
+		const auto refused = _services.transcribeReply(*ticket, *text, *error);
 		return Done(refused, "no such request");
 	} else if (op == "plugins.send" || op == "plugins.peers") {
 		if (!has("plugins.message")) {
@@ -1220,6 +1360,11 @@ cbor::Value Broker::dispatch(const std::string &op, const cbor::Value *args) {
 		}
 		const auto lock = std::scoped_lock(_storageMutex);
 		return storageCall(op, args);
+	} else if (op.rfind("sql.", 0) == 0) {
+		if (!has("storage.sql")) {
+			return api::Fail(api::error::kDenied, "storage.sql");
+		}
+		return sqlCall(op, args);
 	} else if (op == "ui.settings.set") {
 		if (!has("ui.settings_page")) {
 			return api::Fail(api::error::kDenied, "ui.settings_page");
@@ -1368,6 +1513,100 @@ cbor::Value Broker::storageCall(const std::string &op, const cbor::Value *args) 
 		}
 	}
 	return api::Fail(api::error::kInvalid, "unknown storage operation");
+}
+
+cbor::Value Broker::sqlCall(const std::string &op, const cbor::Value *args) {
+	const auto database = _services.database;
+	if (!database) {
+		return api::Fail(api::error::kUnavailable, "the database");
+	}
+	auto limits = SqlLimits();
+	limits.maxBytes = _grants.storageQuotaBytes;
+	limits.maxResultBytes = size_t(512) << 10;
+	if (op == "sql.usage") {
+		return api::Ok(cbor::Value::FromMap({
+			{ "used", Int(int64_t(database->usedBytes())) },
+			{ "quota", Int(int64_t(_grants.storageQuotaBytes)) },
+		}));
+	}
+	const auto parse = [](const cbor::Value &item) -> std::optional<SqlStatement> {
+		const auto sql = TextArg(&item, "sql", kMaxSql);
+		const auto list = item.find("params");
+		if (!sql || sql->empty() || (list && !list->asArray())) {
+			return std::nullopt;
+		}
+		auto statement = SqlStatement{ *sql };
+		if (list) {
+			if (list->asArray()->size() > kMaxSqlParams) {
+				return std::nullopt;
+			}
+			for (const auto &value : *list->asArray()) {
+				const auto type = value.type();
+				const auto text = value.asText();
+				const auto bytes = value.asBytes();
+				if (type == cbor::Value::Type::Array
+					|| type == cbor::Value::Type::Map
+					|| (text && text->size() > kMaxSqlValue)
+					|| (bytes && bytes->size() > kMaxSqlValue)) {
+					return std::nullopt;
+				}
+				statement.params.push_back(value);
+			}
+		}
+		return statement;
+	};
+	auto statements = std::vector<SqlStatement>();
+	if (op == "sql.run") {
+		const auto one = args ? parse(*args) : std::nullopt;
+		const auto rows = IntArg(args, "limit").value_or(1000);
+		if (!one || rows < 1 || (Arg(args, "limit") && !IntArg(args, "limit"))) {
+			return api::Fail(api::error::kInvalid, "sql, params or limit");
+		}
+		limits.maxRows = size_t(std::min<int64_t>(rows, kMaxSqlRows));
+		statements.push_back(*one);
+	} else if (op == "sql.batch") {
+		const auto list = Arg(args, "statements");
+		const auto items = list ? list->asArray() : nullptr;
+		if (!items || items->empty() || items->size() > kMaxSqlBatch) {
+			return api::Fail(api::error::kInvalid, "statements");
+		}
+		for (const auto &item : *items) {
+			const auto one = parse(item);
+			if (!one) {
+				return api::Fail(api::error::kInvalid, "a statement");
+			}
+			statements.push_back(*one);
+		}
+		limits.maxRows = 100;
+		limits.maxResultBytes = (size_t(512) << 10) / statements.size();
+	} else {
+		return api::Fail(api::error::kInvalid, "unknown sql operation");
+	}
+	const auto done = database->run(statements, limits, op == "sql.batch");
+	if (!done.ok()) {
+		return api::Fail(done.error().code, done.error().message);
+	}
+	auto answers = cbor::Array();
+	for (const auto &result : done.value()) {
+		auto columns = cbor::Array();
+		for (const auto &name : result.columns) {
+			columns.push_back(Text(name));
+		}
+		auto rows = cbor::Array();
+		for (const auto &row : result.rows) {
+			rows.push_back(cbor::Value::FromArray(row));
+		}
+		answers.push_back(cbor::Value::FromMap({
+			{ "columns", cbor::Value::FromArray(std::move(columns)) },
+			{ "rows", cbor::Value::FromArray(std::move(rows)) },
+			{ "changes", Int(result.changes) },
+			{ "last_id", Int(result.lastId) },
+			{ "truncated", cbor::Value::FromBool(result.truncated) },
+		}));
+	}
+	return api::Ok(op == "sql.batch"
+		? cbor::Value::FromArray(std::move(answers))
+		: std::move(answers.front()));
 }
 
 cbor::Value Broker::netFetch(const cbor::Value *args) {
@@ -2219,14 +2458,38 @@ cbor::Value Broker::dataAnswer(const std::string &op, const cbor::Value *args) {
 		if (!chat || chat->restricted()) {
 			return api::Fail(api::error::kNotFound, "chat");
 		} else if (op == "composer.draft") {
-			return api::Ok(Text(data->draft(*id)));
+			const auto withEntities = BoolArg(args, "entities", false);
+			if (!withEntities) {
+				return api::Fail(api::error::kInvalid, "entities");
+			} else if (!*withEntities) {
+				return api::Ok(Text(data->draft(*id)));
+			}
+			return api::Ok(cbor::Value::FromMap({
+				{ "text", Text(data->draft(*id)) },
+				{ "entities", TextEntitiesValue(data->draftEntities(*id)) },
+			}));
 		}
 		const auto text = TextArg(args, "text", kMaxMessage);
+		const auto format = FormatArg(args);
+		auto entities = Arg(args, "entities")
+			? ParseTextEntities(*Arg(args, "entities"))
+			: std::optional<std::vector<TextEntity>>(std::vector<TextEntity>());
+		if (!format || !entities) {
+			return api::Fail(api::error::kInvalid, "format or entities");
+		}
+		auto formatted = text.value_or(std::string());
+		if (text) {
+			if (const auto problem = FormatText(*format, formatted, *entities); !problem.empty()) {
+				return api::Fail(api::error::kInvalid, problem);
+			}
+		}
 		if (op == "composer.insert") {
 			if (!text || text->empty()) {
 				return api::Fail(api::error::kInvalid, "text");
 			}
-			return Done(data->composerInsert(*id, *text), "the text was not inserted");
+			return Done(
+				data->composerInsertFormatted(*id, formatted, *entities),
+				"the text was not inserted");
 		}
 		const auto replace = Arg(args, "replace");
 		if (!text || (replace && !replace->asBool())) {
@@ -2234,7 +2497,7 @@ cbor::Value Broker::dataAnswer(const std::string &op, const cbor::Value *args) {
 		} else if (!(replace && *replace->asBool()) && !data->draft(*id).empty()) {
 			return api::Fail(api::error::kInvalid, "the draft is not empty, pass replace");
 		}
-		return data->setDraft(*id, *text)
+		return data->setDraftFormatted(*id, formatted, *entities)
 			? api::Ok()
 			: api::Fail(api::error::kFailed, "the draft was not set");
 	} else if (op == "messages.send") {
@@ -2391,8 +2654,9 @@ cbor::Value Broker::dataAnswer(const std::string &op, const cbor::Value *args) {
 		const auto message = IntArg(args, "message");
 		const auto thumbnail = BoolArg(args, "thumbnail", false);
 		const auto download = BoolArg(args, "download", false);
-		if (!chat || !message || !thumbnail || !download) {
-			return api::Fail(api::error::kInvalid, "chat, message, thumbnail or download");
+		const auto progress = BoolArg(args, "progress", false);
+		if (!chat || !message || !thumbnail || !download || !progress) {
+			return api::Fail(api::error::kInvalid, "chat, message, thumbnail, download or progress");
 		} else if (*chat == api::kServiceChat || !chatInScope(*chat)) {
 			return api::Fail(api::error::kDenied, "this chat");
 		}
@@ -2402,7 +2666,27 @@ cbor::Value Broker::dataAnswer(const std::string &op, const cbor::Value *args) {
 		}
 		auto media = data->media(*chat, *message, *thumbnail, kMaxMedia);
 		if (!media && *download) {
-			auto loaded = data->downloadMedia(*chat, *message, *thumbnail, kMaxMedia);
+			if (!has("media.download")) {
+				return api::Fail(api::error::kDenied, "media.download");
+			}
+			auto report = std::function<void(uint64_t, uint64_t)>();
+			if (*progress && _services.emit) {
+				report = [=, emit = _services.emit](uint64_t done, uint64_t total) {
+					emit(cbor::Value::FromMap({
+						{ "type", Text("media.progress") },
+						{ "chat", Int(*chat) },
+						{ "message", Int(*message) },
+						{ "loaded", Int(int64_t(done)) },
+						{ "total", Int(int64_t(total)) },
+					}));
+				};
+			}
+			auto loaded = data->downloadMedia(
+				*chat,
+				*message,
+				*thumbnail,
+				kMaxMedia,
+				std::move(report));
 			if (!loaded.ok()) {
 				return api::Fail(loaded.error(), "the media was not downloaded");
 			}
@@ -2627,6 +2911,38 @@ cbor::Value Broker::actionAnswer(const std::string &op, const cbor::Value *args)
 		return Done(
 			data->edit(chat.value(), *id, formatted, *entities),
 			"the message was not edited");
+	} else if (op == "messages.set_display") {
+		if (const auto refused = need({ "messages.transform_incoming" })) {
+			return *refused;
+		}
+		const auto chat = chatArg("chat");
+		if (!chat.ok()) {
+			return chat.error();
+		}
+		const auto id = IntArg(args, "id");
+		const auto raw = Arg(args, "text");
+		const auto reset = !raw || raw->isNull();
+		const auto text = reset
+			? std::optional<std::string>()
+			: TextArg(args, "text", kMaxMessage);
+		const auto format = FormatArg(args);
+		auto entities = Arg(args, "entities")
+			? ParseTextEntities(*Arg(args, "entities"))
+			: std::optional<std::vector<TextEntity>>(std::vector<TextEntity>());
+		if (!id || *id <= 0 || !format || (!reset && (!text || text->empty()))) {
+			return api::Fail(api::error::kInvalid, "id, text or format");
+		} else if (!entities || (reset && !entities->empty())) {
+			return api::Fail(api::error::kInvalid, "entities");
+		}
+		auto formatted = text;
+		if (formatted) {
+			if (const auto problem = FormatText(*format, *formatted, *entities); !problem.empty()) {
+				return api::Fail(api::error::kInvalid, problem);
+			}
+		}
+		return Done(
+			data->setDisplay(_grants.pluginId, chat.value(), *id, formatted, *entities),
+			"the display was not changed");
 	} else if (op == "messages.edit_media") {
 		if (const auto refused = need({ "messages.edit" })) {
 			return *refused;
@@ -2973,6 +3289,49 @@ cbor::Value Broker::actionAnswer(const std::string &op, const cbor::Value *args)
 				? data->archiveChat(chat.value(), *on)
 				: data->pinChat(chat.value(), *on),
 			"the chat was not changed");
+	} else if (op == "folders.add_chat" || op == "folders.remove_chat") {
+		if (const auto refused = need({ "folders.manage" })) {
+			return *refused;
+		}
+		const auto chat = chatArg("chat");
+		const auto folder = IntArg(args, "folder");
+		if (!chat.ok()) {
+			return chat.error();
+		} else if (!folder || *folder <= 0 || *folder > INT32_MAX) {
+			return api::Fail(api::error::kInvalid, "folder");
+		}
+		return Done(
+			data->changeFolder(*folder, chat.value(), op == "folders.add_chat"),
+			"the folder was not changed");
+	} else if (op == "settings.set") {
+		if (const auto refused = need({ "settings.write" })) {
+			return *refused;
+		}
+		auto change = SettingsChange();
+		const auto map = args ? args->asMap() : nullptr;
+		for (const auto &entry : map ? *map : cbor::Map()) {
+			if (entry.key == "theme") {
+				const auto theme = entry.value.asText();
+				if (!theme || (*theme != "light" && *theme != "dark")) {
+					return api::Fail(api::error::kInvalid, "theme");
+				}
+				change.theme = *theme;
+			} else if (entry.key == "streamerMode") {
+				const auto on = entry.value.asBool();
+				if (!on) {
+					return api::Fail(api::error::kInvalid, "streamerMode");
+				}
+				change.streamerMode = *on;
+			} else {
+				return api::Fail(api::error::kInvalid, "an unknown setting");
+			}
+		}
+		if (!change.theme && !change.streamerMode) {
+			return api::Fail(api::error::kInvalid, "no setting");
+		} else if (change.streamerMode && !*change.streamerMode && !takeUserAction()) {
+			return api::Fail(api::error::kDenied, "only right after a user action");
+		}
+		return Done(data->changeSettings(change), "the settings were not changed");
 	} else if (op == "users.block" || op == "users.unblock") {
 		if (const auto refused = need({ "contacts.manage" })) {
 			return *refused;
@@ -3122,7 +3481,7 @@ cbor::Value Broker::actionAnswer(const std::string &op, const cbor::Value *args)
 			return api::Fail(api::error::kInvalid, "user");
 		} else if (*user == api::kServiceChat || *user == data->account().id) {
 			return api::Fail(api::error::kDenied, "this user");
-		} else if (!recentUserAction()) {
+		} else if (!takeUserAction()) {
 			return api::Fail(api::error::kDenied, "only right after a user action");
 		}
 		return Done(
@@ -3149,7 +3508,7 @@ cbor::Value Broker::actionAnswer(const std::string &op, const cbor::Value *args)
 		const auto enabled = Arg(args, "enabled") ? Arg(args, "enabled")->asBool() : std::nullopt;
 		if (!enabled) {
 			return api::Fail(api::error::kInvalid, "enabled");
-		} else if (!*enabled && !recentUserAction()) {
+		} else if (!*enabled && !takeUserAction()) {
 			return api::Fail(api::error::kDenied, "only right after a user action");
 		}
 		return Done(data->setGhost(*enabled), "ghost mode was not changed");
@@ -3431,10 +3790,15 @@ cbor::Value Broker::actionAnswer(const std::string &op, const cbor::Value *args)
 	return deviceAnswer(op, args);
 }
 
-bool Broker::recentUserAction() {
+bool Broker::takeUserAction() {
 	const auto lock = std::scoped_lock(_limitsMutex);
-	return _lastUserAction
+	const auto recent = _lastUserAction
+		&& _userActionCalls > 0
 		&& (_services.clockMs() - _lastUserAction < kUserActionWindowMs);
+	if (recent) {
+		--_userActionCalls;
+	}
+	return recent;
 }
 
 cbor::Value Broker::deviceAnswer(const std::string &op, const cbor::Value *args) {
@@ -3444,7 +3808,7 @@ cbor::Value Broker::deviceAnswer(const std::string &op, const cbor::Value *args)
 			return api::Fail(api::error::kDenied, permission);
 		} else if (!data) {
 			return api::Fail(api::error::kUnavailable, "data");
-		} else if (userAction && !recentUserAction()) {
+		} else if (userAction && !takeUserAction()) {
 			return api::Fail(api::error::kDenied, "only right after a user action");
 		}
 		return std::nullopt;
@@ -3460,7 +3824,55 @@ cbor::Value Broker::deviceAnswer(const std::string &op, const cbor::Value *args)
 		if (!title || !text || text->empty()) {
 			return api::Fail(api::error::kInvalid, "title or text");
 		}
-		return Done(data->notify(*title, *text), "the notification was not shown");
+		const auto attributed = title->empty()
+			? _grants.pluginId
+			: (_grants.pluginId + ": " + *title);
+		return Done(data->notify(attributed, *text), "the notification was not shown");
+	} else if (op == "notify.set_rules") {
+		if (const auto refused = need("notifications.suppress", false)) {
+			return *refused;
+		}
+		const auto list = Arg(args, "rules");
+		const auto items = list ? list->asArray() : nullptr;
+		if (!items || items->size() > kMaxNotifyRules) {
+			return api::Fail(api::error::kInvalid, "rules");
+		}
+		auto rules = std::vector<NotifyRule>();
+		for (const auto &item : *items) {
+			const auto map = item.asMap();
+			if (!map) {
+				return api::Fail(api::error::kInvalid, "a rule");
+			}
+			auto rule = NotifyRule();
+			for (const auto &entry : *map) {
+				if (entry.key == "chat" || entry.key == "sender") {
+					const auto id = entry.value.asInt();
+					if (!id || *id == 0) {
+						return api::Fail(api::error::kInvalid, entry.key);
+					}
+					(entry.key == "chat" ? rule.chat : rule.sender) = *id;
+				} else if (entry.key == "contains") {
+					const auto text = entry.value.asText();
+					if (!text || text->empty() || text->size() > kMaxNotifyMatch) {
+						return api::Fail(api::error::kInvalid, "contains");
+					}
+					rule.contains = *text;
+				} else {
+					return api::Fail(api::error::kInvalid, "a rule has an unknown key");
+				}
+			}
+			if (!rule.chat && !rule.sender && rule.contains.empty()) {
+				return api::Fail(api::error::kInvalid, "a rule needs a key");
+			} else if (_grants.chats && !rule.chat) {
+				return api::Fail(api::error::kInvalid, "a rule needs a chat");
+			} else if (rule.chat && (rule.chat == api::kServiceChat || !chatInScope(rule.chat))) {
+				return api::Fail(api::error::kDenied, "this chat");
+			}
+			rules.push_back(std::move(rule));
+		}
+		return Done(
+			data->setNotifyRules(_grants.pluginId, std::move(rules)),
+			"the rules were not set");
 	} else if (op == "clipboard.write") {
 		if (const auto refused = need("clipboard", true)) {
 			return *refused;

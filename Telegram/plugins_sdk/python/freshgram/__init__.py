@@ -14,7 +14,7 @@ from . import _channel
 from . import _cbor
 from . import _errors
 
-API_VERSION = 5
+API_VERSION = 9
 
 _output = _channel._output
 call = _channel.raw_call
@@ -96,6 +96,54 @@ class _Storage(_Namespace):
 
 def _nothing(value):
     return None
+
+
+class Rows:
+    """The answer of a statement: columns, rows of values, and what it changed."""
+
+    def __init__(self, data):
+        self.columns = data["columns"]
+        self.rows = [tuple(row) for row in data["rows"]]
+        self.changes = data["changes"]
+        self.last_id = data["last_id"]
+        self.truncated = data["truncated"]
+
+    def dicts(self):
+        return [dict(zip(self.columns, row)) for row in self.rows]
+
+    def first(self):
+        return self.rows[0] if self.rows else None
+
+    def __iter__(self):
+        return iter(self.rows)
+
+    def __len__(self):
+        return len(self.rows)
+
+
+def _statement(statement):
+    if isinstance(statement, str):
+        return {"sql": statement}
+    sql, params = statement
+    return {"sql": sql, "params": list(params)}
+
+
+class _Sql(_Namespace):
+    """A private SQLite database; needs storage.sql. One statement per call,
+    use batch to run several in one transaction. FTS5 tables are allowed."""
+
+    def run(self, sql, params=(), limit=1000):
+        return self._call("sql.run", Rows, sql=sql, params=list(params), limit=limit)
+
+    def batch(self, statements):
+        return self._call(
+            "sql.batch",
+            lambda answers: [Rows(answer) for answer in answers],
+            statements=[_statement(statement) for statement in statements],
+        )
+
+    def usage(self):
+        return self._call("sql.usage")
 
 
 class Response:
@@ -492,6 +540,17 @@ class _Messages(_Namespace):
             **({"entities": [dict(entity) for entity in entities]} if entities else {}),
             **_format(markdown))
 
+    def set_display(self, chat, message, text=None, markdown=False, entities=None):
+        """Show other text for a received message here only (messages.set_display); text=None restores it."""
+        return self._call(
+            "messages.set_display",
+            _nothing,
+            chat=chat,
+            id=_ref(message),
+            **({"text": text} if text is not None else {}),
+            **({"entities": [dict(entity) for entity in entities]} if entities else {}),
+            **_format(markdown))
+
     def edit_media(self, chat, message, data, name, caption="", kind="auto",
                    markdown=False, spoiler=False, entities=None):
         """Replace the media of a message you sent (messages.edit), up to 100 MiB.
@@ -641,12 +700,31 @@ class _SyncMessages(_Messages):
         """Hide the message being received (message.incoming only)."""
         _request("messages.hide_incoming", **_given(reason=reason))
 
+    def silence_incoming(self):
+        """Show the message being received, but without a notification or sound.
+
+        message.incoming only; needs notifications.suppress and
+        contributes.incoming. Use mode "hold" so the notification waits for the answer.
+        """
+        _request("messages.silence_incoming")
+
     def drop_outgoing(self, reason=""):
         """Do not send the message being sent (message.outgoing only).
 
         The input field stays empty. A non-empty reason is shown as a toast.
         """
         _request("messages.drop_outgoing", **_given(reason=reason))
+
+    def outgoing_file(self, index, thumbnail=False):
+        """A file of the send being made: kind, mime, name and data (message.outgoing only).
+
+        index is the position in the event's "media" list. thumbnail=True gives
+        the small preview (a JPEG) instead, when there is one. The data is up to
+        100 MiB and no more than half of the plugin's memory. Needs
+        media.read_outgoing besides messages.transform_outgoing; chats outside
+        the plugin's scope and secret chats are refused.
+        """
+        return _request("messages.outgoing_file", index=index, thumbnail=thumbnail)
 
 
 class _Bots(_Namespace):
@@ -684,7 +762,7 @@ class _Bots(_Namespace):
 
 
 class _Image(_Namespace):
-    """Pictures (image.process): the app decodes and encodes them, a PNG, a JPEG or a WebP up to 16 MiB.
+    """Pictures (image.process): the app decodes and encodes them, a PNG, a JPEG or a WebP up to 128 MiB.
 
     Each call answers {"format", "width", "height", "data"} (no data for info); format is "png",
     "jpeg" or "webp". Animated pictures are refused, and the app asks for one call every 100 ms.
@@ -784,8 +862,9 @@ class _Badges(_Namespace):
         """Show icons or mini pictures next to the name of a user (ui.badges).
 
         items is a list of up to 4 dicts {"id", "icon" or "image", "tooltip"}: icon is a
-        built-in or the plugin's own icon name, image is PNG or JPEG bytes (up to 128x128
-        and 64 KiB). An empty list removes the badges. A click comes as on_badge_click.
+        built-in or the plugin's own icon name, or "emoji:<custom emoji id>" for a custom
+        emoji that keeps its animation, image is PNG or JPEG bytes (up to 128x128 and
+        64 KiB). An empty list removes the badges. A click comes as on_badge_click.
         """
         return self._call("badges.set", _nothing, user=user, items=list(items))
 
@@ -798,6 +877,16 @@ class _Notify(_Namespace):
     def show(self, text, title=""):
         """Show a system notification (notifications), at most one in 5 seconds."""
         return self._call("notify.show", _nothing, text=text, **_given(title=title))
+
+    def set_rules(self, rules):
+        """Replaces the rules that silence notifications; needs notifications.suppress.
+
+        A rule is a dict with any of chat, sender (ids) and contains (a
+        case-insensitive piece of text); a message that matches all the keys
+        of a rule raises no notification. An empty list removes the rules, and
+        they are removed when the plugin stops.
+        """
+        return self._call("notify.set_rules", _nothing, rules=[dict(rule) for rule in rules])
 
 
 class _Clipboard(_Namespace):
@@ -901,25 +990,43 @@ class _Folders(_Namespace):
     def list(self):
         return self._call("folders.list")
 
+    def add_chat(self, folder, chat):
+        """Put a chat into a folder (folders.manage), as the user would."""
+        return self._call("folders.add_chat", _nothing, folder=folder, chat=chat)
+
+    def remove_chat(self, folder, chat):
+        return self._call("folders.remove_chat", _nothing, folder=folder, chat=chat)
+
 
 class _Settings(_Namespace):
     def read(self):
         return self._call("settings.read")
 
+    def set(self, theme=None, streamer_mode=None):
+        """Change the app theme ("light" or "dark") or the streamer mode (settings.write)."""
+        arguments = {}
+        if theme is not None:
+            arguments["theme"] = theme
+        if streamer_mode is not None:
+            arguments["streamerMode"] = streamer_mode
+        return self._call("settings.set", _nothing, **arguments)
+
 
 class _Media(_Namespace):
-    def get(self, chat, message, thumbnail=False, download=False):
+    def get(self, chat, message, thumbnail=False, download=False, progress=False):
         """The file of a message: kind, mime, name and data (up to 100 MiB).
 
         With download=True a file that is not on this device yet is downloaded
-        first (up to five minutes; prefer freshgram.aio for that).
+        first (up to five minutes; prefer freshgram.aio for that). That needs
+        the media.download permission besides media.read. With progress=True the
+        plugin gets media.progress events (see on_media_progress) while it loads.
         """
         return self._call(
             "media.get",
             chat=chat,
             message=message,
             thumbnail=thumbnail,
-            **_given(download=download))
+            **_given(download=download, progress=progress))
 
     def list(self, chat, kind="any", limit=20, before=0):
         """Messages with media, newest first: photo, video, photo_video, file,
@@ -950,18 +1057,40 @@ class _Ghost(_Namespace):
 
 
 class _Composer(_Namespace):
-    def draft(self, chat):
-        return self._call("composer.draft", chat=chat)
+    def draft(self, chat, entities=False):
+        """The draft text; with entities=True a dict {"text", "entities"} instead."""
+        return self._call("composer.draft", chat=chat, **_given(entities=entities))
 
-    def set_draft(self, chat, text):
-        return self._call("composer.set_draft", _nothing, chat=chat, text=text)
+    def set_draft(self, chat, text, replace=False, markdown=False, entities=None):
+        """Set the draft; a non-empty draft is kept unless replace=True.
 
-    def insert(self, chat, text):
-        """Insert text into the draft at its saved cursor, or at the end (composer.draft)."""
-        return self._call("composer.insert", _nothing, chat=chat, text=text)
+        markdown and entities format the text as in messages.send().
+        """
+        return self._call(
+            "composer.set_draft",
+            _nothing,
+            chat=chat,
+            text=text,
+            **_given(replace=replace),
+            **_format(markdown),
+            **_entities(entities))
+
+    def insert(self, chat, text, markdown=False, entities=None):
+        """Insert text into the draft at its saved cursor, or at the end (composer.draft).
+
+        markdown and entities format the text as in messages.send().
+        """
+        return self._call(
+            "composer.insert",
+            _nothing,
+            chat=chat,
+            text=text,
+            **_format(markdown),
+            **_entities(entities))
 
 
 storage = _Storage(_sync_call)
+sql = _Sql(_sync_call)
 net = _Net(_sync_call)
 ui = _Ui(_sync_call)
 chats = _Chats(_sync_call)
@@ -1053,6 +1182,22 @@ def on_command(name):
             if event.get("name") == name:
                 return function(event)
         _event_handlers.append(("command", wrapper))
+        return function
+    return register
+
+
+def on_link(path=None):
+    """A tg://plugin/<plugin id>/<path>?<query> link was opened.
+
+    Declare the paths in contributes.links and ask for ui.link. The event has
+    path and query (a dict of strings); anything may open such a link, so
+    treat both as untrusted input.
+    """
+    def register(function):
+        def wrapper(event):
+            if path is None or event.get("path") == path:
+                return function(event)
+        _event_handlers.append(("link.open", wrapper))
         return function
     return register
 
@@ -1238,6 +1383,53 @@ def on_ai(function=None, markdown=False):
     return register(function) if function is not None else register
 
 
+def on_transcribe(function=None):
+    """Make the plugin a speech recognizer (transcribe.provide, contributes.transcriber).
+
+    The function gets one dict: "chat", "message" (the voice message or round
+    video to recognize), "duration" in seconds (0 when unknown) and "video".
+    Fetch the audio with media.get(chat, message, download=True), which needs
+    media.read and media.download. Return the text, or a coroutine of it, and
+    raise an exception to answer with an error. A plugin whose manifest lists
+    activation triggers needs "transcribe" among them.
+    """
+    def register(handler):
+        def wrapper(event):
+            ticket = event["ticket"]
+
+            def reply(text=None, error=None):
+                if error is None and text is None:
+                    error = "no text"
+                if error is not None:
+                    _request("transcribe.reply", ticket=ticket, error=(str(error)[:200] or "failed"))
+                else:
+                    _request("transcribe.reply", ticket=ticket, text=str(text) or " ")
+
+            request = {key: value for key, value in event.items() if key not in ("type", "ticket")}
+            try:
+                result = handler(request)
+            except Exception as error:
+                _log_exception()
+                reply(error=error)
+                return
+
+            if isinstance(result, _types.CoroutineType):
+                async def finish():
+                    try:
+                        text = await result
+                    except Exception as error:
+                        _log_exception()
+                        reply(error=error)
+                        return
+                    reply(text)
+                _aio.spawn(finish())
+            else:
+                reply(result)
+        _event_handlers.append(("transcribe.request", wrapper))
+        return handler
+    return register(function) if function is not None else register
+
+
 def on_toast(action_id=None):
     """Run when the button of a toast shown by ui.toast(..., action=...) is pressed.
 
@@ -1341,6 +1533,15 @@ def on_user_status(function):
     that a user hides, bots and your own are not reported.
     """
     _event_handlers.append(("user.status", function))
+    return function
+
+
+def on_media_progress(function):
+    """Run while media.get(download=True, progress=True) loads a file.
+
+    The event has chat, message, loaded and total (bytes; total is 0 while unknown).
+    """
+    _event_handlers.append(("media.progress", function))
     return function
 
 

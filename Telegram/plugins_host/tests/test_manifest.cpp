@@ -148,6 +148,11 @@ void TestRejections() {
 	ExpectError("not an object", [](auto &d) { d = Int(1); }, "must be an object");
 	ExpectError("unknown key", [](auto &d) { Set(d, "surprise", Int(1)); }, "unknown key 'surprise'");
 	ExpectError("typo", [](auto &d) { Set(d, "permisions", Int(1)); }, "unknown key");
+	ExpectError("app name", [](auto &d) { Set(d, "name", Text("Telegram")); }, "name of the app");
+	ExpectError("app name spaced", [](auto &d) { Set(d, "name", Text(" fresh Gram ")); }, "name of the app");
+	ExpectError("app name localized", [](auto &d) {
+		Set(d, "name", cbor::Value::FromMap({ { "default", Text("Tools") }, { "ru", Text("AyuGram") } }));
+	}, "name of the app");
 	ExpectError("schema", [](auto &d) { Set(d, "schema", Int(2)); }, "schema");
 	ExpectError("no schema", [](auto &d) { Remove(d, "schema"); }, "schema");
 	ExpectError("no id", [](auto &d) { Remove(d, "id"); }, "id");
@@ -292,6 +297,16 @@ void TestRejections() {
 			cbor::Value::FromMap({ { "name", Text("tr") } }),
 		}));
 	}, "ui.command");
+	ExpectError("link without permission", [](auto &d) {
+		Set(d, "contributes.links", cbor::Value::FromArray({
+			cbor::Value::FromMap({ { "path", Text("stats") } }),
+		}));
+	}, "ui.link");
+	ExpectError("bad link path", [](auto &d) {
+		Set(d, "contributes.links", cbor::Value::FromArray({
+			cbor::Value::FromMap({ { "path", Text("a/b") } }),
+		}));
+	}, "bad link path");
 	ExpectError("settings page without permission", [](auto &d) {
 		Set(d, "contributes.settingsPage", cbor::Value::FromBool(true));
 	}, "ui.settings_page");
@@ -422,6 +437,12 @@ void TestStorageExport() {
 	ExpectError("description control", [](auto &d) {
 		Set(d, "description", Text("bad \x01 text"));
 	}, "description");
+	ExpectError("name bidi", [](auto &d) {
+		Set(d, "name", Text("Safe \xE2\x80\xAE" "txet"));
+	}, "name");
+	ExpectError("author newline", [](auto &d) {
+		Set(d, "author.name", Text("a\nb"));
+	}, "author.name");
 }
 
 void TestTranslatorManifest() {
@@ -495,6 +516,42 @@ void TestAiProviderManifest() {
 	}
 	CHECK(HostFeatures().contains("ai.provide"));
 	CHECK(PermissionDanger("ai.provide") == Danger::High);
+}
+
+void TestTranscriberManifest() {
+	const auto withTranscriber = [](cbor::Value decl, bool permission = true) {
+		return [=](cbor::Value &d) {
+			if (permission) {
+				Set(d, "permissions.optional", cbor::Value::FromArray({
+					cbor::Value::FromMap({ { "id", Text("transcribe.provide") }, { "reason", Text("x") } }),
+					cbor::Value::FromMap({ { "id", Text("media.read") }, { "reason", Text("x") } }),
+				}));
+			}
+			Set(d, "contributes.transcriber", decl);
+		};
+	};
+	ExpectError("transcriber permission", withTranscriber(cbor::Value::FromMap({
+		{ "name", Text("P") } }), false), "transcribe.provide");
+	ExpectError("transcriber media", [](auto &d) {
+		Set(d, "permissions.optional", cbor::Value::FromArray({
+			cbor::Value::FromMap({ { "id", Text("transcribe.provide") }, { "reason", Text("x") } }),
+		}));
+		Set(d, "contributes.transcriber", cbor::Value::FromMap({ { "name", Text("P") } }));
+	}, "media.read");
+	ExpectError("transcriber name", withTranscriber(cbor::Value::FromMap({})), "name");
+	ExpectError("transcriber limit", withTranscriber(cbor::Value::FromMap({
+		{ "name", Text("P") }, { "maxSeconds", Int(1) } })), "maxSeconds");
+	auto document = ValidDocument();
+	withTranscriber(cbor::Value::FromMap({ { "name", Text("Whisper") }, { "maxSeconds", Int(120) } }))(document);
+	const auto parsed = Parse(document);
+	CHECK(parsed.ok());
+	if (parsed.ok()) {
+		const auto &decl = parsed.value().transcriber;
+		CHECK(decl.declared && decl.name == "Whisper" && decl.maxSeconds == 120);
+		CHECK(parsed.value().activation.contains("transcribe"));
+	}
+	CHECK(HostFeatures().contains("transcribe.provide"));
+	CHECK(PermissionDanger("transcribe.provide") == Danger::High);
 }
 
 void TestMenuConditions() {
@@ -600,6 +657,26 @@ void TestLocalPorts() {
 	CHECK(grants.permissions.contains("net.local") && grants.localPorts == ports);
 	CHECK(MakeGrants(parsed.value(), { {}, std::nullopt }).localPorts.empty());
 	CHECK(HostFeatures().contains("net.local"));
+
+	const auto version = [&](cbor::Value list) {
+		auto other = ValidDocument();
+		withPorts(std::move(list))(other);
+		return Parse(other).value();
+	};
+	const auto widened = [&](cbor::Value before, cbor::Value after) {
+		const auto added = NewRequests(version(std::move(before)), version(std::move(after)));
+		return std::ranges::find(added, "net.local:ports") != added.end();
+	};
+	const auto list = [](std::initializer_list<cbor::Value> items) {
+		return cbor::Value::FromArray(cbor::Array(items));
+	};
+	CHECK(widened(list({ Int(8080) }), list({ Text("1-65535") })));
+	CHECK(widened(list({ Int(8080) }), list({ Int(8080), Int(8081) })));
+	CHECK(widened(list({ Text("9000-9100") }), list({ Text("8999-9100") })));
+	CHECK(!widened(list({ Text("1-65535") }), list({ Int(8080) })));
+	CHECK(!widened(list({ Int(8080), Text("9000-9100") }), list({ Text("9010-9020"), Int(8080) })));
+	CHECK(!widened(list({ Text("9000-9050"), Text("9051-9100") }), list({ Text("9000-9100") })));
+	CHECK(!widened(list({ Int(8080) }), list({ Int(8080) })));
 }
 
 void TestFolderPermission() {
@@ -752,6 +829,90 @@ void TestOutgoingFilter() {
 	CHECK(!Parse(document).ok());
 }
 
+void TestPrioritiesAndEventFilters() {
+	const auto permit = [](cbor::Value &d, std::initializer_list<const char*> ids) {
+		auto list = cbor::Array();
+		for (const auto id : ids) {
+			list.push_back(cbor::Value::FromMap({ { "id", Text(id) }, { "reason", Text("x") } }));
+		}
+		Set(d, "permissions.optional", cbor::Value::FromArray(std::move(list)));
+	};
+	auto document = ValidDocument();
+	permit(document, { "messages.transform_outgoing", "messages.transform_incoming" });
+	Set(document, "contributes.outgoing.priority", Int(50));
+	Set(document, "contributes.outgoing.final", cbor::Value::FromBool(true));
+	Set(document, "contributes.incoming.priority", Int(-3));
+	const auto parsed = Parse(document);
+	CHECK(parsed.ok());
+	if (parsed.ok()) {
+		CHECK(parsed.value().outgoing.priority == 50 && parsed.value().outgoing.final);
+		CHECK(parsed.value().incoming.priority == -3);
+	}
+	Set(document, "contributes.outgoing.priority", Int(5000));
+	CHECK(!Parse(document).ok());
+	Set(document, "contributes.outgoing.priority", Int(1));
+	Set(document, "contributes.incoming.final", cbor::Value::FromBool(true));
+	CHECK(!Parse(document).ok());
+
+	auto menus = ValidDocument();
+	Set(menus, "permissions.optional", cbor::Value::FromArray({
+		cbor::Value::FromMap({ { "id", Text("ui.menu") }, { "reason", Text("x") } }),
+	}));
+	Set(menus, "contributes.menus", cbor::Value::FromArray({
+		cbor::Value::FromMap({
+			{ "surface", Text("message") }, { "id", Text("a") }, { "title", Text("A") }, { "priority", Int(7) },
+		}),
+	}));
+	const auto withMenu = Parse(menus);
+	CHECK(withMenu.ok() && withMenu.value().menus.size() == 1 && withMenu.value().menus[0].priority == 7);
+
+	auto filtered = ValidDocument();
+	permit(filtered, { "chats.activity" });
+	Set(filtered, "contributes.events", Array({ "message.new", "chat.typing" }));
+	Set(filtered, "contributes.eventFilters", cbor::Value::FromMap({
+		{ "message.new", cbor::Value::FromMap({
+			{ "chat_types", Array({ "group" }) },
+			{ "out", cbor::Value::FromBool(false) },
+			{ "media", Array({ "photo" }) },
+		}) },
+		{ "chat.typing", cbor::Value::FromMap({ { "chats", cbor::Value::FromArray({ Int(5) }) } }) },
+	}));
+	const auto withFilters = Parse(filtered);
+	CHECK(withFilters.ok());
+	if (withFilters.ok()) {
+		const auto &filters = withFilters.value().eventFilters;
+		CHECK(filters.size() == 2);
+		const auto message = [](const char *chatType, bool out, const char *media) {
+			return cbor::Value::FromMap({
+				{ "type", Text("message.new") },
+				{ "chat", Int(1) },
+				{ "chat_type", Text(chatType) },
+				{ "out", cbor::Value::FromBool(out) },
+				{ "media", Text(media) },
+			});
+		};
+		const auto &filter = filters.at("message.new");
+		CHECK(MatchesEvent(filter, message("group", false, "photo")));
+		CHECK(!MatchesEvent(filter, message("user", false, "photo")));
+		CHECK(!MatchesEvent(filter, message("group", true, "photo")));
+		CHECK(!MatchesEvent(filter, message("group", false, "video")));
+		const auto typing = [](int64_t chat) {
+			return cbor::Value::FromMap({ { "type", Text("chat.typing") }, { "chat", Int(chat) } });
+		};
+		CHECK(MatchesEvent(filters.at("chat.typing"), typing(5)));
+		CHECK(!MatchesEvent(filters.at("chat.typing"), typing(6)));
+	}
+	auto bad = filtered;
+	Set(bad, "contributes.eventFilters", cbor::Value::FromMap({
+		{ "chat.typing", cbor::Value::FromMap({ { "out", cbor::Value::FromBool(true) } }) },
+	}));
+	CHECK(!Parse(bad).ok());
+	Set(bad, "contributes.eventFilters", cbor::Value::FromMap({
+		{ "story.new", cbor::Value::FromMap({ { "chats", cbor::Value::FromArray({ Int(5) }) } }) },
+	}));
+	CHECK(!Parse(bad).ok());
+}
+
 void TestSignedTextIgnoresTheSignature() {
 	auto document = ValidDocument();
 	const auto before = SignedText(document);
@@ -810,12 +971,14 @@ int main() {
 	TestSignedTextIgnoresTheSignature();
 	TestIcons();
 	TestOutgoingFilter();
+	TestPrioritiesAndEventFilters();
 	TestIncomingHook();
 	TestLocalPorts();
 	TestFolderPermission();
 	TestMenuConditions();
 	TestTranslatorManifest();
 	TestAiProviderManifest();
+	TestTranscriberManifest();
 	TestStorageExport();
 	return Failures() ? 1 : 0;
 }

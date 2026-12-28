@@ -746,7 +746,7 @@ void AyuSettings::validate() {
 	validateEnum(_showAddFilterInContextMenu, defaults._showAddFilterInContextMenu);
 
 	validateEnum(_translationProvider, defaults._translationProvider, 5);
-	validateEnum(_transcriptionProvider, defaults._transcriptionProvider, 1);
+	validateEnum(_transcriptionProvider, defaults._transcriptionProvider, 2);
 	if (((_translationProvider.current() == TranslationProvider::Native)
 			&& !Platform::IsTranslateProviderAvailable())
 		|| ((_translationProvider.current() == TranslationProvider::Local)
@@ -1573,6 +1573,18 @@ void AyuSettings::setSendClearMetadata(bool val) {
 	save();
 }
 
+void AyuSettings::setSendRandomizeFilename(bool val) {
+	if (_sendRandomizeFilename.current() == val) return;
+	_sendRandomizeFilename = val;
+	save();
+}
+
+void AyuSettings::setSendHideWithSpoiler(bool val) {
+	if (_sendHideWithSpoiler.current() == val) return;
+	_sendHideWithSpoiler = val;
+	save();
+}
+
 void AyuSettings::setLockScreenAccent(uint32 val) {
 	if (_lockScreenAccent.current() == val) return;
 	_lockScreenAccent = val;
@@ -1909,6 +1921,14 @@ void AyuSettings::setTranslationPlugin(const QString &id) {
 	save();
 }
 
+void AyuSettings::setTranscriptionPlugin(const QString &id) {
+	if (_transcriptionPlugin.current() != id) {
+		_transcriptionPlugin = id;
+	}
+	setTranscriptionProvider(TranscriptionProvider::Plugin);
+	save();
+}
+
 void AyuSettings::setAiPlugin(const QString &id) {
 	if (_aiPlugin.current() == id) {
 		return;
@@ -1947,6 +1967,17 @@ void AyuSettings::setPluginMenuState(
 	if (_pluginMenuHidden == hidden && _pluginMenuOrder == order) return;
 	_pluginMenuHidden = std::move(hidden);
 	_pluginMenuOrder = std::move(order);
+	save();
+}
+
+void AyuSettings::setPluginPublisher(const std::string &publisher, std::string name) {
+	if (name.empty()) {
+		if (!_pluginPublishers.erase(publisher)) return;
+	} else {
+		auto &stored = _pluginPublishers[publisher];
+		if (stored == name) return;
+		stored = std::move(name);
+	}
 	save();
 }
 
@@ -2144,6 +2175,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"showTranslateButtonInMessageField", s._showTranslateButtonInMessageField.current()},
 		{"translateComposeTo", s._translateComposeTo.current()},
 		{"translationPlugin", s._translationPlugin.current()},
+		{"transcriptionPlugin", s._transcriptionPlugin.current()},
 		{"aiPlugin", s._aiPlugin.current()},
 		{"autoTranslateOutgoing", s._autoTranslateOutgoing.current()},
 		{"showAiEditorButtonInMessageField", s._showAiEditorButtonInMessageField.current()},
@@ -2180,6 +2212,8 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"lockScreenSubmitText", s._lockScreenSubmitText.current()},
 		{"lockScreenAccent", s._lockScreenAccent.current()},
 		{"sendClearMetadata", s._sendClearMetadata.current()},
+		{"sendRandomizeFilename", s._sendRandomizeFilename.current()},
+		{"sendHideWithSpoiler", s._sendHideWithSpoiler.current()},
 		{"lockOnSystemLock", s._lockOnSystemLock.current()},
 		{"lockOnMinimize", s._lockOnMinimize.current()},
 		{"hideFromCapture", s._hideFromCapture.current()},
@@ -2192,9 +2226,9 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"showSReadToggleInDrawer", s._showSReadToggleInDrawer.current()},
 		{"showNightModeToggleInDrawer", s._showNightModeToggleInDrawer.current()},
 		{"showGhostToggleInDrawer", s._showGhostToggleInDrawer.current()},
-		{"showStreamerToggleInDrawer", s._showStreamerToggleInDrawer.current()},
+		{"streamerToggleInDrawer", s._showStreamerToggleInDrawer.current()},
 		{"showGhostToggleInTray", s._showGhostToggleInTray.current()},
-		{"showStreamerToggleInTray", s._showStreamerToggleInTray.current()},
+		{"streamerToggleInTray", s._showStreamerToggleInTray.current()},
 		{"monoFont", s._monoFont.current()},
 		{"hideNotificationCounters", s._hideNotificationCounters.current()},
 		{"hideNotificationBadge", s._hideNotificationBadge.current()},
@@ -2234,6 +2268,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"pluginsEnabled", s._pluginsEnabled.current()},
 		{"pluginMenuHidden", s._pluginMenuHidden},
 		{"pluginMenuOrder", s._pluginMenuOrder},
+		{"pluginPublishers", s._pluginPublishers},
 		{"pluginsRuntimeAutoUpdate", s._pluginsRuntimeAutoUpdate.current()},
 		{"pluginsBlockHttps", s._pluginsBlockHttps.current()},
 		{"pluginsBlockTcp", s._pluginsBlockTcp.current()},
@@ -2355,6 +2390,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._showTranslateButtonInMessageField = j.value("showTranslateButtonInMessageField", defaults._showTranslateButtonInMessageField.current());
 	s._translateComposeTo = j.value("translateComposeTo", defaults._translateComposeTo.current());
 	s._translationPlugin = j.value("translationPlugin", defaults._translationPlugin.current());
+	s._transcriptionPlugin = j.value("transcriptionPlugin", defaults._transcriptionPlugin.current());
 	s._aiPlugin = j.value("aiPlugin", defaults._aiPlugin.current());
 	s._autoTranslateOutgoing = j.value("autoTranslateOutgoing", defaults._autoTranslateOutgoing.current());
 	s._showAiEditorButtonInMessageField = j.value("showAiEditorButtonInMessageField", defaults._showAiEditorButtonInMessageField.current());
@@ -2391,6 +2427,8 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._lockScreenSubmitText = j.value("lockScreenSubmitText", defaults._lockScreenSubmitText.current());
 	s._lockScreenAccent = j.value("lockScreenAccent", defaults._lockScreenAccent.current());
 	s._sendClearMetadata = j.value("sendClearMetadata", defaults._sendClearMetadata.current());
+	s._sendRandomizeFilename = j.value("sendRandomizeFilename", defaults._sendRandomizeFilename.current());
+	s._sendHideWithSpoiler = j.value("sendHideWithSpoiler", defaults._sendHideWithSpoiler.current());
 	s._lockOnSystemLock = j.value("lockOnSystemLock", defaults._lockOnSystemLock.current());
 	s._lockOnMinimize = j.value("lockOnMinimize", defaults._lockOnMinimize.current());
 	s._hideFromCapture = j.value("hideFromCapture", defaults._hideFromCapture.current());
@@ -2403,9 +2441,16 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._showSReadToggleInDrawer = j.value("showSReadToggleInDrawer", defaults._showSReadToggleInDrawer.current());
 	s._showNightModeToggleInDrawer = j.value("showNightModeToggleInDrawer", defaults._showNightModeToggleInDrawer.current());
 	s._showGhostToggleInDrawer = j.value("showGhostToggleInDrawer", defaults._showGhostToggleInDrawer.current());
-	s._showStreamerToggleInDrawer = j.value("showStreamerToggleInDrawer", defaults._showStreamerToggleInDrawer.current());
+	// WHY: Linux had no switches for these items and always showed them,
+	// so its old keys hold a value nobody chose; other systems keep theirs.
+	const auto readLegacyKeys = !AyuSettings::kStreamerTogglesShown;
+	s._showStreamerToggleInDrawer = j.value("streamerToggleInDrawer", readLegacyKeys
+		? j.value("showStreamerToggleInDrawer", defaults._showStreamerToggleInDrawer.current())
+		: defaults._showStreamerToggleInDrawer.current());
 	s._showGhostToggleInTray = j.value("showGhostToggleInTray", defaults._showGhostToggleInTray.current());
-	s._showStreamerToggleInTray = j.value("showStreamerToggleInTray", defaults._showStreamerToggleInTray.current());
+	s._showStreamerToggleInTray = j.value("streamerToggleInTray", readLegacyKeys
+		? j.value("showStreamerToggleInTray", defaults._showStreamerToggleInTray.current())
+		: defaults._showStreamerToggleInTray.current());
 	s._monoFont = j.value("monoFont", defaults._monoFont.current());
 	s._hideNotificationCounters = j.value("hideNotificationCounters", defaults._hideNotificationCounters.current());
 	s._hideNotificationBadge = j.value("hideNotificationBadge", defaults._hideNotificationBadge.current());
@@ -2445,6 +2490,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._pluginsEnabled = j.value("pluginsEnabled", defaults._pluginsEnabled.current());
 	s._pluginMenuHidden = j.value("pluginMenuHidden", defaults._pluginMenuHidden);
 	s._pluginMenuOrder = j.value("pluginMenuOrder", defaults._pluginMenuOrder);
+	s._pluginPublishers = j.value("pluginPublishers", defaults._pluginPublishers);
 	s._pluginsRuntimeAutoUpdate = j.value("pluginsRuntimeAutoUpdate", defaults._pluginsRuntimeAutoUpdate.current());
 	s._pluginsBlockHttps = j.value("pluginsBlockHttps", defaults._pluginsBlockHttps.current());
 	s._pluginsBlockTcp = j.value("pluginsBlockTcp", defaults._pluginsBlockTcp.current());

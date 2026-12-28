@@ -22,6 +22,7 @@ namespace fgpl {
 class DataProvider;
 struct TextEntity;
 struct IncomingInfo;
+struct NotifyRule;
 } // namespace fgpl
 
 namespace FreshPlugins {
@@ -33,7 +34,19 @@ void ReleaseData();
 
 [[nodiscard]] bool IsHiddenByPlugin(not_null<const HistoryItem*> item);
 void SetHiddenByPlugin(not_null<HistoryItem*> item, bool hidden, bool pending);
-void ForgetHiddenByPlugin(FullMsgId id);
+// A silenced message stays visible, only its notification and sound are skipped.
+[[nodiscard]] bool IsSilencedByPlugin(not_null<const HistoryItem*> item);
+void SetSilencedByPlugin(not_null<const HistoryItem*> item, bool silenced);
+void ForgetHiddenByPlugin(not_null<const HistoryItem*> item);
+void SetDisplayedByPlugin(
+	not_null<const HistoryItem*> item,
+	const std::string &plugin,
+	bool displayed);
+void ClearPluginDisplays(const std::string &plugin, const std::string &account);
+void SetPluginNotifyRules(
+	const std::string &plugin,
+	const std::string &account,
+	std::vector<fgpl::NotifyRule> rules);
 void ReleasePendingHidden();
 
 #ifdef FRESHGRAM_PLUGINS

@@ -484,6 +484,14 @@ static int fg_set_outgoing_silent(int silent) {
 	return fg_send(&w, 0);
 }
 
+/* Show the message being received without a notification or sound
+ * (message.incoming only; needs notifications.suppress). */
+static int fg_silence_incoming(void) {
+	fg_writer w;
+	fg_begin(&w, "messages.silence_incoming", 0);
+	return fg_send(&w, 0);
+}
+
 /* Do not send the message being sent; a non-empty reason is shown as a toast. */
 static int fg_drop_outgoing(const char *reason) {
 	fg_writer w;
@@ -494,6 +502,19 @@ static int fg_drop_outgoing(const char *reason) {
 		fg_w_text(&w, reason);
 	}
 	return fg_send(&w, 0);
+}
+
+/* A file of the send being made (message.outgoing only; needs media.read_outgoing).
+   index is the position in the event's media list. The result is a map with
+   kind, mime, name and data. */
+static int fg_outgoing_file(fg_i64 index, int thumbnail, fg_value *result) {
+	fg_writer w;
+	fg_begin(&w, "messages.outgoing_file", 2);
+	fg_w_text(&w, "index");
+	fg_w_int(&w, index);
+	fg_w_text(&w, "thumbnail");
+	fg_w_bool(&w, thumbnail);
+	return fg_send(&w, result);
 }
 
 static int fg_socket_connect(const char *op, const char *host, fg_i64 port, int tls, fg_i64 *id) {
@@ -793,6 +814,20 @@ static int fg_edit_text(fg_i64 chat, fg_i64 message, const char *text) {
 	fg_w_int(&w, message);
 	fg_w_text(&w, "text");
 	fg_w_text(&w, text);
+	return fg_send(&w, 0);
+}
+
+static int fg_set_display(fg_i64 chat, fg_i64 message, const char *text) {
+	fg_writer w;
+	fg_begin(&w, "messages.set_display", text ? 3 : 2);
+	fg_w_text(&w, "chat");
+	fg_w_int(&w, chat);
+	fg_w_text(&w, "id");
+	fg_w_int(&w, message);
+	if (text) {
+		fg_w_text(&w, "text");
+		fg_w_text(&w, text);
+	}
 	return fg_send(&w, 0);
 }
 

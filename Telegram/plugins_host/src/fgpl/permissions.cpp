@@ -8,9 +8,11 @@ namespace {
 const auto kReadingPermissions = std::set<std::string>{
 	"messages.read", "messages.read_deleted", "messages.history", "chats.list",
 	"chat.info", "account.info", "contacts.list", "composer.draft", "media.read",
+	"media.read_outgoing",
 	"folders.list", "settings.read", "stars.balance", "users.info", "chats.active",
-	"chats.activity", "users.presence", "app.activity", "translate.provide", "ai.provide",
-	"stories.read", "calls.activity",
+	"chats.activity", "users.presence", "app.activity", "translate.provide", "ai.provide", "transcribe.provide",
+	"stories.read", "calls.activity", "messages.transform_incoming",
+	"messages.transform_outgoing",
 };
 
 [[nodiscard]] bool Has(
@@ -23,14 +25,34 @@ const auto kHighPermissions = std::set<std::string>{
 	"messages.send", "messages.transform_outgoing", "messages.read_deleted",
 	"net.tcp", "net.udp", "net.local", "background", "fs.user_selected", "fs.folder", "clipboard",
 	"messages.edit", "messages.delete", "ghost.control", "messages.transform_incoming",
-	"chats.moderate", "ai.provide",
+	"chats.moderate", "ai.provide", "transcribe.provide", "media.read_outgoing", "settings.write",
 };
 
 const auto kLowPermissions = std::set<std::string>{
-	"storage.private", "settings.read", "ui.menu", "ui.command",
+	"storage.private", "storage.sql", "settings.read", "ui.menu", "ui.command", "ui.link",
 	"ui.settings_page", "ui.composer_button", "ui.dialog", "ui.toast", "ui.badges",
 	"notifications", "messages.ids",
 };
+
+[[nodiscard]] bool PortsCovered(
+		const std::vector<std::pair<int, int>> &allowed,
+		const std::vector<std::pair<int, int>> &wanted) {
+	for (const auto &[low, high] : wanted) {
+		for (auto port = low; port <= high;) {
+			auto reach = port - 1;
+			for (const auto &[from, till] : allowed) {
+				if (from <= port && port <= till) {
+					reach = std::max(reach, till);
+				}
+			}
+			if (reach < port) {
+				return false;
+			}
+			port = reach + 1;
+		}
+	}
+	return true;
+}
 
 } // namespace
 
@@ -130,6 +152,9 @@ std::vector<RiskNote> RiskNotes(const std::set<std::string> &granted) {
 	if (Has(granted, "ai.provide")) {
 		notes.push_back({ Risk::AiProvider, "receives the text you ask it to rewrite" });
 	}
+	if (Has(granted, "transcribe.provide")) {
+		notes.push_back({ Risk::TranscribeProvider, "is asked to transcribe voice messages you pick and can read them with its media access" });
+	}
 	if (Has(granted, "fs.folder")) {
 		notes.push_back({ Risk::Folder, "can use the files in the folder you chose" });
 		if (network) {
@@ -170,6 +195,10 @@ std::vector<std::string> NewRequests(
 			&& old->mode != "write"
 			&& request.mode == "write") {
 			result.push_back("fs.folder:write");
+		}
+		if (request.id == "net.local"
+			&& !PortsCovered(old->ports, request.ports)) {
+			result.push_back("net.local:ports");
 		}
 	}
 	return result;

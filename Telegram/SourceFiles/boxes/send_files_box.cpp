@@ -86,6 +86,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ayu/ayu_settings.h"
 #include "ayu/features/translator/compose_translate.h"
+#include "ayu/utils/random_filename.h"
 #include "ayu/utils/strip_metadata.h"
 #include "base/unixtime.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -883,11 +884,6 @@ Fn<SendMenu::Details()> SendFilesBox::prepareSendMenuDetails(
 				&Ui::PreparedFile::ttlSeconds)) {
 			result.type = SendMenu::Type::SilentOnly;
 		}
-		result.spoiler = !hasSpoilerMenu()
-			? SendMenu::SpoilerState::None
-			: allWithSpoilers()
-			? SendMenu::SpoilerState::Enabled
-			: SendMenu::SpoilerState::Possible;
 		const auto way = _sendWay.current();
 		const auto canMoveCaption = canMoveCaptionInCurrentSendWay()
 			&& HasSendText(_caption);
@@ -917,8 +913,6 @@ auto SendFilesBox::prepareSendMenuCallback()
 		case Type::CaptionUp: _invertCaption = true; break;
 		case Type::PhotoQualityOn: setSendLargePhotos(true); break;
 		case Type::PhotoQualityOff: setSendLargePhotos(false); break;
-		case Type::SpoilerOn: toggleSpoilers(true); break;
-		case Type::SpoilerOff: toggleSpoilers(false); break;
 		case Type::ChangePrice: changePrice(); break;
 		default:
 			SendMenu::DefaultCallback(
@@ -1377,9 +1371,17 @@ bool SendFilesBox::hasSendMenu(const MenuDetails &details) const {
 		|| details.price.has_value();
 }
 
-bool SendFilesBox::hasSpoilerMenu() const {
-	return !hasPrice()
-		&& _list.hasSpoilerMenu(_sendWay.current().sendImagesAsPhotos());
+bool SendFilesBox::hasSpoilerOption() const {
+	if (hasPrice()) {
+		return false;
+	}
+	const auto compress = _sendWay.current().sendImagesAsPhotos();
+	const auto isPhotoOrVideo = [](const Ui::PreparedFile &file) {
+		return file.type == Ui::PreparedFile::Type::Photo
+			|| file.type == Ui::PreparedFile::Type::Video;
+	};
+	return _list.hasSpoilerMenu(compress)
+		|| (compress && ranges::any_of(_list.files, isPhotoOrVideo));
 }
 
 bool SendFilesBox::hasSendLargePhotosOption() const {
@@ -1420,11 +1422,6 @@ void SendFilesBox::applyBlockChanges() {
 	}
 }
 
-bool SendFilesBox::allWithSpoilers() {
-	applyBlockChanges();
-	return ranges::all_of(_list.files, &Ui::PreparedFile::spoiler);
-}
-
 void SendFilesBox::toggleSpoilers(bool enabled) {
 	for (auto &file : _list.files) {
 		file.spoiler = enabled;
@@ -1432,6 +1429,17 @@ void SendFilesBox::toggleSpoilers(bool enabled) {
 	for (auto &block : _blocks) {
 		block.toggleSpoilers(enabled);
 	}
+}
+
+bool SendFilesBox::allWithSpoilers() const {
+	const auto isPhotoOrVideo = [](const Ui::PreparedFile &file) {
+		return file.type == Ui::PreparedFile::Type::Photo
+			|| file.type == Ui::PreparedFile::Type::Video;
+	};
+	return ranges::any_of(_list.files, isPhotoOrVideo)
+		&& ranges::all_of(_list.files, [&](const Ui::PreparedFile &file) {
+			return file.spoiler || !isPhotoOrVideo(file);
+		});
 }
 
 void SendFilesBox::setSendLargePhotos(bool enabled) {
@@ -1454,7 +1462,8 @@ void SendFilesBox::changePrice() {
 			_whenReadySend = nullptr;
 		}
 		_price = price;
-		refreshPriceTag();
+		refreshControls();
+		captionResized();
 	}));
 }
 
@@ -1473,11 +1482,12 @@ void SendFilesBox::refreshPriceTag() {
 	}
 	const auto resetSpoilers = priced || _priceTag;
 	if (resetSpoilers) {
+		const auto restore = !priced && _hideWithSpoiler->checked();
 		for (auto &file : _list.files) {
-			file.spoiler = false;
+			file.spoiler = restore;
 		}
 		for (auto &block : _blocks) {
-			block.toggleSpoilers(priced);
+			block.toggleSpoilers(priced || restore);
 		}
 	}
 	if (!priced) {
@@ -1829,7 +1839,9 @@ void SendFilesBox::pushBlock(int from, int till) {
 				return;
 			}
 			refreshAllAfterChanges(from, [&] {
+				const auto spoiler = _list.files[index].spoiler;
 				_list.files[index] = std::move(list.files.front());
+				_list.files[index].spoiler = spoiler;
 			});
 		};
 		const auto checkSlowmode = [=](const Ui::PreparedList &list) {
@@ -2330,6 +2342,9 @@ void SendFilesBox::refreshControls(bool initial) {
 	refreshPriceTag();
 	refreshTitleText();
 	updateSendWayControls();
+	if (hasSpoilerOption()) {
+		_hideWithSpoiler->setChecked(allWithSpoilers());
+	}
 	updateCaptionVisibility();
 }
 
@@ -2365,6 +2380,38 @@ void SendFilesBox::setupSendWayControls() {
 		clearFirst,
 		_st.files.checkbox,
 		_st.files.check);
+
+	const auto randomizeFirst = AyuSettings::getInstance(
+		).sendRandomizeFilename();
+	_randomizeFilename.create(
+		this,
+		tr::fresh_RandomizeFilename(tr::now),
+		randomizeFirst,
+		_st.files.checkbox,
+		_st.files.check);
+
+	const auto spoilerSaved
+		= AyuSettings::getInstance().sendHideWithSpoiler();
+	if (spoilerSaved) {
+		for (auto &file : _list.files) {
+			file.spoiler = true;
+		}
+	}
+	const auto spoilerFirst = spoilerSaved || allWithSpoilers();
+	_hideWithSpoiler.create(
+		this,
+		tr::lng_context_spoiler_effect(tr::now),
+		spoilerFirst,
+		_st.files.checkbox,
+		_st.files.check);
+	_hideWithSpoiler->checkedChanges(
+	) | rpl::on_next([=](bool checked) {
+		// WHY: the box also follows the per-file menu, so syncing it back
+		// to a mixed state must not overwrite the choice of each file.
+		if (checked != allWithSpoilers()) {
+			toggleSpoilers(checked);
+		}
+	}, lifetime());
 
 	_sendWay.changes(
 	) | rpl::on_next([=](SendFilesWay value) {
@@ -2414,12 +2461,21 @@ void SendFilesBox::setupSendWayControls() {
 	rpl::combine(
 		_groupFiles->checkedValue(),
 		_sendImagesAsPhotos->checkedValue(),
-		_clearMetadata->checkedValue()
-	) | rpl::on_next([=](bool groupFiles, bool asDocuments, bool clear) {
+		_clearMetadata->checkedValue(),
+		_randomizeFilename->checkedValue(),
+		_hideWithSpoiler->checkedValue()
+	) | rpl::on_next([=](
+			bool groupFiles,
+			bool asDocuments,
+			bool clear,
+			bool randomize,
+			bool spoiler) {
 		_wayRemember->setVisible(
 			(groupFiles != groupFilesFirst)
 				|| ((!asDocuments) != asPhotosFirst)
-				|| (clear != clearFirst));
+				|| (clear != clearFirst)
+				|| (randomize != randomizeFirst)
+				|| (spoiler != spoilerFirst));
 		captionResized();
 	}, lifetime());
 
@@ -2459,6 +2515,10 @@ void SendFilesBox::updateSendWayControls() {
 		? tr::lng_send_as_documents(tr::now)
 		: tr::lng_send_as_documents_one(tr::now));
 	_clearMetadata->setVisible(hasClearableMetadata());
+	_randomizeFilename->setVisible(FreshFilename::CanRandomize(
+		_list,
+		_sendWay.current().sendImagesAsPhotos()));
+	_hideWithSpoiler->setVisible(hasSpoilerOption());
 
 	_hintLabel->setVisible(
 		_show->session().settings().photoEditorHintShown()
@@ -2898,6 +2958,9 @@ void SendFilesBox::addPreparedAsyncFile(Ui::PreparedFile &&file) {
 void SendFilesBox::addFile(Ui::PreparedFile &&file) {
 	// canBeSentInSlowmode checks for non empty filesToProcess.
 	auto saved = base::take(_list.filesToProcess);
+	if (_hideWithSpoiler && _hideWithSpoiler->checked()) {
+		file.spoiler = true;
+	}
 	_list.files.push_back(std::move(file));
 	const auto lastOk = [&] {
 		auto way = _sendWay.current();
@@ -2948,10 +3011,12 @@ void SendFilesBox::updateBoxSize() {
 		footerHeight += st::boxPhotoCaptionSkip + _caption->height();
 	}
 	footerHeight += _replyHeaderHeight.current();
-	const auto pairs = std::array<std::pair<RpWidget*, int>, 5>{ {
+	const auto pairs = std::array<std::pair<RpWidget*, int>, 7>{ {
 		{ _groupFiles.data(), st::boxPhotoCompressedSkip },
 		{ _sendImagesAsPhotos.data(), st::boxPhotoCompressedSkip },
 		{ _clearMetadata.data(), st::boxPhotoCompressedSkip },
+		{ _randomizeFilename.data(), st::boxPhotoCompressedSkip },
+		{ _hideWithSpoiler.data(), st::boxPhotoCompressedSkip },
 		{ _wayRemember.data(), st::boxPhotoCompressedSkip },
 		{ _hintLabel.data(), st::editMediaLabelMargins.top() },
 	} };
@@ -3042,11 +3107,13 @@ void SendFilesBox::updateControlsGeometry() {
 			_translateButton->raise();
 		}
 	}
-	const auto pairs = std::array<std::pair<RpWidget*, int>, 5>{ {
+	const auto pairs = std::array<std::pair<RpWidget*, int>, 7>{ {
 		{ _hintLabel.data(), st::editMediaLabelMargins.top() },
 		{ _groupFiles.data(), st::boxPhotoCompressedSkip },
 		{ _sendImagesAsPhotos.data(), st::boxPhotoCompressedSkip },
 		{ _clearMetadata.data(), st::boxPhotoCompressedSkip },
+		{ _randomizeFilename.data(), st::boxPhotoCompressedSkip },
+		{ _hideWithSpoiler.data(), st::boxPhotoCompressedSkip },
 		{ _wayRemember.data(), st::boxPhotoCompressedSkip },
 	} };
 	for (const auto &pair : ranges::views::reverse(pairs)) {
@@ -3119,6 +3186,14 @@ void SendFilesBox::saveSendWaySettings(bool rememberAll) {
 	if (rememberAll && !_clearMetadata->isHidden()) {
 		AyuSettings::getInstance().setSendClearMetadata(
 			_clearMetadata->checked());
+	}
+	if (rememberAll && !_randomizeFilename->isHidden()) {
+		AyuSettings::getInstance().setSendRandomizeFilename(
+			_randomizeFilename->checked());
+	}
+	if (rememberAll && !_hideWithSpoiler->isHidden()) {
+		AyuSettings::getInstance().setSendHideWithSpoiler(
+			_hideWithSpoiler->checked());
 	}
 }
 
@@ -3534,6 +3609,10 @@ void SendFilesBox::send(
 		const auto animated = (_limits & SendFilesAllow::Gifs)
 			|| (_limits & SendFilesAllow::Videos);
 		Storage::ApplyModifications(_list, animated);
+		if (!_randomizeFilename->isHidden()
+			&& _randomizeFilename->checked()) {
+			FreshFilename::Randomize(_list);
+		}
 		saveSendWaySettings(_wayRemember && _wayRemember->checked());
 		options.fromStickerSet = !_caption->isHidden()
 			&& ChatHelpers::HasEmojiFromPack(_caption.data());
