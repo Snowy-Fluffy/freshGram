@@ -375,6 +375,7 @@ void Cache::finish() {
 			dst += dstPerLine;
 		}
 	}
+	_images = {};
 }
 
 PaintFrameResult Cache::paintCurrentFrame(
@@ -502,7 +503,7 @@ void Renderer::frameReady(
 	}
 	if (const auto count = generator->count()) {
 		if (!_cache.frames()) {
-			_cache.reserve(std::max(count, kMaxFrames));
+			_cache.reserve(std::min(count, kMaxFrames));
 		}
 	}
 	const auto current = _cache.currentFrame();
