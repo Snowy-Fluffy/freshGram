@@ -1,8 +1,8 @@
 # Wasmtime C API release assets: <name> <sha256>. Every download is checked against this file.
-# The release is https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/<name>
-wasmtime-v50.0.1-x86_64-linux-c-api.tar.xz e2c0c26e1aef52f82f0b9918ad6f34cc30f4b557aee3e261cb127a9462be8f4d
-wasmtime-v50.0.1-aarch64-linux-c-api.tar.xz 1a36140a016a9cc098f02a37bb0cc7be6451032861ba70049127928d2f31ef84
-wasmtime-v50.0.1-x86_64-windows-c-api.zip 8b461d9dc12b076d0414b1023433bbb2dc08d3b1c0f0a156853ede35f0147802
-wasmtime-v50.0.1-aarch64-windows-c-api.zip 84580636d4896df45d6a21d8c60ad9cf702d3934c6c70d98d49c21eba0470253
-wasmtime-v50.0.1-x86_64-macos-c-api.tar.xz b6d436cba5c0964785c6ff7c9b5a743131555a0227b4f742185c4fb520c502c5
-wasmtime-v50.0.1-aarch64-macos-c-api.tar.xz a49327ca596fae51cd92e230265132112bb7896c5a24e4d58cd05b56612e26bb
+# The release is https://github.com/bytecodealliance/wasmtime/releases/download/v52.0.1/<name>
+wasmtime-v52.0.1-x86_64-linux-c-api.tar.xz a700878350b2bd6ac51396504acb7c5ef89817dd8e72f9e8a7be5888396c65e2
+wasmtime-v52.0.1-aarch64-linux-c-api.tar.xz 5d4362d027f65428c39c2b79fd1f59c757770efdff33dacd6e419c56efad6bc3
+wasmtime-v52.0.1-x86_64-windows-c-api.zip 18fea985003c81a45cbd63d705d0009f53ec01675dce560dc8701db0ff020c02
+wasmtime-v52.0.1-aarch64-windows-c-api.zip 9d9ec846d20109cb2c9dd39a209fce16bb98991b063673d831b8b83e093d7c66
+wasmtime-v52.0.1-x86_64-macos-c-api.tar.xz e62ccab87aa7276cb3acd9e295fb00eee9e29ad1f4f53e1d117af6a6f47e3e89
+wasmtime-v52.0.1-aarch64-macos-c-api.tar.xz 225fea0c00601820a3e6a61a6cc1ad7556c48c4aaab18058901470aaf2524fbf
