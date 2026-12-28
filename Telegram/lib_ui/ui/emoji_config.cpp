@@ -437,17 +437,30 @@ void UniversalImages::draw(
 }
 
 Fn<QImage()> SourceSpriteLoader(int index) {
-	const auto id = CurrentSetId();
-	const auto folder = SpriteFolder(id);
-	const auto size = SpriteSize(index);
-	return [=] {
-		auto image = (ValidateConfig(id, folder) == ConfigResult::Good)
-			? LoadSprite(folder, index, size)
-			: QImage();
-		return (image.isNull() && id)
-			? LoadSprite(SpriteFolder(0), index, size)
-			: image;
+	return [=, id = CurrentSetId()] {
+		return LoadSourceSprite(id, index);
 	};
+}
+
+QImage LoadSourceSprite(int setId, int index) {
+	const auto folder = SpriteFolder(setId);
+	const auto size = SpriteSize(index);
+	auto image = (ValidateConfig(setId, folder) == ConfigResult::Good)
+		? LoadSprite(folder, index, size)
+		: QImage();
+	return (image.isNull() && setId)
+		? LoadSprite(SpriteFolder(0), index, size)
+		: image;
+}
+
+void DrawFromSourceSprite(
+		QPainter &p,
+		const QImage &sprite,
+		EmojiPtr emoji,
+		int size,
+		int x,
+		int y) {
+	DrawFromSprite(p, sprite, emoji, size, x, y);
 }
 
 QRect SourceSpriteRect(EmojiPtr emoji) {

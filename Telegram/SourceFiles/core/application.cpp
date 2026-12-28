@@ -396,9 +396,7 @@ void Application::run() {
 	Ui::PreloadTextSpoilerMask(_lifetime);
 	SetupSyntaxHighlighting();
 	startShortcuts();
-	emojiImages().start(
-		settings().largeEmoji(),
-		settings().largeEmojiChanges());
+	emojiImages().start();
 	startSystemDarkModeViewer();
 	Media::Player::start(_audio.get());
 	Media::Encode::ClearStaleTempFiles();

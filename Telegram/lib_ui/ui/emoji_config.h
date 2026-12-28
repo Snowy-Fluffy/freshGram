@@ -155,6 +155,17 @@ const QPixmap &SinglePixmap(EmojiPtr emoji, int fontHeight);
 void Draw(QPainter &p, EmojiPtr emoji, int size, int x, int y);
 
 [[nodiscard]] Fn<QImage()> SourceSpriteLoader(int index);
+
+// These two are thread safe.
+[[nodiscard]] QImage LoadSourceSprite(int setId, int index);
+void DrawFromSourceSprite(
+	QPainter &p,
+	const QImage &sprite,
+	EmojiPtr emoji,
+	int size,
+	int x,
+	int y);
+
 [[nodiscard]] QRect SourceSpriteRect(EmojiPtr emoji);
 
 class UniversalImages {
