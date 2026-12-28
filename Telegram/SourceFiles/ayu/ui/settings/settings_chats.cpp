@@ -13,10 +13,12 @@
 #include "ayu/ui/settings/ayu_builder.h"
 #include "ayu/ui/settings/settings_ayu_utils.h"
 #include "ayu/ui/settings/settings_main.h"
+#include "core/application.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
 #include "spellcheck/spellcheck_types.h"
 #include "ui/boxes/choose_language_box.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/layers/generic_box.h"
 #include "styles/style_ayu_icons.h"
 #include "styles/style_menu_icons.h"
@@ -36,6 +38,112 @@ namespace {
 struct PreviewState {
 	MessagePreview *widget = nullptr;
 };
+
+[[nodiscard]] rpl::variable<bool> &HiddenContentRestart() {
+	static auto result = rpl::variable<bool>(false);
+	return result;
+}
+
+void AskHiddenContentRestart(not_null<Window::SessionController*> controller) {
+	if (HiddenContentRestart().current()) {
+		return;
+	}
+	HiddenContentRestart() = true;
+	crl::on_main(controller, [=] {
+		controller->show(Ui::MakeConfirmBox({
+			.text = tr::fresh_HiddenContentRestart(),
+			.confirmed = [] { Core::Restart(); },
+			.confirmText = tr::lng_settings_restart_now(),
+			.cancelText = tr::lng_settings_restart_later(),
+		}));
+	});
+}
+
+void BuildHiddenContent(SectionBuilder &builder, AyuSectionBuilder &ayu) {
+	const auto controller = builder.controller();
+	const auto add = [&](
+			const QString &id,
+			rpl::producer<QString> title,
+			bool (AyuSettings::*getter)() const,
+			void (AyuSettings::*setter)(bool)) {
+		ayu.addToggle({
+			.id = id,
+			.title = std::move(title),
+			.getter = [=] { return (AyuSettings::getInstance().*getter)(); },
+			.setter = [=](bool enabled) {
+				(AyuSettings::getInstance().*setter)(enabled);
+				AskHiddenContentRestart(controller);
+			},
+		});
+	};
+	builder.addSubsectionTitle(tr::fresh_HiddenContent());
+
+	add(
+		u"ayu/hideMedia"_q,
+		tr::fresh_HideMedia(),
+		&AyuSettings::hideMedia,
+		&AyuSettings::setHideMedia);
+	add(
+		u"ayu/hideStickers"_q,
+		tr::fresh_HideStickers(),
+		&AyuSettings::hideStickers,
+		&AyuSettings::setHideStickers);
+	add(
+		u"ayu/hideHtmlWidgets"_q,
+		tr::fresh_HideHtmlWidgets(),
+		&AyuSettings::hideHtmlWidgets,
+		&AyuSettings::setHideHtmlWidgets);
+	add(
+		u"ayu/hideMarkdownContent"_q,
+		tr::fresh_HideMarkdownContent(),
+		&AyuSettings::hideMarkdownContent,
+		&AyuSettings::setHideMarkdownContent);
+	add(
+		u"ayu/hideCustomEmoji"_q,
+		tr::fresh_HideCustomEmoji(),
+		&AyuSettings::hideCustomEmoji,
+		&AyuSettings::setHideCustomEmoji);
+	add(
+		u"ayu/hideAvatars"_q,
+		tr::fresh_HideAvatars(),
+		&AyuSettings::hideAvatars,
+		&AyuSettings::setHideAvatars);
+	add(
+		u"ayu/hideChatWallpapers"_q,
+		tr::fresh_HideChatWallpapers(),
+		&AyuSettings::hideChatWallpapers,
+		&AyuSettings::setHideChatWallpapers);
+	add(
+		u"ayu/hideAudio"_q,
+		tr::fresh_HideAudio(),
+		&AyuSettings::hideAudio,
+		&AyuSettings::setHideAudio);
+	add(
+		u"ayu/hideMiniApps"_q,
+		tr::fresh_HideMiniApps(),
+		&AyuSettings::hideMiniApps,
+		&AyuSettings::setHideMiniApps);
+	add(
+		u"ayu/hideInstantView"_q,
+		tr::fresh_HideInstantView(),
+		&AyuSettings::hideInstantView,
+		&AyuSettings::setHideInstantView);
+	add(
+		u"ayu/hideCodeHighlighting"_q,
+		tr::fresh_HideCodeHighlighting(),
+		&AyuSettings::hideCodeHighlighting,
+		&AyuSettings::setHideCodeHighlighting);
+	builder.addButton({
+		.title = tr::fresh_HiddenContentRestartButton(),
+		.st = &st::settingsButtonNoIcon,
+		.onClick = [] { Core::Restart(); },
+		.shown = HiddenContentRestart().value(),
+	});
+
+	builder.addSkip();
+	builder.addDividerText(tr::fresh_HiddenContentAbout());
+	builder.addSkip();
+}
 
 void BuildStickersAndEmoji(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	builder.addSubsectionTitle(tr::lng_settings_stickers_emoji());
@@ -332,6 +440,31 @@ void BuildGestures(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	builder.addSubsectionTitle(tr::fresh_GesturesHeader());
 
 	ayu.addSettingToggle({
+		.id = u"ayu/smoothScroll"_q,
+		.title = tr::ayu_SmoothScroll(),
+		.getter = &AyuSettings::smoothScroll,
+		.setter = &AyuSettings::setSmoothScroll,
+	});
+	builder.scope([&] {
+		constexpr auto kMinDuration = 100;
+		constexpr auto kStep = 50;
+		ayu.addSlider({
+			.id = u"ayu/smoothScrollDuration"_q,
+			.title = tr::fresh_SmoothScrollDuration(),
+			.steps = 17,
+			.current = (AyuSettings::getInstance().smoothScrollDuration()
+				- kMinDuration) / kStep,
+			.indexToValue = [](int index) { return index; },
+			.onFinalChanged = [=](int index) {
+				AyuSettings::getInstance().setSmoothScrollDuration(
+					kMinDuration + index * kStep);
+			},
+			.formatLabel = [=](int index) {
+				return QString::number(kMinDuration + index * kStep);
+			},
+		});
+	}, AyuSettings::getInstance().smoothScrollValue());
+	ayu.addSettingToggle({
 		.id = u"ayu/invertSwipeGestures"_q,
 		.title = tr::fresh_InvertSwipeGestures(),
 		.getter = &AyuSettings::invertSwipeGestures,
@@ -555,6 +688,7 @@ const auto kMeta = BuildHelper({
 	const auto previewState = std::make_shared<PreviewState>();
 
 	builder.addSkip();
+	BuildHiddenContent(builder, ayu);
 	BuildStickersAndEmoji(builder, ayu);
 	BuildGroupsAndChannels(builder, ayu);
 	BuildMarks(builder, ayu, previewState);

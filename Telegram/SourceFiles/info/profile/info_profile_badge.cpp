@@ -8,22 +8,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_badge.h"
 
 #include "ayu/features/streamer_mode/streamer_mode.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_changes.h"
 #include "data/data_emoji_statuses.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
-#include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "info/profile/info_profile_values.h"
 #include "info/profile/info_profile_emoji_status_panel.h"
+#include "info/profile/info_profile_values.h"
 #include "lang/lang_keys.h"
-#include "ui/widgets/buttons.h"
-#include "ui/painter.h"
-#include "ui/power_saving.h"
-#include "ui/text/text_custom_emoji.h"
 #include "main/main_session.h"
+#include "ui/text/text_custom_emoji.h"
+#include "ui/widgets/buttons.h"
+#include "ui/power_saving.h"
+
 #include "styles/style_info.h"
 
+#include <QtGui/QPainter>
 
 namespace Info::Profile {
 namespace {
@@ -152,12 +152,12 @@ void Badge::setContent(Content content) {
 				};
 				if (!_emojiStatusPanel
 					|| !_emojiStatusPanel->paintBadgeFrame(check)) {
-					Painter p(check);
+					auto p = QPainter(check);
 					_emojiStatus->paint(p, args);
 				}
 			}
 			if (icon) {
-				auto p = Painter(check);
+				auto p = QPainter(check);
 				if (_overrideSt && !iconForeground) {
 					icon->paint(
 						p,
@@ -198,7 +198,7 @@ void Badge::setContent(Content content) {
 			size.height() + 2 * skip);
 		_view->paintRequest(
 		) | rpl::on_next([=, badge = _view.data()]{
-			Painter p(badge);
+			auto p = QPainter(badge);
 			Ui::DrawTextBadge(
 				type,
 				p,
@@ -281,7 +281,7 @@ rpl::producer<Badge::Content> BadgeContentForPeer(not_null<PeerData*> peer) {
 	const auto statusOnlyForPremium = peer->isUser();
 	return rpl::combine(
 		BadgeValue(peer),
-		EmojiStatusIdValue(peer),
+		ShownEmojiStatusIdValue(peer),
 		AyuFeatures::StreamerMode::spoilersActiveValue()
 	) | rpl::map([=](
 			BadgeType badge,

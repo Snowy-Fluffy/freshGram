@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
-#include "info/profile/info_profile_music_button.h"
 #include "info/saved/info_saved_music_widget.h"
 #include "ui/text/format_song_document_name.h"
 #include "ui/widgets/buttons.h"
@@ -24,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang_auto.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/ui/components/saved_music.h"
+#include "ayu/ui/fagram/fagram_cards.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "data/data_document.h"
 #include "styles/style_menu_icons.h"
@@ -34,12 +34,11 @@ namespace Info::Saved {
 
 namespace {
 
-[[nodiscard]] Profile::MusicButtonData DocumentMusicButtonData(
+[[nodiscard]] Profile::AyuMusicButtonData DocumentMusicButtonData(
 		not_null<DocumentData*> document, not_null<HistoryItem*> message) {
 	const auto name = Ui::Text::FormatSongNameFor(document);
 
 	return {
-		.name = name,
 		.title = name.composedName().title,
 		.performer = name.composedName().performer,
 		.msgId = message->fullId(),
@@ -96,6 +95,7 @@ rpl::producer<bool> SetupSavedMusic(
 							window->showSection(Info::Saved::MakeMusic(peer));
 						})));
 
+				FA::Ui::SkipCard(musicButton->entity());
 				musicButton->hide(anim::type::instant);
 				musicButton->ease = anim::easeOutCubic;
 				musicButton->setDuration(250);

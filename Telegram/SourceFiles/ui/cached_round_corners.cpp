@@ -6,15 +6,17 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/cached_round_corners.h"
+
 #include "ui/chat/chat_style.h"
+#include "ui/image/image_prepare.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
-#include "ui/image/image_prepare.h"
+
 #include "styles/style_chat.h"
-#include "styles/style_layers.h"
-#include "styles/style_overview.h"
-#include "styles/style_media_view.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_layers.h"
+#include "styles/style_media_view.h"
+#include "styles/style_overview.h"
 
 namespace Ui {
 namespace {
@@ -25,7 +27,12 @@ std::vector<CornersPixmaps> Corners;
 QImage CornersMaskLarge[4], CornersMaskSmall[4];
 rpl::lifetime PaletteChangedLifetime;
 
-std::array<std::array<QImage, 4>, kCachedCornerRadiusCount> CachedMasks;
+// Never destroyed: a video decoding thread may still read them at quit.
+auto &CachedMasks = *new std::array<
+	std::array<QImage, 4>,
+	kCachedCornerRadiusCount>();
+// Node-based: video decoding threads keep pointers to these masks.
+auto &CachedMasksByRadius = *new std::map<int, std::array<QImage, 4>>();
 
 [[nodiscard]] std::array<QImage, 4> PrepareCorners(int32 radius, const QBrush &brush, const style::color *shadow = nullptr) {
 	if (radius <= 0) {
@@ -36,7 +43,7 @@ std::array<std::array<QImage, 4>, kCachedCornerRadiusCount> CachedMasks;
 	rect.fill(Qt::transparent);
 	{
 		auto p = QPainter(&rect);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setCompositionMode(QPainter::CompositionMode_Source);
 		p.setPen(Qt::NoPen);
@@ -283,6 +290,16 @@ CornersPixmaps PrepareInvertedCornerPixmaps(int radius, style::color bg) {
 			CachedCornerRadiusValue(CachedCornerRadius(index)));
 	}
 	return CachedMasks[index];
+}
+
+const std::array<QImage, 4> &CachedCornersMasks(int radius) {
+	auto i = CachedMasksByRadius.find(radius);
+	if (i == end(CachedMasksByRadius)) {
+		i = CachedMasksByRadius.emplace(
+			radius,
+			Images::CornersMask(radius)).first;
+	}
+	return i->second;
 }
 
 } // namespace Ui

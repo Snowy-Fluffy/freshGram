@@ -23,7 +23,6 @@ https://github.com/fagramdesktop/fadesktop/blob/dev/LEGAL
 namespace FA::Ui {
 namespace {
 
-// The badges and the toggle animation read the row geometry from the style.
 [[nodiscard]] const style::SettingsButton &NavDrawerStyle(
 		const style::SettingsButton &st) {
 	static auto cache = base::flat_map<
@@ -85,7 +84,7 @@ int NavDrawerButton::IconLeft() {
 }
 
 void NavDrawerButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	QPainter p(this);
 	const auto outerw = width();
 	const auto outerh = height();
 
@@ -167,7 +166,7 @@ not_null<::Ui::RpWidget*> AddNavDrawerDivider(
 	divider->resize(divider->width(), st::lineWidth);
 	divider->paintRequest(
 	) | rpl::on_next([divider] {
-		Painter p(divider);
+		QPainter p(divider);
 		p.fillRect(divider->rect(), st::shadowFg);
 	}, divider->lifetime());
 	return divider;

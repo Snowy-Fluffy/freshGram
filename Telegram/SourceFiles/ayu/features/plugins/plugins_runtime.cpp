@@ -178,7 +178,7 @@ void Fail(State &state, const QString &error) {
 }
 
 [[nodiscard]] MTP::WeakInstance *Mtp(State &state) {
-	const auto session = Core::App().activeAccount().maybeSession();
+	const auto session = Core::App().maybePrimarySession();
 	if (!session) {
 		state.mtp = nullptr;
 		return nullptr;
@@ -527,7 +527,7 @@ void UpdateAutomatically() {
 		schedule(kUpdateCheckEach);
 		return;
 	} else if (state.status.stage != RuntimeStage::Idle
-		|| (!RuntimePackaged() && !Core::App().activeAccount().maybeSession())) {
+		|| (!RuntimePackaged() && !Core::App().maybePrimarySession())) {
 		schedule(kUpdateRetry);
 		return;
 	}

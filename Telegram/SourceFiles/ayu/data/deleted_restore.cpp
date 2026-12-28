@@ -9,6 +9,7 @@
 #include "ayu/utils/telegram_helpers.h"
 #include "base/flat_map.h"
 #include "base/flat_set.h"
+#include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_forum.h"
@@ -82,6 +83,14 @@ struct DialogsEntry {
 base::flat_map<ID, DialogsEntry> DialogsWithDeleted;
 base::flat_map<ID, base::flat_set<ID>> NotedDialogs;
 
+[[nodiscard]] MsgId TopicRootOf(const AyuMessageBase &message) {
+	return message.topicId
+		? MsgId(message.topicId)
+		: message.replyForumTopic
+		? MsgId(message.replyTopId)
+		: MsgId(Data::ForumTopic::kGeneralId);
+}
+
 [[nodiscard]] bool Supported(not_null<PeerData*> peer) {
 	return !peer->isMonoforum();
 }
@@ -150,6 +159,21 @@ State::State(not_null<History*> history)
 
 void State::markStale() {
 	_stale = true;
+}
+
+void State::forget(MsgId originalId) {
+	const auto i = _index.find(originalId.bare);
+	if (i != _index.end()) {
+		_rows[i->second].dead = true;
+	}
+}
+
+void State::forgetAll(MsgId topicId) {
+	for (auto &row : _rows) {
+		if (!topicId || row.message.topicId == topicId.bare) {
+			row.dead = true;
+		}
+	}
 }
 
 void State::checkLoaded() {
@@ -274,6 +298,9 @@ void State::load(ID userId, ID dialogId) {
 				strong->materializeThread(rootId);
 			}
 			strong->_history->checkLocalMessages();
+			strong->_history->session().changes().historyUpdated(
+				strong->_history,
+				Data::HistoryUpdate::Flag::ClientSideMessages);
 		});
 	});
 }
@@ -364,8 +391,12 @@ MsgId State::originalIdOf(MsgId localId) const {
 }
 
 void State::materializeThread(MsgId rootId) {
+	const auto forum = _history->isForum();
 	for (auto &row : _rows) {
-		if (row.dead || row.message.replyTopId != rootId.bare) {
+		const auto root = forum
+			? TopicRootOf(row.message)
+			: MsgId(row.message.replyTopId);
+		if (row.dead || root != rootId) {
 			continue;
 		}
 		try {
@@ -531,6 +562,12 @@ HistoryItem *State::create(Row &row) {
 		row.localId = MsgId();
 	}
 	const auto &message = row.message;
+	// WHY: a lost chat also stores a snapshot of messages nobody deleted.
+	const auto snapshotTime = _history->freshSnapshotTime();
+	const auto wasDeleted = peer->isUser()
+		|| !_history->freshKept()
+		|| !snapshotTime
+		|| (message.entityCreateDate < snapshotTime);
 	if (owner.message(peer, MsgId(message.messageId))
 		|| AyuState::isHidden(peer->id, MsgId(message.messageId))) {
 		return nullptr;
@@ -544,7 +581,7 @@ HistoryItem *State::create(Row &row) {
 		}, PreparedServiceText{
 			.text = TextWithEntities{ QString::fromStdString(message.text) },
 		});
-		if (peer->isUser() || !_history->freshKept()) {
+		if (wasDeleted) {
 			service->setDeleted();
 			service->freshSetDeletedAt(message.entityCreateDate);
 			service->markDeletedAnimated();
@@ -570,7 +607,7 @@ HistoryItem *State::create(Row &row) {
 	auto flags = MessageFlags(MessageFlag::Local);
 	auto replyTo = FullReplyTo();
 	if (const auto forum = peer->forum()) {
-		const auto root = MsgId(message.topicId);
+		const auto root = TopicRootOf(message);
 		if (root.bare > Data::ForumTopic::kGeneralId) {
 			if (!forum->topicFor(root)) {
 				return nullptr;
@@ -647,7 +684,7 @@ HistoryItem *State::create(Row &row) {
 			? QString::fromStdString(row.rank)
 			: LiveRank(_history, from ? from->id : PeerId()));
 	}
-	if (peer->isUser() || !_history->freshKept()) {
+	if (wasDeleted) {
 		item->setDeleted();
 		item->freshSetDeletedAt(message.entityCreateDate);
 		item->markDeletedAnimated();

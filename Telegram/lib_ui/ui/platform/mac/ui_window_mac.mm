@@ -22,6 +22,8 @@
 #include <QOpenGLWidget>
 #include <Cocoa/Cocoa.h>
 
+#include <cmath>
+
 using FullScreenEvent = Ui::Platform::FullScreenEvent;
 
 @interface WindowObserver : NSObject {
@@ -66,6 +68,10 @@ using FullScreenEvent = Ui::Platform::FullScreenEvent;
 
 namespace Ui::Platform {
 namespace {
+
+[[nodiscard]] bool IsFinitePoint(NSPoint point) {
+	return std::isfinite(point.x) && std::isfinite(point.y);
+}
 
 class LayerCreationChecker : public QObject {
 public:
@@ -215,15 +221,23 @@ QRect WindowHelper::Private::controlsRect() const {
 bool WindowHelper::Private::checkNativeMove(void *nswindow) const {
 	revalidateWeakPointers();
 	if (_nativeWindow != nswindow
-		|| ([_nativeWindow styleMask] & NSWindowStyleMaskFullScreen) == NSWindowStyleMaskFullScreen) {
+		|| ([_nativeWindow styleMask] & NSWindowStyleMaskFullScreen)) {
 		return false;
 	}
 	const auto cgReal = [NSEvent mouseLocation];
+	if (!IsFinitePoint(cgReal)) {
+		return false;
+	}
 	const auto real = QPointF(cgReal.x, cgReal.y);
 	const auto cgFrame = [_nativeWindow frame];
-	const auto frame = QRectF(cgFrame.origin.x, cgFrame.origin.y, cgFrame.size.width, cgFrame.size.height);
+	const auto frame = QRectF(
+		cgFrame.origin.x,
+		cgFrame.origin.y,
+		cgFrame.size.width,
+		cgFrame.size.height);
 	const auto border = QMarginsF{ 3., 3., 3., 3. };
-	return frame.marginsRemoved(border).contains(real);
+	const auto inner = frame.marginsRemoved(border);
+	return inner.isValid() && inner.contains(real);
 }
 
 void WindowHelper::Private::activateBeforeNativeMove() {
@@ -472,10 +486,11 @@ void WindowHelper::setGeometry(QRect rect) {
 
 void WindowHelper::setupBodyTitleAreaEvents() {
 	const auto controls = _private->controlsRect();
-	qApp->installNativeEventFilter(new EventFilter(window(), [=] {
+	const auto checkStartDrag = [=] {
 		const auto point = body()->mapFromGlobal(QCursor::pos());
-		return (bodyTitleAreaHit(point) & WindowTitleHitTestFlag::Move);
-	}, [=](void *nswindow) {
+		return bodyTitleAreaHit(point) & WindowTitleHitTestFlag::Move;
+	};
+	const auto checkPerformDrag = [=](void *nswindow) {
 		const auto point = body()->mapFromGlobal(QCursor::pos());
 		if (_private->checkNativeMove(nswindow)
 			&& !controls.contains(point)
@@ -485,7 +500,11 @@ void WindowHelper::setupBodyTitleAreaEvents() {
 			return true;
 		}
 		return false;
-	}));
+	};
+	qApp->installNativeEventFilter(Ui::CreateChild<EventFilter>(
+		window().get(),
+		checkStartDrag,
+		checkPerformDrag));
 }
 
 void WindowHelper::close() {

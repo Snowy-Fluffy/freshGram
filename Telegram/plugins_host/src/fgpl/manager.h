@@ -108,6 +108,13 @@ struct ManagerServices {
 	std::function<int64_t()> clockMs;
 	// Called for every line of a plugin's log, from whichever thread wrote it.
 	std::function<void(const std::string &plugin, const LogLine &line)> logSink;
+	// Called for every finished call of a plugin, from any thread.
+	std::function<void(
+		const std::string &plugin,
+		const std::string &account,
+		std::string_view op,
+		std::string_view details,
+		std::string_view outcome)> actionSink;
 	// Called from whichever thread stopped the plugin's instance for the account.
 	std::function<void(const std::string &plugin, const std::string &account)> stopped;
 };

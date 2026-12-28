@@ -57,7 +57,7 @@ bool StatusMarquee::step(crl::time now, int natural, int available) {
 const QImage &StatusMarquee::frame(
 		QSize size,
 		int natural,
-		const Fn<void(Painter&, int)> &drawOne) {
+		const Fn<void(QPainter&, int)> &drawOne) {
 	const auto ratio = style::DevicePixelRatio();
 	if (_frame.size() != size * ratio) {
 		_frame = QImage(size * ratio, QImage::Format_ARGB32_Premultiplied);
@@ -71,7 +71,7 @@ const QImage &StatusMarquee::frame(
 	const auto fade = st::marqueeLabelFade;
 	const auto ramp = float64(st::marqueeLabelFadeRamp);
 	{
-		auto q = Painter(&_frame);
+		auto q = QPainter(&_frame);
 		drawOne(q, int(std::round(-offset)));
 		if (offset + size.width() > total) {
 			drawOne(q, int(std::round(total - offset)));

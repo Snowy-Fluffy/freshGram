@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_chat_invite.h"
 
-#include "apiwrap.h"
 #include "api/api_credits.h"
+#include "apiwrap.h"
 #include "boxes/premium_limits_box.h"
 #include "core/application.h"
 #include "data/components/credits.h"
@@ -30,20 +30,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/credits_graphics.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_stars_colored.h"
-#include "ui/empty_userpic.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
+#include "ui/empty_userpic.h"
 #include "ui/rect.h"
-#include "ui/text/text_utilities.h"
-#include "ui/toast/toast.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_api_chat_invite.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_color_indices.h"
 #include "styles/style_credits.h"
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
+
+#include <QtGui/QPainter>
 
 namespace Api {
 
@@ -403,7 +403,8 @@ void ConfirmSubscriptionBox(
 		state->api.emplace(&session->mtp());
 		state->loading.force_assign(true);
 
-		const auto done = [=](Settings::SmallBalanceResult result) {
+		const auto done = crl::guard(box, [=](
+				Settings::SmallBalanceResult result) {
 			if (result == Settings::SmallBalanceResult::Success
 				|| result == Settings::SmallBalanceResult::Already) {
 				sendCredits();
@@ -411,7 +412,7 @@ void ConfirmSubscriptionBox(
 				state->api = std::nullopt;
 				state->loading.force_assign(false);
 			}
-		};
+		});
 		Settings::MaybeRequestBalanceIncrease(
 			Main::MakeSessionShow(box->uiShow(), session),
 			amount,
@@ -605,7 +606,7 @@ void ConfirmInviteBox(
 
 		rawStrip->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(rawStrip);
+			auto p = QPainter(rawStrip);
 			const auto total = int(state->participants.size());
 			const auto totalWidth = total * userWidth;
 			auto left = (rawStrip->width() - totalWidth) / 2;
@@ -715,7 +716,7 @@ void CheckChatInvite(
 			if (invitePeekChannel) {
 				box->boxClosing(
 				) | rpl::filter([=] {
-					return !invitePeekChannel->amIn();
+					return !invitePeekChannel->amParticipant();
 				}) | rpl::on_next([=] {
 					if (const auto strong = weak.get()) {
 						strong->clearSectionStack(Window::SectionShow(

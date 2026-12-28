@@ -42,13 +42,23 @@ public:
 		QPoint point,
 		GeometryDescriptor geometry,
 		StateRequest request);
+	[[nodiscard]] std::vector<QRect> highlightRects(
+		std::span<const TextSelection> ranges,
+		const HighlightRectsRequest &request);
+	[[nodiscard]] std::vector<LetterRect> letterRects(
+		TextSelection range,
+		const HighlightRectsRequest &request);
 
 private:
 	static constexpr int kSpoilersRectsSize = 512;
 
 	struct BidiControl;
+	struct HighlightBatch;
 
 	void enumerate();
+	void enumerateBatch(
+		HighlightBatch &batch,
+		const HighlightRectsRequest &request);
 
 	[[nodiscard]] crl::time now() const;
 	void initNextParagraph(
@@ -57,7 +67,13 @@ private:
 		Qt::LayoutDirection direction);
 	void initNextLine();
 	void resolveLineGeometry(uint16 lineEnd);
+	[[nodiscard]] float64 deviceRatio() const;
 	void initParagraphBidi();
+	[[nodiscard]] LineShaper &prepareLineShaper(
+		std::optional<LineShaper> &fresh,
+		QString &lineText,
+		int lineStart,
+		int lineLength);
 	bool drawLine(
 		uint16 lineEnd,
 		Blocks::const_iterator blocksEnd);
@@ -78,6 +94,31 @@ private:
 		Fixed x,
 		Fixed itemWidth,
 		TextSelection selection) const;
+	[[nodiscard]] bool collectLineHighlights(
+		const QString &lineText,
+		int lineStart,
+		int lineLength,
+		Fixed x,
+		bool emptyLine);
+	void appendTextHighlights(
+		const Item &item,
+		const ShapedItem &shaped,
+		int drawFrom,
+		int drawTill,
+		Fixed x,
+		Fixed itemWidth);
+	void appendObjectHighlight(
+		const Item &item,
+		std::vector<Block>::const_iterator blockIt,
+		Fixed x);
+	void appendTextLetters(
+		const Item &item,
+		const ShapedItem &shaped,
+		int drawFrom,
+		int drawTill,
+		Fixed x,
+		Fixed itemWidth);
+	void appendLetter(int from, int till, Fixed left, Fixed right);
 	void fillSelectRange(FixedRange range);
 	void fillSelectRange(FixedRange range, int top, int height);
 	void pushHighlightRange(FixedRange range);
@@ -126,6 +167,7 @@ private:
 	std::span<SpecialColor> _colors;
 	bool _pausedEmoji = false;
 	bool _pausedSpoiler = false;
+	bool _selectedKeepsProgress = false;
 	style::align _align = style::al_topleft;
 	QPen _originalPen;
 	QPen _originalPenSelected;
@@ -141,8 +183,10 @@ private:
 	int _yFrom = 0;
 	int _yTo = 0;
 	TextSelection _selection = { 0, 0 };
+	ProgressPens _progress;
 	bool _fullWidthSelection = true;
 	HighlightInfoRequest *_highlight = nullptr;
+	HighlightBatch *_batch = nullptr;
 	const QChar *_str = nullptr;
 	mutable crl::time _cachedNow = 0;
 	float64 _spoilerOpacity = 0.;
@@ -154,6 +198,7 @@ private:
 	QVarLengthArray<QRect, kSpoilersRectsSize> _highlightRects;
 
 	std::optional<CustomEmoji::Context> _customEmojiContext;
+	const Fn<bool(QRect)> *_repaintEmoji = nullptr;
 	int _customEmojiSkip = 0;
 	int _indexOfElidedBlock = -1; // For spoilers.
 
@@ -219,6 +264,7 @@ private:
 	bool _elisionMiddle = false;
 
 	const LinePostprocess *_linePostprocess = nullptr;
+	LayoutCache *_layoutCache = nullptr;
 
 };
 

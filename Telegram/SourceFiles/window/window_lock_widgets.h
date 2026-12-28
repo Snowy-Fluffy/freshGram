@@ -7,11 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/rp_widget.h"
-#include "ui/effects/animations.h"
-#include "ui/layers/box_content.h"
 #include "base/bytes.h"
 #include "base/timer.h"
+#include "ui/effects/animations.h"
+#include "ui/layers/box_content.h"
+#include "ui/rp_widget.h"
 
 namespace base {
 enum class SystemUnlockResult;
@@ -41,15 +41,14 @@ enum class PasscodeAttempt : uchar {
 	Wrong,
 	Wiped,
 	Unavailable,
+	Busy,
 	Correct,
 };
 
-// Bumps the bad tries counters on a wrong passcode. Does not unlock:
+// Derives the keys on a thread, then checks them on the main thread and bumps
+// the bad tries counters on a wrong passcode. Does not unlock:
 // Core::App().unlockPasscode() destroys the main lock screen widget, so
 // the caller runs it as its own last statement.
-[[nodiscard]] PasscodeAttempt TryPasscode(const QString &passcode);
-
-// Derives the keys on a thread, then checks them on the main thread.
 void TryPasscodeAsync(
 	const QString &passcode,
 	Fn<void(PasscodeAttempt)> done);

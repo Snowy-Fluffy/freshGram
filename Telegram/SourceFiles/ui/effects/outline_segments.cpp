@@ -27,7 +27,8 @@ void PaintOutlineSegments(
 	}
 
 	p.setBrush(Qt::NoBrush);
-	const auto count = std::min(int(segments.size()), kOutlineSegmentsMax);
+	const auto size = int(segments.size());
+	const auto count = std::min(size, kOutlineSegmentsMax);
 	if (count == 1) {
 		p.setPen(QPen(segments.front().brush, segments.front().width));
 		p.drawEllipse(ellipse);
@@ -50,7 +51,7 @@ void PaintOutlineSegments(
 		Qt::RoundCap);
 	p.setPen(pen);
 	for (auto i = 0; i != count;) {
-		const auto &segment = segments[count - (++i)];
+		const auto &segment = segments[size - (++i)];
 		if (!segment.width) {
 			start += length + separator;
 			continue;
@@ -68,7 +69,7 @@ void PaintOutlineSegments(
 		auto added = spin;
 		for (; i != count;) {
 			start += length + separator;
-			const auto &next = segments[count - (++i)];
+			const auto &next = segments[size - (++i)];
 			if (next.width) {
 				--i;
 				break;
@@ -87,12 +88,8 @@ void PaintOutlineSegments(
 	Expects(!segments.empty());
 
 	p.setBrush(Qt::NoBrush);
-	const auto count = std::min(int(segments.size()), kOutlineSegmentsMax);
-	if (count == 1 || true) {
-		p.setPen(QPen(segments.back().brush, segments.back().width));
-		p.drawRoundedRect(rect, radius, radius);
-		return;
-	}
+	p.setPen(QPen(segments.back().brush, segments.back().width));
+	p.drawRoundedRect(rect, radius, radius);
 }
 
 QLinearGradient UnreadStoryOutlineGradient(

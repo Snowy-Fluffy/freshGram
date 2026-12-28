@@ -12,24 +12,38 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QtMath>
 
 namespace Stickers {
+namespace {
+
+constexpr auto kClearTimeout = 10 * crl::time(1000);
+
+} // namespace
 
 EmojiImageLoader::EmojiImageLoader(crl::weak_on_queue<EmojiImageLoader> weak)
 : _weak(std::move(weak)) {
 }
 
-void EmojiImageLoader::init(
-		std::shared_ptr<UniversalImages> images,
-		bool largeEnabled) {
-	Expects(images != nullptr);
-
-	_images = std::move(images);
-	if (largeEnabled) {
-		_images->ensureLoaded();
+QImage EmojiImageLoader::sprite(EmojiPtr emoji) const {
+	if (!_setId) {
+		return QImage();
 	}
+	const auto index = emoji->sprite();
+	const auto i = _sprites.find(index);
+	if (i != end(_sprites)) {
+		return i->second;
+	}
+	auto result = Ui::Emoji::LoadSourceSprite(*_setId, index);
+	if (!result.isNull()) {
+		_sprites.emplace(index, result);
+	}
+	return result;
 }
 
 QImage EmojiImageLoader::prepare(EmojiPtr emoji) const {
-	const auto loaded = _images->ensureLoaded();
+	if (!_setId) {
+		return {};
+	}
+	const auto sprite = this->sprite(emoji);
+	const auto loaded = !sprite.isNull();
 	const auto factor = style::DevicePixelRatio();
 	const auto side = st::largeEmojiSize + 2 * st::largeEmojiOutline;
 	auto tinted = QImage(
@@ -39,8 +53,9 @@ QImage EmojiImageLoader::prepare(EmojiPtr emoji) const {
 	if (loaded) {
 		QPainter p(&tinted);
 		p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-		_images->draw(
+		Ui::Emoji::DrawFromSourceSprite(
 			p,
+			sprite,
 			emoji,
 			st::largeEmojiSize * factor,
 			0,
@@ -76,8 +91,9 @@ QImage EmojiImageLoader::prepare(EmojiPtr emoji) const {
 				p.drawImage(QPoint(delta, delta) + shift * (i + 1), tinted);
 			}
 		}
-		_images->draw(
+		Ui::Emoji::DrawFromSourceSprite(
 			p,
+			sprite,
 			emoji,
 			st::largeEmojiSize * factor,
 			delta,
@@ -86,14 +102,87 @@ QImage EmojiImageLoader::prepare(EmojiPtr emoji) const {
 	return result;
 }
 
-void EmojiImageLoader::switchTo(std::shared_ptr<UniversalImages> images) {
-	_images = std::move(images);
+QImage EmojiImageLoader::prepareWithoutOutline(EmojiPtr emoji) const {
+	const auto sprite = this->sprite(emoji);
+	if (sprite.isNull()) {
+		return QImage();
+	}
+	const auto factor = style::DevicePixelRatio();
+	auto result = QImage(
+		QSize(st::largeEmojiSize, st::largeEmojiSize) * factor,
+		QImage::Format_ARGB32_Premultiplied);
+	result.fill(Qt::transparent);
+	{
+		QPainter p(&result);
+		Ui::Emoji::DrawFromSourceSprite(
+			p,
+			sprite,
+			emoji,
+			st::largeEmojiSize * factor,
+			0,
+			0);
+	}
+	return result;
 }
 
-auto EmojiImageLoader::releaseImages() -> std::shared_ptr<UniversalImages> {
-	return std::exchange(
-		_images,
-		std::make_shared<UniversalImages>(_images->id()));
+void EmojiImageLoader::switchTo(int setId) {
+	_setId = setId;
+	_sprites.clear();
+}
+
+void EmojiImageLoader::releaseSprites() {
+	_sprites.clear();
+}
+
+void EmojiImageLoader::finish() {
+	_setId = std::nullopt;
+	_sprites.clear();
+}
+
+void EmojiImages::start() {
+	if (_state != State::Active) {
+		return;
+	}
+	_clearTimer.setCallback([=] {
+		_loader.with([](EmojiImageLoader &loader) {
+			loader.releaseSprites();
+		});
+	});
+
+	rpl::single(rpl::empty) | rpl::then(
+		Ui::Emoji::Updated()
+	) | rpl::on_next([=] {
+		Ui::Emoji::ClearSourceImages(Ui::Emoji::SourceImages());
+		_loader.with([id = Ui::Emoji::CurrentSetId()](
+				EmojiImageLoader &loader) {
+			loader.switchTo(id);
+		});
+	}, _lifetime);
+}
+
+auto EmojiImages::loader() -> crl::weak_on_queue<const EmojiImageLoader> {
+	if (_state != State::Active) {
+		return crl::weak_on_queue<const EmojiImageLoader>();
+	}
+	_clearTimer.callOnce(kClearTimeout);
+	return std::as_const(_loader).weak();
+}
+
+bool EmojiImages::preventExit(Fn<void()> retry) {
+	if (_state == State::Active) {
+		_state = State::Closing;
+		_lifetime.destroy();
+		_clearTimer.cancel();
+		const auto done = crl::guard(this, [=] {
+			_state = State::Closed;
+			retry();
+		});
+		_loader.with([=](EmojiImageLoader &loader) {
+			loader.finish();
+			crl::on_main(done);
+		});
+	}
+	return _state != State::Closed;
 }
 
 } // namespace Stickers

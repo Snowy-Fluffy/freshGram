@@ -34,16 +34,22 @@ bool StripWrapperEntityInEditMode(EntityType type) {
 	case EntityType::BotCommand:
 	case EntityType::Phone:
 	case EntityType::BankCard:
+	case EntityType::TonAddress:
 		return true;
 	default:
 		return false;
 	}
 }
 
-bool ButtonTypeIsUserSendable(HistoryMessageMarkupButton::Type type) {
+bool ButtonIsUserSendable(
+		HistoryMessageMarkupButton::Type type,
+		const QByteArray &data) {
 	using Type = HistoryMessageMarkupButton::Type;
 	switch (type) {
 	case Type::Url:
+		return !QString::fromUtf8(data).trimmed().startsWith(
+			u"internal:"_q,
+			Qt::CaseInsensitive);
 	case Type::UserProfile:
 	case Type::CopyText:
 		return true;
@@ -54,7 +60,7 @@ bool ButtonTypeIsUserSendable(HistoryMessageMarkupButton::Type type) {
 bool DegradeEditModeButton(HistoryMessageMarkupButton &button) {
 	using Type = HistoryMessageMarkupButton::Type;
 	if ((button.type == Type::Disabled)
-		|| ButtonTypeIsUserSendable(button.type)) {
+		|| ButtonIsUserSendable(button.type, button.data)) {
 		return false;
 	}
 	button = HistoryMessageMarkupButton(
@@ -62,6 +68,72 @@ bool DegradeEditModeButton(HistoryMessageMarkupButton &button) {
 		button.text,
 		button.visual);
 	return true;
+}
+
+[[nodiscard]] std::vector<Block> SplitToParagraphs(const RichText &text) {
+	if (text.text.text.size() <= kMaxRichTextNodeLength) {
+		return {};
+	}
+	auto result = std::vector<Block>();
+	for (auto &part : SplitFieldText(text.text)) {
+		result.push_back(MakeParagraphBlock());
+		result.back().text.text = std::move(part);
+	}
+	if (result.size() < 2
+		|| !RichTextHasVisibleText(result.front().text)
+		|| !RichTextHasVisibleText(result.back().text)) {
+		return {};
+	}
+	MergeRichTextAnchors(&result.front().text, text);
+	return result;
+}
+
+[[nodiscard]] bool SplitTextToChildren(
+		RichText &text,
+		std::vector<Block> &children) {
+	auto parts = SplitToParagraphs(text);
+	if (parts.empty()) {
+		return false;
+	}
+	text = RichText();
+	children.insert(
+		children.begin(),
+		std::make_move_iterator(parts.begin()),
+		std::make_move_iterator(parts.end()));
+	return true;
+}
+
+[[nodiscard]] bool SplitLongTexts(std::vector<Block> &blocks) {
+	auto result = false;
+	for (auto i = 0; i != int(blocks.size()); ++i) {
+		auto &block = blocks[i];
+		result |= SplitLongTexts(block.blocks);
+		for (auto &item : block.listItems) {
+			result |= SplitLongTexts(item.blocks);
+			if (SplitTextToChildren(item.text, item.blocks)) {
+				item.blocks.front().anchorId = base::take(item.anchorId);
+				result = true;
+			}
+		}
+		if (block.kind == BlockKind::Quote
+			&& !block.pullquote
+			&& !block.collapsed) {
+			result |= SplitTextToChildren(block.text, block.blocks);
+		} else if (block.kind == BlockKind::Paragraph) {
+			auto parts = SplitToParagraphs(block.text);
+			if (parts.empty()) {
+				continue;
+			}
+			block.text = std::move(parts.front().text);
+			blocks.insert(
+				blocks.begin() + i + 1,
+				std::make_move_iterator(parts.begin() + 1),
+				std::make_move_iterator(parts.end()));
+			i += int(parts.size()) - 1;
+			result = true;
+		}
+	}
+	return result;
 }
 
 } // namespace
@@ -487,9 +559,12 @@ bool DegradeEditModeInlineButtons(TextWithEntities &text) {
 		}
 		const auto button = std::get_if<
 			Markdown::InlineTextObjectButtonData>(&parsed->data);
-		if (!button
-			|| (button->type == Type::Disabled)
-			|| ButtonTypeIsUserSendable(button->type)) {
+		if (!button) {
+			continue;
+		}
+		if (!button->link
+			&& ((button->type == Type::Disabled)
+				|| ButtonIsUserSendable(button->type, button->data))) {
 			continue;
 		}
 		*button = Markdown::InlineTextObjectButtonData{
@@ -527,6 +602,16 @@ bool DegradeEditModeButtons(std::vector<RichPage::Block> &blocks) {
 		}
 	}
 	return result;
+}
+
+void SplitLongParagraphs(RichPage &page, const RichMessageLimits &limits) {
+	if (ValidateRichMessage(page, limits)) {
+		return;
+	}
+	auto copy = page;
+	if (SplitLongTexts(copy.blocks) && !ValidateRichMessage(copy, limits)) {
+		page = std::move(copy);
+	}
 }
 
 bool CanEditRichPage(const RichPage &page) {

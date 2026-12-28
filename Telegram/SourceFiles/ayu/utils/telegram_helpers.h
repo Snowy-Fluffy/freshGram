@@ -71,7 +71,6 @@ void MarkAsReadThread(not_null<Data::Thread*> thread);
 void markReadAfterAction(not_null<History*> history, MsgId topicRootId = 0);
 void readHistory(not_null<HistoryItem*> message);
 
-QString formatTTL(int time, bool isDoc);
 QString formatDateTime(const QDateTime &date);
 QString formatMessageTime(const QTime &time);
 QString formatLongDateTime(const QLocale &locale, const QDateTime &value);
@@ -124,4 +123,9 @@ QString getBetterLinkPreview(const QString &url);
 void applyGhostScheduling(
 	not_null<Main::Session*> session,
 	Api::SendOptions &options,
+	int delaySeconds = 20);
+
+void applyGhostScheduling(
+	Api::SendAction &action,
+	const QString &text = QString(),
 	int delaySeconds = 20);

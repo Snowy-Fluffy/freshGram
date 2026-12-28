@@ -8,45 +8,47 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_document.h"
 #include "ayu/ayu_ui_settings.h"
 
+#include "api/api_transcribes.h"
+#include "apiwrap.h"
 #include "base/random.h"
-#include "lang/lang_keys.h"
-#include "lottie/lottie_icon.h"
-#include "storage/localstorage.h"
-#include "main/main_session.h"
-#include "media/player/media_player_float.h" // Media::Player::RoundPainter.
-#include "media/audio/media_audio.h"
-#include "media/player/media_player_instance.h"
-#include "history/history_item_components.h"
-#include "history/history_item.h"
-#include "history/history.h"
 #include "core/click_handler_types.h" // kDocumentFilenameTooltipProperty.
-#include "history/view/history_view_element.h"
-#include "history/view/history_view_message.h"
-#include "history/view/history_view_cursor_state.h"
-#include "history/view/history_view_transcribe_button.h"
-#include "history/view/media/history_view_media_common.h"
-#include "ui/text/format_values.h"
-#include "ui/text/format_song_document_name.h"
-#include "ui/text/text_lottie_custom_emoji.h"
-#include "ui/text/text_utilities.h"
-#include "ui/chat/chat_style.h"
-#include "ui/effects/voice_once_particles.h"
-#include "ui/paint/blobs.h"
-#include "ui/painter.h"
-#include "ui/power_saving.h"
-#include "ui/rect.h"
-#include "data/data_session.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_document_resolver.h"
 #include "data/data_file_click_handler.h"
-#include "api/api_transcribes.h"
+#include "data/data_session.h"
+#include "history/view/media/history_view_media_common.h"
+#include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_element.h"
+#include "history/view/history_view_message.h"
+#include "history/view/history_view_transcribe_button.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/history_item_components.h"
+#include "lang/lang_keys.h"
+#include "lottie/lottie_icon.h"
+#include "main/main_session.h"
+#include "media/audio/media_audio.h"
+#include "media/player/media_player_float.h" // Media::Player::RoundPainter.
+#include "media/player/media_player_instance.h"
+#include "storage/localstorage.h"
+#include "ui/chat/chat_style.h"
+#include "ui/effects/animation_value_f.h"
+#include "ui/effects/voice_once_particles.h"
+#include "ui/paint/blobs.h"
+#include "ui/text/format_song_document_name.h"
+#include "ui/text/format_values.h"
+#include "ui/text/text_lottie_custom_emoji.h"
+#include "ui/text/text_utilities.h"
+#include "ui/painter.h"
+#include "ui/power_saving.h"
+#include "ui/rect.h"
 #include "ayu/features/recognition/local_transcribe.h"
-#include "apiwrap.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_style.h"
 #include "styles/style_dialogs.h"
 
+#include <QtGui/QPaintEngine>
 #include "ayu/ayu_settings.h"
 #include "ayu/features/message_shot/message_shot.h"
 
@@ -62,6 +64,16 @@ constexpr auto kVoiceBlobLevelDuration = 100. + 500. * 0.33;
 constexpr auto kVoiceBlobMinorScale = 0.88;
 constexpr auto kVoiceBlobMajorScale = 0.85;
 constexpr auto kVoiceBlobIdleLevel = 0.45;
+constexpr auto kTranscribeChangeDuration = crl::time(320);
+constexpr auto kTranscribeSlideDuration = crl::time(150);
+constexpr auto kTranscribeShrinkTill = crl::time(60);
+constexpr auto kTranscribeGrowTill = crl::time(200);
+constexpr auto kTranscribeFadeInDuration = crl::time(120);
+constexpr auto kTranscribeFadeOutDuration = crl::time(150);
+constexpr auto kTranscribeShrinkScale = 0.82;
+constexpr auto kTranscribeGrowScale = 1.06;
+constexpr auto kTranscribePlatePadding = 0.09;
+constexpr auto kTranscribePlateRadius = 0.22;
 
 [[nodiscard]] std::vector<Ui::Paint::Blobs::BlobData> VoicePlaybackBlobs() {
 	return {
@@ -90,6 +102,88 @@ constexpr auto kVoiceBlobIdleLevel = 0.45;
 	return parent->Get<InstantViewMediaRuntime>() != nullptr;
 }
 
+[[nodiscard]] TextSelection TranscribedUnitSelection(
+		const Api::Transcribes::Unit &unit,
+		const Ui::Text::String &text) {
+	const auto [from, to] = ApplyModificationsFrom(
+		unit.from,
+		unit.till,
+		text);
+	const auto till = std::min(to, int64(text.length()));
+	return (0 <= from
+		&& from < till
+		&& till <= std::numeric_limits<uint16>::max())
+		? TextSelection(uint16(from), uint16(till))
+		: TextSelection();
+}
+
+[[nodiscard]] Api::Transcribes::Unit TranscribedUnitCore(
+		Api::Transcribes::Unit unit,
+		const QString &text) {
+	const auto edge = [](char32_t code) {
+		return QChar::isPunct(code) || QChar::isSymbol(code);
+	};
+	auto from = unit.from;
+	auto till = std::min(unit.till, int(text.size()));
+	while (from < till) {
+		const auto pair = (from + 1 < till)
+			&& text[from].isHighSurrogate()
+			&& text[from + 1].isLowSurrogate();
+		const auto code = pair
+			? QChar::surrogateToUcs4(text[from], text[from + 1])
+			: char32_t(text[from].unicode());
+		if (!edge(code)) {
+			break;
+		}
+		from += pair ? 2 : 1;
+	}
+	while (till > from) {
+		const auto pair = (till - 1 > from)
+			&& text[till - 2].isHighSurrogate()
+			&& text[till - 1].isLowSurrogate();
+		const auto code = pair
+			? QChar::surrogateToUcs4(text[till - 2], text[till - 1])
+			: char32_t(text[till - 1].unicode());
+		if (!edge(code)) {
+			break;
+		}
+		till -= pair ? 2 : 1;
+	}
+	if (from < till) {
+		unit.from = from;
+		unit.till = till;
+	}
+	return unit;
+}
+
+[[nodiscard]] float64 TranscribeBounce(float64 progress) {
+	const auto ms = progress * kTranscribeChangeDuration;
+	if (ms < kTranscribeShrinkTill) {
+		return 1. + anim::sineInOut(
+			kTranscribeShrinkScale - 1.,
+			ms / kTranscribeShrinkTill);
+	} else if (ms < kTranscribeGrowTill) {
+		return kTranscribeShrinkScale + anim::easeOutCubic(
+			kTranscribeGrowScale - kTranscribeShrinkScale,
+			((ms - kTranscribeShrinkTill)
+				/ (kTranscribeGrowTill - kTranscribeShrinkTill)));
+	}
+	return kTranscribeGrowScale + anim::sineInOut(
+		1. - kTranscribeGrowScale,
+		((ms - kTranscribeGrowTill)
+			/ (kTranscribeChangeDuration - kTranscribeGrowTill)));
+}
+
+[[nodiscard]] QRectF TranscribePlate(
+		const QRectF &from,
+		const QRectF &to,
+		float64 progress) {
+	const auto slide = std::min(
+		progress * kTranscribeChangeDuration / kTranscribeSlideDuration,
+		1.);
+	return anim::interpolatedRectF(from, to, anim::easeOutCubic(1., slide));
+}
+
 [[nodiscard]] QRect TTLRectFromInner(const QRect &inner) {
 	return QRect(
 		rect::right(inner)
@@ -105,17 +199,18 @@ constexpr auto kVoiceBlobIdleLevel = 0.45;
 }
 
 [[nodiscard]] HistoryView::TtlPaintCallback CreateTtlPaintCallback(
-		std::shared_ptr<rpl::lifetime> lifetime,
+		rpl::producer<> stops,
 		Fn<void()> update) {
 	struct State final {
 		std::unique_ptr<Lottie::Icon> start;
 		std::unique_ptr<Lottie::Icon> idle;
 		bool started = false;
+		rpl::lifetime lifetime;
 	};
 	const auto iconSize = Size(std::min(
 		st::historyFileInPause.width(),
 		st::historyFileInPause.height()));
-	const auto state = lifetime->make_state<State>();
+	const auto state = std::make_shared<State>();
 	//state->start = Lottie::MakeIcon({
 	//	.name = u"voice_ttl_start"_q,
 	//	.color = &st::historyFileInIconFg,
@@ -126,10 +221,14 @@ constexpr auto kVoiceBlobIdleLevel = 0.45;
 		.color = &st::historyFileInIconFg,
 		.sizeOverride = iconSize,
 	});
+	std::move(stops) | rpl::on_next([raw = state.get()] {
+		raw->lifetime.destroy();
+		raw->start = nullptr;
+		raw->idle = nullptr;
+	}, state->lifetime);
 
-	const auto weak = std::weak_ptr(lifetime);
 	return [=](QPainter &p, QRect r, QColor c) {
-		if (weak.expired()) {
+		if (!state->idle && !state->start) {
 			return;
 		}
 		{
@@ -232,7 +331,7 @@ void FillWaveform(VoiceData *roundData) {
 }
 
 void PaintWaveform(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const VoiceData *voiceData,
 		int availableWidth,
@@ -368,6 +467,18 @@ void PaintWaveform(
 
 } // namespace
 
+struct Document::TranscribeHighlight {
+	TextSelection range;
+	QRectF from;
+	QRectF to;
+	Ui::Animations::Simple change;
+	Ui::Animations::Simple opacity;
+	float64 ratio = 0.;
+	int unit = -1;
+	int width = 0;
+	bool shown = false;
+};
+
 Document::Document(
 	not_null<Element*> parent,
 	not_null<HistoryItem*> realParent,
@@ -390,43 +501,11 @@ Document::Document(
 	const auto media = _parent->data()->media();
 	if ((_data->isVoiceMessage() || isRound)
 		&& media
-		&& media->ttlSeconds()) {
-		const auto fullId = _realParent->fullId();
-		if (_parent->delegate()->elementContext() == Context::TTLViewer) {
-			auto lifetime = std::make_shared<rpl::lifetime>();
-			TTLVoiceStops(fullId) | rpl::on_next([=]() mutable {
-				if (lifetime) {
-					base::take(lifetime)->destroy();
-				}
-			}, *lifetime);
-			_ttlLifetime = lifetime;
-			_drawTtl = CreateTtlPaintCallback(lifetime, [=] { repaint(); });
-		} else if (!_parent->data()->out()) {
-			const auto &data = &_parent->data()->history()->owner();
-			_parent->data()->removeFromSharedMediaIndex();
-			setDocumentLinks(_data, realParent, [=] {
-				const auto &settings = AyuSettings::getInstance();
-				if (!settings.saveDeletedMessages()) {
-					_openl = nullptr;
-				}
-
-				auto lifetime = std::make_shared<rpl::lifetime>();
-				TTLVoiceStops(fullId) | rpl::on_next([=]() mutable {
-					if (lifetime) {
-						base::take(lifetime)->destroy();
-					}
-					if (const auto item = data->message(fullId);
-						item && !item->keepsUnburnt()) {
-						// Destroys this.
-						item->clearMediaAsExpired();
-					}
-				}, *lifetime);
-
-				return false;
-			});
-		} else {
-			setDocumentLinks(_data, realParent);
-		}
+		&& media->ttlSeconds()
+		&& (_parent->delegate()->elementContext() == Context::TTLViewer)) {
+		_drawTtl = CreateTtlPaintCallback(
+			TTLVoiceStops(_realParent->fullId()),
+			[=] { repaint(); });
 	} else {
 		setDocumentLinks(_data, realParent);
 	}
@@ -435,9 +514,6 @@ Document::Document(
 }
 
 Document::~Document() {
-	if (const auto lifetime = base::take(_ttlLifetime)) {
-		lifetime->destroy();
-	}
 	if (_dataMedia) {
 		_data->owner().keepAlive(base::take(_dataMedia));
 		_parent->checkHeavyPart();
@@ -467,8 +543,6 @@ void Document::createComponents() {
 		mask |= HistoryDocumentNamed::Bit();
 		if (_data->hasThumbnail() && !_data->isSong()) {
 			_data->loadThumbnail(_realParent->fullId());
-			mask |= HistoryDocumentThumbed::Bit();
-		} else if (_data->isSvgImage()) {
 			mask |= HistoryDocumentThumbed::Bit();
 		}
 	}
@@ -507,6 +581,7 @@ void Document::fillNamedFromData(not_null<HistoryDocumentNamed*> named) {
 
 QSize Document::countOptimalSize() {
 	auto hasTranscribe = false;
+	auto timedTranscribe = false;
 	const auto voice = Get<HistoryDocumentVoice>();
 	if (voice) {
 		const auto history = _realParent->history();
@@ -514,16 +589,18 @@ QSize Document::countOptimalSize() {
 		const auto transcribes = &session->api().transcribes();
 		const auto local = FreshRecognition::LocalTranscriptionEnabled();
 		const auto media = _parent->data()->media();
+		const auto restricted = !session->premium()
+			&& !transcribes->onDevice(_realParent);
 		if ((media && media->ttlSeconds())
 			|| IsHostedInstantViewMedia(_parent)
 			|| _realParent->isScheduled()
 			|| _realParent->isAdminLogEntry()
 			|| (!local
-				&& !session->premium()
+				&& restricted
 				&& !transcribes->freeFor(_realParent)
 				&& !transcribes->trialsSupport())
 			|| (!local
-				&& !session->premium()
+				&& restricted
 				&& _data->duration() > transcribes->trialsMaxLengthMs())) {
 			voice->transcribe = nullptr;
 			voice->transcribeText = {};
@@ -553,6 +630,8 @@ QSize Document::countOptimalSize() {
 				? tr::italic(tr::lng_audio_transcribe_long(tr::now))
 				: entry.failed
 				? tr::italic(tr::lng_attach_failed(tr::now))
+				: entry.unrecognized
+				? tr::italic(tr::lng_dictation_no_words(tr::now))
 				: TextWithEntities{ entry.result }.append(
 					pending
 						? Ui::Text::LottieEmoji(descriptor)
@@ -575,7 +654,9 @@ QSize Document::countOptimalSize() {
 						? Ui::Text::LottieEmojiContext(std::move(descriptor))
 						: Ui::Text::MarkedContext());
 				hasTranscribe = true;
-				if (const auto skipBlockWidth = _parent->hasVisibleText()
+				timedTranscribe = !entry.units.empty() && !entry.failed;
+				if (const auto skipBlockWidth = (_parent->hasVisibleText()
+						|| !isBubbleBottom())
 					? 0
 					: _parent->skipBlockWidth()) {
 					voice->transcribeText.updateSkipBlock(
@@ -584,20 +665,21 @@ QSize Document::countOptimalSize() {
 				}
 			}
 		}
+		if (!timedTranscribe) {
+			_transcribeHighlight = nullptr;
+		} else if (_transcribeHighlight) {
+			_transcribeHighlight->width = 0;
+		}
 	}
 
 	auto thumbed = Get<HistoryDocumentThumbed>();
 	const auto &st = thumbed ? st::msgFileThumbLayout : st::msgFileLayout;
 	if (thumbed) {
-		if (_data->hasThumbnail()) {
-			const auto &location = _data->thumbnailLocation();
-			auto tw = style::ConvertScale(location.width());
-			auto th = style::ConvertScale(location.height());
-			if (tw > th) {
-				thumbed->thumbw = (tw * st.thumbSize) / th;
-			} else {
-				thumbed->thumbw = st.thumbSize;
-			}
+		const auto &location = _data->thumbnailLocation();
+		auto tw = style::ConvertScale(location.width());
+		auto th = style::ConvertScale(location.height());
+		if (tw > th) {
+			thumbed->thumbw = (tw * st.thumbSize) / th;
 		} else {
 			thumbed->thumbw = st.thumbSize;
 		}
@@ -729,12 +811,12 @@ QSize Document::countCurrentSize(int newWidth) {
 	return { newWidth, newHeight };
 }
 
-void Document::draw(Painter &p, const PaintContext &context) const {
+void Document::draw(QPainter &p, const PaintContext &context) const {
 	draw(p, context, width(), LayoutMode::Full, adjustedBubbleRounding());
 }
 
 void Document::draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int width,
 		LayoutMode mode,
@@ -744,6 +826,7 @@ void Document::draw(
 	ensureDataMediaCreated();
 
 	const auto cornerDownload = downloadInCorner();
+	const auto mediaEditor = (_parent->context() == Context::MediaEditor);
 
 	if (!_dataMedia->canBePlayed()) {
 		_dataMedia->automaticLoad(_realParent->fullId(), _realParent);
@@ -754,13 +837,14 @@ void Document::draw(
 
 	int captionw = width - st::msgPadding.left() - st::msgPadding.right();
 
-	if (displayLoading) {
+	if (displayLoading && !mediaEditor) {
 		ensureAnimation();
 		if (!_animation->radial.animating()) {
 			_animation->radial.start(dataProgress());
 		}
 	}
-	const auto showPause = updateStatusText();
+	auto voicePosition = std::optional<int>();
+	const auto showPause = updateStatusText(&voicePosition);
 	const auto radial = isRadialAnimation();
 
 	const auto topMinus = isBubbleTop() ? 0 : st::msgFileTopMinus;
@@ -786,14 +870,19 @@ void Document::draw(
 			FillThumbnailOverlay(p, rthumb, rounding, context);
 		}
 
-		if ((radial || (!loaded && !_data->loading()) || _data->waitingForAlbum()) && !AyuFeatures::MessageShot::isTakingShot()) {
+		if (!mediaEditor
+			&& (radial
+				|| (!loaded && !_data->loading())
+				|| _data->waitingForAlbum())
+			&& !AyuFeatures::MessageShot::isTakingShot()) {
 			const auto backOpacity = (loaded && !_data->uploading()) ? radialOpacity : 1.;
 			p.setPen(Qt::NoPen);
 			p.setBrush(sti->msgDateImgBg);
+			const auto baseOpacity = p.opacity();
 			p.setOpacity(backOpacity * p.opacity());
 
 			{
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(inner);
 			}
 
@@ -805,20 +894,20 @@ void Document::draw(
 			const auto previous = _data->waitingForAlbum()
 				? &sti->historyFileThumbCancel
 				: nullptr;
-			p.setOpacity(backOpacity);
+			p.setOpacity(baseOpacity * backOpacity);
 			if (previous && radialOpacity > 0. && radialOpacity < 1.) {
 				PaintInterpolatedIcon(p, icon, *previous, radialOpacity, inner);
 			} else {
 				icon.paintInCenter(p, inner);
 			}
-			p.setOpacity(1.);
+			p.setOpacity(baseOpacity);
 			if (radial) {
 				QRect rinner(inner.marginsRemoved(QMargins(st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine)));
 				_animation->radial.draw(p, rinner, st::msgFileRadialLine, sti->historyFileThumbRadialFg);
 			}
 		}
 
-		if (_data->status != FileUploadFailed) {
+		if (_data->status != FileUploadFailed && !mediaEditor) {
 			const auto &lnk = (_data->loading() || _data->uploading())
 				? thumbed->linkcancell
 				: dataLoaded()
@@ -827,7 +916,13 @@ void Document::draw(
 			bool over = ClickHandler::showAsActive(lnk);
 			p.setFont(over ? st::semiboldFont->underline() : st::semiboldFont);
 			p.setPen(stm->msgFileThumbLinkFg);
-			p.drawTextLeft(nameleft, linktop, width, thumbed->link, thumbed->linkw);
+			Ui::DrawTextLeft(
+				p,
+				nameleft,
+				linktop,
+				width,
+				thumbed->link,
+				thumbed->linkw);
 		}
 	} else {
 		p.setPen(Qt::NoPen);
@@ -837,15 +932,20 @@ void Document::draw(
 			&& _openl;
 		const auto ttlRect = hasTtlBadge ? TTLRectFromInner(inner) : QRect();
 
-		paintPlaybackBlobs(p, context, inner);
+		if (!mediaEditor) {
+			paintPlaybackBlobs(p, context, inner);
+		}
 
+		const auto selectionOverlay = context.selected()
+			? &context.textPalette->selectOverlay
+			: nullptr;
 		const auto coverDrawn = _data->isSongWithCover()
 			&& DrawThumbnailAsSongCover(
 				p,
 				context.st->songCoverOverlayFg(),
 				_dataMedia,
 				inner,
-				context.selected());
+				selectionOverlay);
 		if (!coverDrawn) {
 			if (_transcribedRound) {
 				if (const auto voice = Get<HistoryDocumentVoice>()) {
@@ -858,7 +958,7 @@ void Document::draw(
 								st::transparent,
 								_dataMedia,
 								inner,
-								context.selected());
+								selectionOverlay);
 						}
 					}
 				}
@@ -870,11 +970,12 @@ void Document::draw(
 		}
 
 		const auto &icon = [&]() -> const style::icon& {
-			if (_data->waitingForAlbum()) {
+			if (!mediaEditor && _data->waitingForAlbum()) {
 				return _data->isSongWithCover()
 					? sti->historyFileThumbWaiting
 					: stm->historyFileWaiting;
-			} else if (!cornerDownload
+			} else if (!mediaEditor
+				&& !cornerDownload
 				&& (_data->loading() || _data->uploading())) {
 				return _data->isSongWithCover()
 					? sti->historyFileThumbCancel
@@ -883,7 +984,7 @@ void Document::draw(
 				return _data->isSongWithCover()
 					? sti->historyFileThumbPause
 					: stm->historyFilePause;
-			} else if (loaded || _dataMedia->canBePlayed()) {
+			} else if (mediaEditor || loaded || _dataMedia->canBePlayed()) {
 				return _dataMedia->canBePlayed()
 					? (_data->isSongWithCover()
 						? sti->historyFileThumbPlay
@@ -930,7 +1031,7 @@ void Document::draw(
 				icon.paintInCenter(q, inner);
 			}
 
-			if (radial && !cornerDownload) {
+			if (radial && !cornerDownload && !mediaEditor) {
 				QRect rinner(inner.marginsRemoved(QMargins(st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine)));
 				_animation->radial.draw(q, rinner, st::msgFileRadialLine, stm->historyFileRadialFg);
 			}
@@ -990,7 +1091,9 @@ void Document::draw(
 			}
 		}
 
-		drawCornerDownload(p, context, mode);
+		if (!mediaEditor) {
+			drawCornerDownload(p, context, mode);
+		}
 	}
 	auto namewidth = width - nameleft - nameright;
 	auto statuswidth = namewidth;
@@ -1033,7 +1136,7 @@ void Document::draw(
 				base::SafeRound(_voiceHoverProgress * voice->lastDurationMs) / 1000,
 				voice->lastDurationMs / 1000);
 		}
-		if (voice->transcribe) {
+		if (voice->transcribe && !mediaEditor) {
 			const auto size = voice->transcribe->size();
 			namewidth -= st::historyTranscribeSkip + size.width();
 			const auto x = nameleft + namewidth + st::historyTranscribeSkip;
@@ -1051,14 +1154,23 @@ void Document::draw(
 		if (inTTLViewer && !voice->once) {
 			voice->once = std::make_unique<Ui::VoiceOnceParticles>();
 		}
-		PaintWaveform(p,
-			context,
-			_transcribedRound ? _data->round() : _data->voice(),
-			namewidth + st::msgWaveformSkip,
-			progress,
-			inTTLViewer,
-			_voiceHoverProgress,
-			inTTLViewer ? &voice->once->waveform : nullptr);
+		if (voice->playback && !inTTLViewer) {
+			voice->playback->waveformWidth = namewidth + st::msgWaveformSkip;
+		}
+		if (!voice->playback
+			|| voice->playback->blobsRect.isEmpty()
+			|| context.clip.isEmpty()
+			|| context.clip.right() >= nameleft) {
+			PaintWaveform(
+				p,
+				context,
+				_transcribedRound ? _data->round() : _data->voice(),
+				namewidth + st::msgWaveformSkip,
+				progress,
+				inTTLViewer,
+				_voiceHoverProgress,
+				inTTLViewer ? &voice->once->waveform : nullptr);
+		}
 		p.restore();
 	} else if (const auto named = Get<HistoryDocumentNamed>()) {
 		p.setPen(stm->historyFileNameFg);
@@ -1075,16 +1187,16 @@ void Document::draw(
 	auto statusText = voiceStatusOverride.isEmpty() ? _statusText : voiceStatusOverride;
 	p.setFont(st::normalFont);
 	p.setPen(stm->mediaFg);
-	p.drawTextLeft(nameleft, statustop, width, statusText);
+	Ui::DrawTextLeft(p, nameleft, statustop, width, statusText);
 
-	if (_realParent->isUnreadMedia()) {
+	if (_realParent->isUnreadMedia() && !mediaEditor) {
 		auto w = st::normalFont->width(statusText);
 		if (w + st::mediaUnreadSkip + st::mediaUnreadSize <= statuswidth) {
 			p.setPen(Qt::NoPen);
 			p.setBrush(stm->msgFileBg);
 
 			{
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(style::rtlrect(nameleft + w + st::mediaUnreadSkip, statustop + st::mediaUnreadTop, st::mediaUnreadSize, st::mediaUnreadSize, width));
 			}
 		}
@@ -1092,15 +1204,23 @@ void Document::draw(
 
 	auto selection = context.selection;
 	auto captiontop = bottom;
+	const auto captioned = Get<HistoryDocumentCaptioned>();
 	if (voice && !voice->transcribeText.isEmpty()) {
-		p.setPen(stm->historyTextFg);
-		voice->transcribeText.draw(p, st::msgPadding.left(), bottom, captionw, style::al_left, 0, -1, selection);
-		captiontop += voice->transcribeText.countHeight(captionw) + st::mediaCaptionSkip;
+		paintTranscribed(
+			p,
+			context,
+			{ st::msgPadding.left(), bottom },
+			captionw,
+			voicePosition,
+			selection);
+		if (captioned) {
+			captiontop += voice->transcribeText.countHeight(captionw) + st::mediaCaptionSkip;
+		}
 		selection = HistoryView::UnshiftItemSelection(selection, voice->transcribeText);
 	}
-	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
+	if (captioned) {
 		p.setPen(stm->historyTextFg);
-		_parent->prepareCustomEmojiPaint(p, context, captioned->caption);
+		_parent->prepareCustomEmojiPaint(captioned->caption);
 
 		auto highlightRequest = context.computeHighlightCache();
 		captioned->caption.draw(p, {
@@ -1147,16 +1267,9 @@ void Document::validateThumbnail(
 		not_null<const HistoryDocumentThumbed*> thumbed,
 		int size,
 		Ui::BubbleRounding rounding) const {
-	const auto good = _data->isSvgImage()
-		? _dataMedia->goodThumbnail()
-		: nullptr;
-	const auto normal = good ? good : _dataMedia->thumbnail();
+	const auto normal = _dataMedia->thumbnail();
 	const auto blurred = _dataMedia->thumbnailInline();
 	if (!normal && !blurred) {
-		if (_data->isSvgImage()) {
-			_dataMedia->goodThumbnailWanted();
-			Data::DocumentMedia::CheckGoodThumbnail(_data);
-		}
 		return;
 	}
 	const auto outer = QSize(size, size);
@@ -1213,22 +1326,19 @@ void Document::ensureDataMediaCreated() const {
 		|| _transcribedRound) {
 		_dataMedia->thumbnailWanted(_realParent->fullId());
 	}
-	if (_data->isSvgImage()) {
-		_dataMedia->goodThumbnailWanted();
-		Data::DocumentMedia::CheckGoodThumbnail(_data);
-	}
 	history()->owner().registerHeavyViewPart(_parent);
 }
 
 bool Document::downloadInCorner() const {
-	return _data->isAudioFile()
+	return !_hideCornerDownload
+		&& _data->isAudioFile()
 		&& _realParent->allowsMediaDownloadControls()
 		&& _data->canBeStreamed()
 		&& !_data->inappPlaybackFailed();
 }
 
 void Document::drawCornerDownload(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		LayoutMode mode) const {
 	if (dataLoaded()
@@ -1256,7 +1366,7 @@ void Document::drawCornerDownload(
 	}
 	p.setBrush(stm->msgFileBg);
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(inner);
 	}
 	const auto &icon = _data->loading()
@@ -1619,10 +1729,10 @@ bool Document::uploading() const {
 	return _data->uploading();
 }
 
-[[nodiscard]] int Document::thumbedLinkMaxWidth() const {
+int Document::thumbedLinkMaxWidth() const {
 	if (Has<HistoryDocumentThumbed>()) {
 		const auto w = [](const QString &text) {
-			return st::semiboldFont->width(text.toUpper());
+			return st::semiboldFont->width(Ui::Text::Upper(text));
 		};
 		return std::max({
 			w(tr::lng_media_download(tr::now)),
@@ -1660,12 +1770,17 @@ void Document::setStatusSize(int64 newSize, TimeId realDuration) const {
 	}
 }
 
-bool Document::updateStatusText() const {
+bool Document::updateStatusText(std::optional<int> *voicePositionMs) const {
 	auto showPause = false;
 	auto statusSize = int64();
 	auto realDuration = TimeId();
+	const auto mediaEditor = (_parent->context() == Context::MediaEditor);
 	if (_data->status == FileDownloadFailed || _data->status == FileUploadFailed) {
 		statusSize = Ui::FileStatusSizeFailed;
+	} else if (mediaEditor) {
+		statusSize = dataLoaded()
+			? Ui::FileStatusSizeLoaded
+			: Ui::FileStatusSizeReady;
 	} else if (_data->uploading()) {
 		statusSize = _data->uploadingData->offset;
 	} else if (_data->loading()) {
@@ -1676,7 +1791,8 @@ bool Document::updateStatusText() const {
 		statusSize = Ui::FileStatusSizeReady;
 	}
 
-	if (_data->isVoiceMessage() || _transcribedRound) {
+	if (mediaEditor) {
+	} else if (_data->isVoiceMessage() || _transcribedRound) {
 		const auto state = ::Media::Player::instance()->getState(AudioMsgId::Type::Voice);
 		if (state.id == AudioMsgId(_data, _realParent->fullId(), state.id.externalPlayId())
 			&& !::Media::Player::IsStoppedOrStopping(state.state)) {
@@ -1699,6 +1815,14 @@ bool Document::updateStatusText() const {
 					voice->playback->progressAnimation.start();
 				}
 				voice->lastDurationMs = static_cast<int>((state.length * 1000LL) / state.frequency); // Bad :(
+				if (voicePositionMs && state.frequency > 0) {
+					*voicePositionMs = voice->seeking()
+						? int(voice->seekingCurrent()
+							* state.length
+							* 1000.
+							/ state.frequency)
+						: int(state.position * 1000 / state.frequency);
+				}
 			}
 
 			statusSize = -1 - (state.position / state.frequency);
@@ -1739,6 +1863,186 @@ bool Document::updateStatusText() const {
 		_statusSize = Ui::FileStatusSizeReady;
 	}
 	return showPause;
+}
+
+void Document::paintTranscribed(
+		QPainter &p,
+		const PaintContext &context,
+		QPoint position,
+		int availableWidth,
+		std::optional<int> positionMs,
+		TextSelection selection) const {
+	if (!p.isActive()) {
+		return;
+	}
+	const auto &text = Get<HistoryDocumentVoice>()->transcribeText;
+	const auto stm = context.messageStyle();
+	auto args = Ui::Text::PaintContext{
+		.position = position,
+		.availableWidth = availableWidth,
+		.clip = context.clip,
+		.palette = context.textPalette,
+		.paused = context.paused,
+		.selection = selection,
+	};
+	const auto active = (positionMs || _transcribeHighlight)
+		&& validateTranscribeHighlight(
+			positionMs,
+			availableWidth,
+			p.paintEngine()->paintDevice()->devicePixelRatioF());
+	const auto state = _transcribeHighlight.get();
+	if (!state) {
+		p.setPen(stm->historyTextFg);
+		text.draw(p, args);
+		return;
+	}
+	const auto dark = context.st->dark();
+	const auto out = context.outbg;
+	const auto opacity = state->opacity.value(state->shown ? 1. : 0.);
+	if (opacity > 0.) {
+		const auto progress = state->change.value(1.);
+		const auto plate = TranscribePlate(state->from, state->to, progress);
+		auto rect = QRectF(
+			QPointF(),
+			plate.size() * TranscribeBounce(progress));
+		rect.moveCenter(plate.center() + QPointF(position));
+		const auto radius = rect.height() * kTranscribePlateRadius;
+		const auto alpha = (dark ? 0.25 : (out ? 0.21 : 0.14));
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(anim::with_alpha(stm->msgFileBg->c, alpha * opacity));
+		p.drawRoundedRect(rect, radius, radius);
+	}
+	const auto dimmed = QPen(anim::with_alpha(
+		stm->historyTextFg->c,
+		(dark ? (out ? 0.55 : 0.47) : (out ? 0.36 : 0.40))));
+	if (active && state->unit < 0) {
+		p.setPen(dimmed);
+	} else {
+		p.setPen(stm->historyTextFg);
+		if (active && !state->range.empty()) {
+			args.progress = {
+				.range = state->range,
+				.current = &stm->msgFileThumbLinkFg->p,
+				.future = &dimmed,
+			};
+		}
+	}
+	text.draw(p, args);
+}
+
+bool Document::validateTranscribeHighlight(
+		std::optional<int> positionMs,
+		int availableWidth,
+		float64 ratio) const {
+	const auto update = [=] { repaint(); };
+	const auto untracked = Ui::Animations::Simple::Tracking::None;
+	if (!positionMs) {
+		const auto state = _transcribeHighlight.get();
+		if (base::take(state->shown)) {
+			state->width = 0;
+			state->opacity.start(
+				update,
+				state->opacity.value(1.),
+				0.,
+				kTranscribeFadeOutDuration,
+				anim::sineInOut,
+				untracked);
+		} else if (!state->opacity.animating()) {
+			_transcribeHighlight = nullptr;
+		}
+		return false;
+	}
+	const auto session = &_realParent->history()->session();
+	const auto &entry = session->api().transcribes().entry(_realParent);
+	const auto &units = entry.units;
+	if (units.empty() || entry.failed) {
+		_transcribeHighlight = nullptr;
+		return false;
+	} else if (!_transcribeHighlight) {
+		_transcribeHighlight = std::make_unique<TranscribeHighlight>();
+	}
+	const auto state = _transcribeHighlight.get();
+	const auto index = int(ranges::upper_bound(
+		units,
+		*positionMs,
+		ranges::less(),
+		&Api::Transcribes::Unit::startMs) - begin(units)) - 1;
+	if (state->unit == index
+		&& state->width == availableWidth
+		&& state->ratio == ratio) {
+		return true;
+	}
+	const auto changed = (state->unit != index);
+	state->unit = index;
+	state->width = availableWidth;
+	state->ratio = ratio;
+
+	const auto &text = Get<HistoryDocumentVoice>()->transcribeText;
+	state->range = (index >= 0)
+		? TranscribedUnitSelection(units[index], text)
+		: TextSelection();
+	auto target = QRectF();
+	if (!state->range.empty()) {
+		const auto core = TranscribedUnitSelection(
+			TranscribedUnitCore(units[index], entry.result),
+			text);
+		const auto rects = text.countHighlightRects({ &core, 1 }, {
+			.geometry = Ui::Text::SimpleGeometry(
+				std::min(availableWidth, text.maxWidth()),
+				0,
+				0,
+				false),
+			.ratio = ratio,
+		});
+		if (!rects.empty()) {
+			const auto padding = kTranscribePlatePadding
+				* st::messageTextStyle.font->size();
+			target = QRectF(rects.front()).marginsAdded(
+				{ padding, 0., padding, 0. });
+		}
+	}
+
+	if (target.isEmpty()) {
+		state->shown = false;
+		state->change.stop();
+		state->opacity.stop();
+	} else if (!state->shown) {
+		state->shown = true;
+		state->from = state->to = target;
+		state->change.stop();
+		state->change.start(
+			update,
+			0.,
+			1.,
+			kTranscribeChangeDuration,
+			anim::linear,
+			untracked);
+		state->opacity.start(
+			update,
+			state->opacity.value(0.),
+			1.,
+			kTranscribeFadeInDuration,
+			anim::sineInOut,
+			untracked);
+	} else if (changed) {
+		const auto progress = state->change.value(1.);
+		state->from = (state->to.y() == target.y())
+			? TranscribePlate(state->from, state->to, progress)
+			: target;
+		state->to = target;
+		state->change.stop();
+		state->change.start(
+			update,
+			0.,
+			1.,
+			kTranscribeChangeDuration,
+			anim::linear,
+			untracked);
+	} else if (state->to != target) {
+		state->from = state->to = target;
+	}
+	return true;
 }
 
 QMargins Document::bubbleMargins() const {
@@ -1818,7 +2122,7 @@ QSize Document::sizeForGrouping(int width) const {
 }
 
 void Document::drawGrouped(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry,
 		RectParts sides,
@@ -1865,7 +2169,7 @@ TextState Document::getStateGrouped(
 }
 
 void Document::paintPlaybackBlobs(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect inner) const {
 	if (anim::Disabled() || _drawTtl) {
@@ -1888,6 +2192,18 @@ void Document::paintPlaybackBlobs(
 			kVoiceBlobLevelDuration,
 			1.);
 	}
+
+	const auto margin = int(playback.blobs->maxRadius())
+		+ st::lineWidth
+		- inner.width() / 2;
+	const auto bounds = inner.adjusted(-margin, -margin, margin, margin);
+	playback.blobsRect = (_parent->media() == this
+		&& !_transcribedRound
+		&& !context.gestureHorizontal.visualTranslationFor(
+			_realParent->id.bare)
+		&& !_parent->delegate()->elementInSelectionMode(_parent).progress)
+		? bounds.translated(_parent->mediaTopLeft())
+		: QRect();
 
 	const auto &waveform = voiceData->waveform;
 	auto loudness = 0.;
@@ -1928,17 +2244,30 @@ bool Document::voiceProgressAnimationCallback(crl::time now) {
 	}
 	if (const auto voice = Get<HistoryDocumentVoice>()) {
 		if (voice->playback) {
-			const auto dt = (now - voice->playback->progressAnimation.started())
+			auto &playback = *voice->playback;
+			const auto activeWidth = [&] {
+				return base::SafeRound(
+					playback.waveformWidth * playback.progress.current());
+			};
+			const auto before = activeWidth();
+			const auto dt = (now - playback.progressAnimation.started())
 				/ float64(2 * kAudioVoiceMsgUpdateView);
 			if (dt >= 1.) {
-				voice->playback->progressAnimation.stop();
-				voice->playback->progress.finish();
+				playback.progressAnimation.stop();
+				playback.progress.finish();
 			} else {
-				voice->playback->progress.update(
-					std::min(dt, 1.),
-					anim::linear);
+				playback.progress.update(std::min(dt, 1.), anim::linear);
 			}
-			repaint();
+			if (dt < 1.
+				&& !playback.blobsRect.isEmpty()
+				&& playback.waveformWidth > 0
+				&& before == activeWidth()
+				&& !voice->seeking()
+				&& voice->transcribeText.isEmpty()) {
+				_parent->repaint(playback.blobsRect);
+			} else {
+				repaint();
+			}
 			return (dt < 1.);
 		}
 	}
@@ -2071,11 +2400,11 @@ void Document::TooltipFilename::updateTooltipForState(
 }
 
 bool DrawThumbnailAsSongCover(
-		Painter &p,
+		QPainter &p,
 		const style::color &colored,
 		const std::shared_ptr<Data::DocumentMedia> &dataMedia,
 		const QRect &rect,
-		bool selected) {
+		const style::color *selectionOverlay) {
 	if (!dataMedia) {
 		return false;
 	}
@@ -2097,10 +2426,10 @@ bool DrawThumbnailAsSongCover(
 	} else {
 		return false;
 	}
-	if (selected) {
+	if (selectionOverlay) {
 		auto selectedCover = Images::Colored(
 			cover.toImage(),
-			p.textPalette().selectOverlay);
+			*selectionOverlay);
 		cover = QPixmap::fromImage(
 			std::move(selectedCover),
 			Qt::ColorOnly);
@@ -2114,12 +2443,9 @@ rpl::producer<> TTLVoiceStops(FullMsgId fullId) {
 	return rpl::merge(
 		::Media::Player::instance()->updatedNotifier(
 		) | rpl::filter([=](::Media::Player::TrackState state) {
-			using State = ::Media::Player::State;
-			const auto badState = state.state == State::Stopped
-				|| state.state == State::StoppedAtEnd
-				|| state.state == State::StoppedAtError
-				|| state.state == State::StoppedAtStart;
-			return (state.id.contextId() != fullId) && !badState;
+			return (state.id.contextId() != fullId)
+				&& !::Media::Player::IsStoppedOrStopping(state.state)
+				&& !::Media::Player::IsPausedOrPausing(state.state);
 		}) | rpl::to_empty,
 		::Media::Player::instance()->tracksFinished(
 		) | rpl::filter([=](AudioMsgId::Type type) {

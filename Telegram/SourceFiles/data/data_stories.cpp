@@ -7,26 +7,30 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_stories.h"
 
-#include "base/unixtime.h"
 #include "apiwrap.h"
+#include "base/const_string.h"
+#include "base/unixtime.h"
 #include "core/application.h"
 #include "data/components/top_peers.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
-#include "data/data_group_call.h"
 #include "data/data_folder.h"
+#include "data/data_group_call.h"
 #include "data/data_photo.h"
-#include "data/data_user.h"
 #include "data/data_session.h"
+#include "data/data_story_drafts.h"
+#include "data/data_story_edit_sources.h"
+#include "data/data_user.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
+#include "storage/storage_account.h"
 #include "ui/layers/show.h"
-#include "ui/text/text_utilities.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/ayu_settings.h"
 
 
@@ -34,6 +38,7 @@ namespace Data {
 namespace {
 
 constexpr auto kMaxResolveTogether = 100;
+constexpr auto kViewedSelfTillPref = "stories_viewed_self_till"_cs;
 constexpr auto kIgnorePreloadAroundIfLoaded = 15;
 constexpr auto kPreloadAroundCount = 30;
 constexpr auto kMarkAsReadDelay = 3 * crl::time(1000);
@@ -193,6 +198,8 @@ Stories::Stories(not_null<Session*> owner)
 , _incrementViewsTimer([=] { sendIncrementViewsRequests(); })
 , _pollingTimer([=] { sendPollingRequests(); })
 , _pollingViewsTimer([=] { sendPollingViewsRequests(); }) {
+	_viewedSelfTill = session().local().readPref<QByteArray>(
+		kViewedSelfTillPref).toInt();
 	crl::on_main(this, [=] {
 		session().changes().peerUpdates(
 			Data::PeerUpdate::Flag::Rights
@@ -223,6 +230,20 @@ Stories::Stories(not_null<Session*> owner)
 Stories::~Stories() {
 	Expects(_pollingSettings.empty());
 	Expects(_pollingViews.empty());
+}
+
+StoryEditSources &Stories::editSources() {
+	if (!_editSources) {
+		_editSources = std::make_unique<StoryEditSources>(&session());
+	}
+	return *_editSources;
+}
+
+StoryDrafts &Stories::drafts() {
+	if (!_drafts) {
+		_drafts = std::make_unique<StoryDrafts>(&session());
+	}
+	return *_drafts;
 }
 
 void Stories::clear() {
@@ -257,34 +278,30 @@ void Stories::apply(const MTPDupdateStory &data) {
 	if (i == end(_all)) {
 		requestPeerStories(peer);
 		return;
-	} else if (i->second.ids.contains(idDates)) {
+	}
+	auto &ids = i->second.ids;
+	const auto j = ids.lower_bound(StoryIdDates{ idDates.id });
+	const auto replacing = (j != end(ids)) && (j->id == idDates.id);
+	if (replacing && *j == idDates) {
 		return;
 	}
 	const auto wasInfo = i->second.info();
-	i->second.ids.emplace(idDates);
+	if (replacing) {
+		ids.erase(j);
+	}
+	ids.emplace(idDates);
 	const auto nowInfo = i->second.info();
 	_newStories.fire({ peerId, idDates.id });
 	if (peer->isSelf() && i->second.readTill < idDates.id) {
 		_readTill[peerId] = i->second.readTill = idDates.id;
 	}
-	if (wasInfo == nowInfo) {
+	if (!replacing && wasInfo == nowInfo) {
 		return;
 	}
-	const auto refreshInList = [&](StorySourcesList list) {
-		auto &sources = _sources[static_cast<int>(list)];
-		const auto i = ranges::find(
-			sources,
-			peerId,
-			&StoriesSourceInfo::id);
-		if (i != end(sources)) {
-			*i = nowInfo;
-			sort(list);
-		}
-	};
 	if (peer->hasStoriesHidden()) {
-		refreshInList(StorySourcesList::Hidden);
+		refreshSourceInfo(StorySourcesList::Hidden, nowInfo);
 	} else {
-		refreshInList(StorySourcesList::NotHidden);
+		refreshSourceInfo(StorySourcesList::NotHidden, nowInfo);
 	}
 	_sourceChanged.fire_copy(peerId);
 	updatePeerStoriesState(peer);
@@ -661,6 +678,7 @@ StoryIdDates Stories::parseAndApply(
 			data.vid().v,
 			data.vdate().v,
 			data.vexpire_date().v,
+			data.is_live(),
 		};
 	}, [&](const MTPDstoryItemDeleted &data) {
 		applyDeleted(peer, data.vid().v);
@@ -737,6 +755,7 @@ void Stories::loadMore(StorySourcesList list) {
 		MTP_string(_sourcesStates[index])
 	)).done([=](const MTPstories_AllStories &result) {
 		_loadMoreRequestId[index] = 0;
+		const auto wasKnown = sourcesKnown(list);
 
 		result.match([&](const MTPDstories_allStories &data) {
 			_owner->processUsers(data.vusers());
@@ -752,6 +771,9 @@ void Stories::loadMore(StorySourcesList list) {
 		result.match([&](const auto &data) {
 			apply(data.vstealth_mode());
 		});
+		if (!wasKnown && sourcesKnown(list)) {
+			_sourcesChanged[index].fire({});
+		}
 
 		preloadListsMore();
 	}).fail([=] {
@@ -1011,6 +1033,10 @@ void Stories::applyRemovedFromActive(FullStoryId id) {
 				_all.erase(i);
 				removeFromList(StorySourcesList::NotHidden);
 				removeFromList(StorySourcesList::Hidden);
+			} else {
+				const auto info = i->second.info();
+				refreshSourceInfo(StorySourcesList::NotHidden, info);
+				refreshSourceInfo(StorySourcesList::Hidden, info);
 			}
 			_sourceChanged.fire_copy(id.peer);
 			updatePeerStoriesState(peer);
@@ -1028,6 +1054,20 @@ void Stories::applyDeletedFromSources(PeerId id, StorySourcesList list) {
 		sources.erase(i);
 	}
 	notifySourcesChanged(list);
+}
+
+void Stories::refreshSourceInfo(
+		StorySourcesList list,
+		const StoriesSourceInfo &info) {
+	auto &sources = _sources[static_cast<int>(list)];
+	const auto i = ranges::find(
+		sources,
+		info.id,
+		&StoriesSourceInfo::id);
+	if (i != end(sources)) {
+		*i = info;
+		sort(list);
+	}
 }
 
 void Stories::removeDependencyStory(not_null<Story*> story) {
@@ -1139,12 +1179,13 @@ const std::vector<StoriesSourceInfo> &Stories::sources(
 	return _sources[static_cast<int>(list)];
 }
 
-bool Stories::sourcesLoaded(StorySourcesList list) const {
-	return _sourcesLoaded[static_cast<int>(list)];
-}
-
 rpl::producer<> Stories::sourcesChanged(StorySourcesList list) const {
 	return _sourcesChanged[static_cast<int>(list)].events();
+}
+
+bool Stories::sourcesKnown(StorySourcesList list) const {
+	const auto index = static_cast<int>(list);
+	return _sourcesLoaded[index] || !_sourcesStates[index].isEmpty();
 }
 
 rpl::producer<PeerId> Stories::sourceChanged() const {
@@ -1242,6 +1283,7 @@ void Stories::loadAround(FullStoryId id, StoriesContext context) {
 
 void Stories::markAsRead(FullStoryId id, bool viewed) {
 	if (id.peer == _owner->session().userPeerId()) {
+		setViewedSelfTill(id.story);
 		return;
 	}
 	const auto maybeStory = lookup(id);
@@ -1255,20 +1297,41 @@ void Stories::markAsRead(FullStoryId id, bool viewed) {
 	}
 
 	const auto story = *maybeStory;
-	if (story->expired() && story->inProfile()) {
+	const auto expired = story->expired();
+	if (expired && story->inProfile()) {
 		_incrementViewsPending[id.peer].emplace(id.story);
 		if (!_incrementViewsTimer.isActive()) {
 			_incrementViewsTimer.callOnce(kIncrementViewsDelay);
 		}
 	}
-	if (!bumpReadTill(id.peer, id.story)) {
+	if (!bumpReadTill(id.peer, id.story)
+		|| (expired && !_all.contains(id.peer))) {
 		return;
 	}
 	if (!_markReadPending.contains(id.peer)) {
 		sendMarkAsReadRequests();
 	}
-	_markReadPending.emplace(id.peer);
+	_markReadPending[id.peer] = id.story;
 	_markReadTimer.callOnce(kMarkAsReadDelay);
+}
+
+StoryId Stories::viewedSelfTill() const {
+	return _viewedSelfTill;
+}
+
+void Stories::setViewedSelfTill(StoryId tillId) {
+	if (tillId <= _viewedSelfTill) {
+		return;
+	}
+	_viewedSelfTill = tillId;
+	session().local().writePref<QByteArray>(
+		kViewedSelfTillPref,
+		QByteArray::number(tillId));
+	_viewedSelfTillChanged.fire({});
+}
+
+rpl::producer<> Stories::viewedSelfTillChanged() const {
+	return _viewedSelfTillChanged.events();
 }
 
 bool Stories::bumpReadTill(PeerId peerId, StoryId maxReadTill) {
@@ -1279,7 +1342,8 @@ bool Stories::bumpReadTill(PeerId peerId, StoryId maxReadTill) {
 			_owner->refreshStoryItemViews({ peerId, id });
 		}
 	});
-	if (till < maxReadTill) {
+	const auto bumped = (till < maxReadTill);
+	if (bumped) {
 		const auto from = till;
 		till = maxReadTill;
 		updatePeerStoriesState(_owner->peer(peerId));
@@ -1297,7 +1361,9 @@ bool Stories::bumpReadTill(PeerId peerId, StoryId maxReadTill) {
 		}
 	}
 	const auto i = _all.find(peerId);
-	if (i == end(_all) || i->second.readTill >= maxReadTill) {
+	if (i == end(_all)) {
+		return bumped;
+	} else if (i->second.readTill >= maxReadTill) {
 		return false;
 	}
 	const auto wasUnreadCount = i->second.unreadCount();
@@ -1449,15 +1515,12 @@ void Stories::sendMarkAsReadRequests() {
 	}
 
 	for (auto i = begin(_markReadPending); i != end(_markReadPending);) {
-		const auto peerId = *i;
+		const auto [peerId, tillId] = *i;
 		if (_markReadRequests.contains(peerId)) {
 			++i;
 			continue;
 		}
-		const auto j = _all.find(peerId);
-		if (j != end(_all)) {
-			sendMarkAsReadRequest(j->second.peer, j->second.readTill);
-		}
+		sendMarkAsReadRequest(_owner->peer(peerId), tillId);
 		i = _markReadPending.erase(i);
 	}
 }
@@ -1799,11 +1862,6 @@ bool Stories::albumIdsCountKnown(PeerId peerId, int albumId) const {
 	return set && (set->total >= 0);
 }
 
-bool Stories::albumIdsLoaded(PeerId peerId, int albumId) const {
-	const auto set = albumIdsSet(peerId, albumId);
-	return set && set->loaded;
-}
-
 void Stories::albumIdsLoadMore(PeerId peerId, int albumId) {
 	albumIdsLoadMore(peerId, albumId, false);
 }
@@ -2124,11 +2182,6 @@ void Stories::notifyAlbumUpdate(StoryAlbumUpdate &&update) {
 			albumIdsLoadMore(peerId, albumId, true);
 		}
 	}
-	_albumUpdates.fire(std::move(update));
-}
-
-rpl::producer<StoryAlbumUpdate> Stories::albumUpdates() const {
-	return _albumUpdates.events();
 }
 
 void Stories::setPinnedToTop(
@@ -2348,24 +2401,6 @@ void Stories::decrementPreloadingMainSources() {
 	}
 }
 
-void Stories::incrementPreloadingHiddenSources() {
-	Expects(_preloadingHiddenSourcesCounter >= 0);
-
-	if (++_preloadingHiddenSourcesCounter == 1
-		&& rebuildPreloadSources(StorySourcesList::Hidden)) {
-		continuePreloading();
-	}
-}
-
-void Stories::decrementPreloadingHiddenSources() {
-	Expects(_preloadingHiddenSourcesCounter > 0);
-
-	if (!--_preloadingHiddenSourcesCounter
-		&& rebuildPreloadSources(StorySourcesList::Hidden)) {
-		continuePreloading();
-	}
-}
-
 void Stories::setPreloadingInViewer(std::vector<FullStoryId> ids) {
 	ids.erase(ranges::remove_if(ids, [&](FullStoryId id) {
 		return _preloaded.contains(id);
@@ -2548,11 +2583,18 @@ void Stories::updatePeerStoriesState(
 			? j->second
 			: RecentState();
 	};
+	const auto running = [&](const StoryIdDates &newest) {
+		if (!newest.videoStream) {
+			return false;
+		}
+		const auto story = lookup({ peer->id, newest.id });
+		return story && (*story)->call();
+	};
 	const auto i = _all.find(peer->id);
 	const auto recent = (i != end(_all))
 		? RecentState{
 			(i->second.ids.empty() ? 0 : i->second.ids.back().id),
-			(!i->second.ids.empty() && i->second.ids.back().videoStream),
+			(!i->second.ids.empty() && running(i->second.ids.back())),
 		}
 		: pendingRecentState();
 	peer->setStoriesState(recent.hasVideoStream
@@ -2602,6 +2644,10 @@ bool Stories::rebuildPreloadSources(StorySourcesList list) {
 }
 
 void Stories::continuePreloading() {
+	if (FreshHidden::MediaHidden()) {
+		_preloading = nullptr;
+		return;
+	}
 	const auto now = _preloading ? _preloading->id() : FullStoryId();
 	if (now) {
 		if (shouldContinuePreload(now)) {

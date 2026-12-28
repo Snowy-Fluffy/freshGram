@@ -20,7 +20,9 @@ namespace Window {
 
 class RestoreShell final {
 public:
-	RestoreShell(const QString &title, Core::WindowPosition position);
+	RestoreShell(
+		rpl::producer<QString> title,
+		Core::WindowPosition position);
 	~RestoreShell();
 
 	void showUnavailable();
@@ -40,6 +42,7 @@ private:
 	std::unique_ptr<Ui::InfiniteRadialAnimation> _loading;
 	rpl::event_stream<> _closeRequests;
 	rpl::lifetime _lifetime;
+	QRect _normalBody;
 	bool _unavailable = false;
 
 };

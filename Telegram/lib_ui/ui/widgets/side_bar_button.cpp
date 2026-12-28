@@ -21,6 +21,12 @@ namespace {
 constexpr auto kMaxLabelLines = 3;
 constexpr auto kPremiumLockedOpacity = 0.6;
 
+[[nodiscard]] bool ReportsSelection(
+		not_null<const AbstractButton*> button) {
+	return button->isPageTab()
+		|| (button->isListItem() && button->isVisibleTo(button->window()));
+}
+
 } // namespace
 
 SideBarButton::SideBarButton(
@@ -55,7 +61,7 @@ void SideBarButton::setActive(bool active) {
 		return;
 	}
 	_active = active;
-	if (isPageTab()) {
+	if (ReportsSelection(this)) {
 		// Announce selection via a dedicated selection event (the Windows
 		// bridge maps these to UIA_SelectionItem_ElementSelected); a generic
 		// state-change event is ignored for the selected state.
@@ -68,12 +74,13 @@ void SideBarButton::setActive(bool active) {
 }
 
 AccessibilityState SideBarButton::accessibilityState() const {
-	// Merge the base state so plain buttons keep reporting `pressed`. A tab
-	// exposes the active one as selected - persistently, independent of
-	// keyboard focus. A locked (premium) folder stays a focusable, invokable
-	// tab but can never become current, so it isn't selectable.
+	// Merge the base state so plain buttons keep reporting `pressed`. A tab or
+	// shown list item exposes the active one as selected - persistently,
+	// independent of keyboard focus. A locked (premium) folder stays a
+	// focusable, invokable item but can never become current, so it isn't
+	// selectable.
 	auto state = RippleButton::accessibilityState();
-	if (isPageTab()) {
+	if (ReportsSelection(this)) {
 		state.selectable = !_lock.locked;
 		state.selected = _active;
 	}
@@ -102,6 +109,14 @@ void SideBarButton::setIconOverride(
 		const style::icon *iconOverrideActive) {
 	_iconOverride = iconOverride;
 	_iconOverrideActive = iconOverrideActive;
+	_iconCache = _iconCacheActive = QImage();
+	update();
+}
+
+void SideBarButton::setIconPainter(
+		Fn<bool(QPainter &, QRect, QColor)> painter) {
+	_iconPainter = std::move(painter);
+	_iconCache = _iconCacheActive = QImage();
 	update();
 }
 
@@ -165,7 +180,7 @@ int SideBarButton::resizeGetHeight(int newWidth) {
 }
 
 void SideBarButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	const auto clip = e->rect();
 
@@ -180,10 +195,10 @@ void SideBarButton::paintEvent(QPaintEvent *e) {
 	}
 
 	if (_showIcon) {
-		const auto &icon = computeIcon();
 		const auto x = iconLeft();
 		const auto y = iconTop();
 		if (_active && material) {
+			const auto &icon = computeIcon();
 			const auto fagram = (AyuUiSettings::designStyle()
 				== AyuUiSettings::DesignStyle::Fagram);
 			const int capsulePaddingH = fagram ? 10 : 8;
@@ -200,7 +215,7 @@ void SideBarButton::paintEvent(QPaintEvent *e) {
 			validateIconCache();
 			p.drawImage(x, y, _active ? _iconCacheActive : _iconCache);
 		} else {
-			icon.paint(p, x, y, width());
+			paintIcon(p, QPoint(x, y), width());
 		}
 	}
 	if (_showText) {
@@ -293,21 +308,39 @@ int SideBarButton::iconTop() const {
 		: _st.iconPosition.y();
 }
 
+void SideBarButton::paintIcon(
+		QPainter &p,
+		QPoint position,
+		int outerWidth) const {
+	const auto &icon = computeIcon();
+	const auto color = _active ? _st.textFgActive : _st.textFg;
+	const auto rect = style::rtlrect(
+		QRect(position, icon.size()),
+		outerWidth);
+	if (!_iconPainter || !_iconPainter(p, rect, color->c)) {
+		icon.paint(p, position, outerWidth);
+	}
+}
+
 void SideBarButton::validateIconCache() {
 	Expects(_st.iconPosition.x() < 0);
 
-	if (!(_active ? _iconCacheActive : _iconCache).isNull()) {
+	auto &image = _active ? _iconCacheActive : _iconCache;
+	if (!image.isNull() && !_iconPainter) {
 		return;
 	}
 	const auto &icon = computeIcon();
-	auto image = QImage(
-		icon.size() * style::DevicePixelRatio(),
-		QImage::Format_ARGB32_Premultiplied);
-	image.setDevicePixelRatio(style::DevicePixelRatio());
+	if (image.isNull()) {
+		const auto ratio = style::DevicePixelRatio();
+		image = QImage(
+			icon.size() * ratio,
+			QImage::Format_ARGB32_Premultiplied);
+		image.setDevicePixelRatio(ratio);
+	}
 	image.fill(Qt::transparent);
 	{
 		auto p = QPainter(&image);
-		icon.paint(p, 0, 0, icon.width());
+		paintIcon(p, QPoint(), icon.width());
 		p.setCompositionMode(QPainter::CompositionMode_Source);
 		auto hq = PainterHighQualityEnabler(p);
 		if (_iconCacheBadgeWidth) {
@@ -342,7 +375,6 @@ void SideBarButton::validateIconCache() {
 				radius);
 		}
 	}
-	(_active ? _iconCacheActive : _iconCache) = std::move(image);
 }
 
 void SideBarButton::validateLockIconCache() {

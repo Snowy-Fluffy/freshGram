@@ -475,6 +475,16 @@ void AddReactionKind(cbor::Map &map, const ReactionKind &kind) {
 		|| op.rfind("net.socket.", 0) == 0;
 }
 
+[[nodiscard]] std::string_view OutcomeOf(const cbor::Value &response) {
+	const auto ok = response.find("ok");
+	const auto code = response.find("e");
+	return (ok && ok->asBool().value_or(false))
+		? std::string_view("ok")
+		: (code && code->asText())
+		? std::string_view(*code->asText())
+		: std::string_view("failed");
+}
+
 } // namespace
 
 cbor::Value MessageValue(const Message &message) {
@@ -706,6 +716,56 @@ void Broker::log(std::string_view line) {
 	}
 }
 
+std::string DescribeCall(const cbor::Value *args) {
+	constexpr auto kMaxValue = size_t(80);
+	auto result = std::string();
+	const auto add = [&](std::string_view name, std::string value) {
+		if (value.size() > kMaxValue) {
+			value.resize(kMaxValue);
+			while (!value.empty() && (uint8_t(value.back()) & 0xC0) == 0x80) {
+				value.pop_back();
+			}
+			if (!value.empty() && (uint8_t(value.back()) & 0x80)) {
+				value.pop_back();
+			}
+			value += "...";
+		}
+		for (auto &ch : value) {
+			if (uint8_t(ch) < 0x20 || ch == 0x7F) {
+				ch = ' ';
+			}
+		}
+		if (!result.empty()) {
+			result += ' ';
+		}
+		result.append(name).append("=").append(value);
+	};
+	for (const auto name : {
+		"chat", "id", "user", "username", "to", "topic", "host", "port", "path", "key", "kind",
+	}) {
+		const auto value = args ? args->find(name) : nullptr;
+		if (!value) {
+			continue;
+		} else if (const auto number = value->asInt()) {
+			add(name, std::to_string(*number));
+		} else if (const auto text = value->asText()) {
+			add(name, *text);
+		}
+	}
+	if (const auto url = args ? args->find("url") : nullptr; url && url->asText()) {
+		if (const auto parsed = net::ParseUrl(*url->asText()); parsed.ok()) {
+			add("host", parsed.value().host);
+		}
+	}
+	if (const auto ids = args ? args->find("ids") : nullptr; ids && ids->asArray()) {
+		add("ids", std::to_string(ids->asArray()->size()));
+	}
+	if (const auto text = args ? args->find("text") : nullptr; text && text->asText()) {
+		add("text", std::to_string(text->asText()->size()) + "b");
+	}
+	return result;
+}
+
 cbor::Value Broker::call(const cbor::Value &request) {
 	const auto operation = request.find("op");
 	const auto name = operation ? operation->asText() : nullptr;
@@ -718,10 +778,12 @@ cbor::Value Broker::call(const cbor::Value &request) {
 	}
 	const auto awaited = request.find("async");
 	auto response = cbor::Value();
+	auto scheduled = false;
 	if (!admit()) {
 		response = api::Fail(api::error::kLimit, "too many calls");
 	} else if (awaited && awaited->asBool().value_or(false)) {
 		response = schedule(*name, args);
+		scheduled = (OutcomeOf(response) == "ok");
 	} else if (_hook != HookKind::None
 		&& *name != "meta.info"
 		&& *name != "log"
@@ -744,15 +806,10 @@ cbor::Value Broker::call(const cbor::Value &request) {
 		response = dispatch(*name, args);
 	}
 	if (_services.audit) {
-		const auto ok = response.find("ok");
-		const auto code = response.find("e");
-		_services.audit(
-			*name,
-			(ok && ok->asBool().value_or(false))
-				? std::string_view("ok")
-				: (code && code->asText())
-				? std::string_view(*code->asText())
-				: std::string_view("failed"));
+		_services.audit(*name, OutcomeOf(response));
+	}
+	if (_services.action && !scheduled) {
+		_services.action(*name, DescribeCall(args), OutcomeOf(response));
 	}
 	return response;
 }
@@ -787,9 +844,13 @@ cbor::Value Broker::schedule(const std::string &op, const cbor::Value *args) {
 	const auto ticket = _nextTicket++;
 	++_pending;
 	const auto copy = args ? std::make_optional(*args) : std::nullopt;
-	const auto finish = [self, ticket](cbor::Value result) {
+	const auto details = _services.action ? DescribeCall(args) : std::string();
+	const auto finish = [self, ticket, op, details](cbor::Value result) {
 		if (self->_closed) {
 			result = api::Fail(api::error::kUnavailable, "the plugin stopped");
+		}
+		if (self->_services.action) {
+			self->_services.action(op, details, OutcomeOf(result));
 		}
 		self->_services.complete(ticket, std::move(result));
 		--self->_pending;

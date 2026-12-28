@@ -7,75 +7,74 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_poll.h"
 
+#include "api/api_polls.h"
+#include "apiwrap.h"
+#include "base/qt/qt_key_modifiers.h"
+#include "base/crc32hash.h"
+#include "base/timer.h"
+#include "base/unixtime.h"
+#include "calls/calls_instance.h"
 #include "core/click_handler_types.h"
 #include "core/ui_integration.h" // TextContext
+#include "data/stickers/data_custom_emoji.h"
+#include "data/data_channel.h"
 #include "data/data_cloud_file.h"
+#include "data/data_document.h"
+#include "data/data_file_origin.h"
 #include "data/data_location.h"
-#include "lang/lang_keys.h"
-#include "lang/lang_tag.h"
+#include "data/data_media_types.h"
+#include "data/data_photo.h"
+#include "data/data_photo_media.h"
+#include "data/data_poll.h"
+#include "data/data_session.h"
+#include "data/data_web_page.h"
+#include "history/admin_log/history_admin_log_item.h"
+#include "history/view/controls/history_view_webpage_processor.h"
+#include "history/view/media/menu/history_view_poll_menu.h"
+#include "history/view/media/history_view_location.h"
+#include "history/view/media/history_view_media_common.h"
+#include "history/view/media/history_view_web_page.h"
+#include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_group_call_bar.h"
+#include "history/view/history_view_message.h"
+#include "history/view/history_view_reaction_preview.h"
+#include "history/view/history_view_text_helper.h"
+#include "history/history.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "history/view/history_view_message.h"
-#include "history/view/history_view_cursor_state.h"
-#include "history/view/history_view_reaction_preview.h"
-#include "history/view/history_view_text_helper.h"
-#include "history/view/media/menu/history_view_poll_menu.h"
-#include "calls/calls_instance.h"
-#include "ui/widgets/dropdown_menu.h"
-#include "ui/widgets/menu/menu_action.h"
-#include "ui/chat/message_bubble.h"
-#include "ui/chat/chat_style.h"
-#include "ui/image/image.h"
-#include "ui/item_text_options.h"
-#include "ui/text/text_options.h"
-#include "ui/text/format_values.h"
-#include "ui/effects/animations.h"
-#include "ui/effects/radial_animation.h"
-#include "ui/effects/ripple_animation.h"
-#include "ui/effects/fireworks_animation.h"
-#include "ui/toast/toast.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
-#include "ui/dynamic_image.h"
-#include "ui/dynamic_thumbnails.h"
-#include "poll/poll_link_thumbnail.h"
-#include "poll/poll_media_upload.h"
-#include "history/view/media/history_view_location.h"
-#include "history/view/media/history_view_media_common.h"
-#include "history/view/history_view_group_call_bar.h"
-#include "data/data_media_types.h"
-#include "data/data_document.h"
-#include "data/data_channel.h"
-#include "data/data_photo.h"
-#include "data/data_photo_media.h"
-#include "data/data_file_origin.h"
-#include "data/data_poll.h"
-#include "data/data_user.h"
-#include "data/data_session.h"
-#include "data/data_web_page.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "base/crc32hash.h"
-#include "base/unixtime.h"
-#include "base/timer.h"
-#include "base/qt/qt_key_modifiers.h"
+#include "lang/lang_keys.h"
+#include "lang/lang_tag.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
-#include "apiwrap.h"
-#include "api/api_polls.h"
-#include "window/window_session_controller.h"
-#include "ui/layers/generic_box.h"
-#include "ui/wrap/padding_wrap.h"
-#include "ui/wrap/vertical_layout.h"
-#include "ui/widgets/labels.h"
-#include "history/view/controls/history_view_webpage_processor.h"
-#include "history/view/media/history_view_web_page.h"
-#include "history/admin_log/history_admin_log_item.h"
-#include "history/history.h"
+#include "poll/poll_link_thumbnail.h"
+#include "poll/poll_media_upload.h"
+#include "ui/chat/chat_style.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
-#include "ui/effects/path_shift_gradient.h"
+#include "ui/chat/message_bubble.h"
+#include "ui/effects/animations.h"
+#include "ui/effects/fireworks_animation.h"
+#include "ui/effects/radial_animation.h"
+#include "ui/effects/ripple_animation.h"
+#include "ui/image/image.h"
+#include "ui/layers/generic_box.h"
+#include "ui/text/format_values.h"
+#include "ui/text/text_options.h"
+#include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/menu/menu_action.h"
+#include "ui/widgets/dropdown_menu.h"
+#include "ui/widgets/labels.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/dynamic_image.h"
+#include "ui/dynamic_thumbnails.h"
+#include "ui/item_text_options.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
 #include "window/themes/window_theme.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_chat_style.h"
@@ -83,6 +82,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_polls.h"
 #include "styles/style_widgets.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/ui/ayu_userpic.h"
 
 
@@ -342,7 +342,7 @@ void OpenLinkPreviewWidget::paintEvent(QPaintEvent *e) {
 	if (!media) {
 		return;
 	}
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto context = _theme->preparePaintContext(
 		_style.get(),
 		rect(),
@@ -492,7 +492,13 @@ struct PollThumbnailData {
 		Window::SessionController::MessageContext messageContext,
 		Fn<bool()> paused = nullptr) {
 	auto result = PollThumbnailData();
-	if (!media) {
+	const auto document = media.document;
+	const auto sticker = document && document->sticker();
+	const auto sound = document
+		&& (document->isSong() || document->isVoiceMessage());
+	if (!media
+		|| (sticker && FreshHidden::StickersHidden())
+		|| (!sticker && !sound && FreshHidden::MediaHidden())) {
 		return result;
 	}
 	if (media.photo) {
@@ -749,7 +755,7 @@ struct Poll::Part {
 
 	[[nodiscard]] virtual int countHeight(int innerWidth) const = 0;
 	virtual void draw(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int innerWidth,
 		int outerWidth,
@@ -779,7 +785,7 @@ struct Poll::Footer : public Poll::Part {
 
 	int countHeight(int innerWidth) const override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int innerWidth,
 		int outerWidth,
@@ -855,11 +861,13 @@ auto Poll::Footer::computeLayout(int innerWidth) const -> Layout {
 		? 0
 		: st::historyPollTotalVotesSkip;
 
-	const auto timerText = closeTimerText();
+	const auto mediaEditor
+		= (_owner->_parent->context() == Context::MediaEditor);
+	const auto timerText = mediaEditor ? QString() : closeTimerText();
 	const auto hasTimer = !timerText.isEmpty();
 	const auto lineHeight = st::msgDateFont->height;
 
-	if (result.compact) {
+	if (result.compact || mediaEditor) {
 		result.kind = Layout::Kind::PassiveLabel;
 		if (hasTimer) {
 			if (timerFooterMultiline(innerWidth)) {
@@ -959,12 +967,10 @@ QString Poll::Footer::linkButtonText() const {
 	const auto votedPublic = _owner->_voted
 		&& (_owner->_flags & PollData::Flag::PublicVotes);
 	return (_owner->showVotes() || votedPublic)
-		? ((_owner->_flags & PollData::Flag::PublicVotes)
-			? tr::lng_polls_view_votes(
-				tr::now,
-				lt_count,
-				_owner->_totalVotes)
-			: tr::lng_polls_view_results(tr::now))
+		? tr::lng_polls_view_votes(
+			tr::now,
+			lt_count,
+			_owner->_totalVotes)
 		: tr::lng_polls_submit_votes(tr::now);
 }
 
@@ -973,7 +979,7 @@ int Poll::Footer::countHeight(int innerWidth) const {
 }
 
 void Poll::Footer::draw(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int innerWidth,
 		int outerWidth,
@@ -986,7 +992,8 @@ void Poll::Footer::draw(
 	}
 
 	if (_linkRipple && !layout.compact) {
-		p.setOpacity(st::historyPollRippleOpacity);
+		const auto baseOpacity = p.opacity();
+		p.setOpacity(baseOpacity * st::historyPollRippleOpacity);
 		_linkRipple->paint(
 			p,
 			left - st::msgPadding.left() - _linkRippleShift,
@@ -996,7 +1003,7 @@ void Poll::Footer::draw(
 		if (_linkRipple->empty()) {
 			_linkRipple.reset();
 		}
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 
 	switch (layout.kind) {
@@ -1009,7 +1016,8 @@ void Poll::Footer::draw(
 				+ sep
 				+ closeTimerText();
 			const auto fullw = st::msgDateFont->width(full);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				left + (innerWidth - fullw) / 2,
 				layout.textY,
 				outerWidth,
@@ -1019,12 +1027,18 @@ void Poll::Footer::draw(
 			const auto labelWidth = _totalVotesLabel.maxWidth();
 			const auto labelLeft = left
 				+ (innerWidth - labelWidth) / 2;
-			_totalVotesLabel.drawLeftElided(
+			_totalVotesLabel.draw(
 				p,
-				labelLeft,
-				layout.textY,
-				labelWidth,
-				outerWidth);
+				{
+					.position = style::rtlpoint(
+						labelLeft,
+						layout.textY,
+						outerWidth - labelWidth),
+					.availableWidth = labelWidth,
+					.palette = context.textPalette,
+					.paused = context.paused,
+					.elisionLines = 1,
+				});
 		}
 		break;
 	}
@@ -1033,7 +1047,8 @@ void Poll::Footer::draw(
 		p.setPen(stm->msgFileThumbLinkFg);
 		const auto text = tr::lng_polls_add_option_save(tr::now);
 		const auto textw = st::semiboldFont->width(text);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			left + (innerWidth - textw) / 2,
 			layout.textY,
 			outerWidth,
@@ -1044,23 +1059,33 @@ void Poll::Footer::draw(
 	case Layout::Kind::AdminVotes: {
 		p.setPen(stm->msgFileThumbLinkFg);
 		const auto labelWidth = _adminVotesLabel.maxWidth();
-		_adminVotesLabel.drawLeft(
+		_adminVotesLabel.draw(
 			p,
-			left + (innerWidth - labelWidth) / 2,
-			layout.textY,
-			labelWidth,
-			outerWidth);
+			{
+				.position = style::rtlpoint(
+					left + (innerWidth - labelWidth) / 2,
+					layout.textY,
+					outerWidth - labelWidth),
+				.availableWidth = labelWidth,
+				.palette = context.textPalette,
+				.paused = context.paused,
+			});
 		break;
 	}
 	case Layout::Kind::AdminBack: {
 		p.setPen(stm->msgFileThumbLinkFg);
 		const auto backw = _adminBackVoteLabel.maxWidth();
-		_adminBackVoteLabel.drawLeft(
+		_adminBackVoteLabel.draw(
 			p,
-			left + (innerWidth - backw) / 2,
-			layout.textY,
-			backw,
-			outerWidth);
+			{
+				.position = style::rtlpoint(
+					left + (innerWidth - backw) / 2,
+					layout.textY,
+					outerWidth - backw),
+				.availableWidth = backw,
+				.palette = context.textPalette,
+				.paused = context.paused,
+			});
 		break;
 	}
 	case Layout::Kind::LinkButton: {
@@ -1070,7 +1095,8 @@ void Poll::Footer::draw(
 			: stm->msgDateFg);
 		const auto string = linkButtonText();
 		const auto stringw = st::semiboldFont->width(string);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			left + (innerWidth - stringw) / 2,
 			layout.textY,
 			outerWidth,
@@ -1085,7 +1111,8 @@ void Poll::Footer::draw(
 		p.setPen(stm->msgDateFg);
 		const auto timerText = closeTimerText();
 		const auto timerw = st::msgDateFont->width(timerText);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			left + (innerWidth - timerw) / 2,
 			layout.timerY,
 			outerWidth,
@@ -1206,7 +1233,7 @@ struct Poll::AddOption : public Poll::Part {
 
 	int countHeight(int innerWidth) const override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int innerWidth,
 		int outerWidth,
@@ -1262,7 +1289,7 @@ int Poll::AddOption::countHeight(int innerWidth) const {
 }
 
 void Poll::AddOption::draw(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int innerWidth,
 		int outerWidth,
@@ -1275,7 +1302,8 @@ void Poll::AddOption::draw(
 	const auto textTop = padding.top();
 
 	if (_addOptionRipple) {
-		p.setOpacity(st::historyPollRippleOpacity);
+		const auto baseOpacity = p.opacity();
+		p.setOpacity(baseOpacity * st::historyPollRippleOpacity);
 		_addOptionRipple->paint(
 			p,
 			left - st::msgPadding.left(),
@@ -1285,7 +1313,7 @@ void Poll::AddOption::draw(
 		if (_addOptionRipple->empty()) {
 			_addOptionRipple.reset();
 		}
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 
 	const auto color = stm->msgDateFg->c;
@@ -1301,7 +1329,8 @@ void Poll::AddOption::draw(
 	p.setPen(stm->msgDateFg);
 	const auto text = tr::lng_polls_add_option(tr::now);
 	const auto textw = st::normalFont->width(text);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left + st::historyPollAnswerPadding.left(),
 		textTop,
 		outerWidth,
@@ -1363,7 +1392,7 @@ struct Poll::Header : public Poll::Part {
 
 	int countHeight(int innerWidth) const override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int innerWidth,
 		int outerWidth,
@@ -1407,17 +1436,17 @@ struct Poll::Header : public Poll::Part {
 		TextSelection selection) const;
 	void updateRecentVoters();
 	void paintRecentVoters(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		const PaintContext &context) const;
 	void paintShowSolution(
-		Painter &p,
+		QPainter &p,
 		int right,
 		int top,
 		const PaintContext &context) const;
-	void showSolution() const;
-	void solutionToggled(
+	bool showSolution() const;
+	bool solutionToggled(
 		bool solutionShown,
 		anim::type animated = anim::type::normal) const;
 	[[nodiscard]] bool canShowSolution() const;
@@ -1430,7 +1459,7 @@ struct Poll::Header : public Poll::Part {
 	[[nodiscard]] int countSolutionBlockHeight(int innerWidth) const;
 	[[nodiscard]] int countSolutionMediaHeight(int mediaWidth) const;
 	void paintSolutionBlock(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int paintw,
@@ -1469,7 +1498,7 @@ int Poll::Header::countHeight(int innerWidth) const {
 }
 
 void Poll::Header::draw(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int innerWidth,
 		int outerWidth,
@@ -1492,7 +1521,7 @@ void Poll::Header::draw(
 			const auto target = countTopMediaRect(tshift);
 			p.setPen(Qt::NoPen);
 			p.setBrush(stm->msgFileBg);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			if (_attachedMedia->kind
 					== PollThumbnailKind::Emoji) {
 				p.drawRoundedRect(
@@ -1545,8 +1574,7 @@ void Poll::Header::draw(
 	if (const auto descriptionHeight
 			= countDescriptionHeight(innerWidth)) {
 		p.setPen(stm->historyTextFg);
-		_owner->_parent->prepareCustomEmojiPaint(
-			p, context, _description);
+		_owner->_parent->prepareCustomEmojiPaint(_description);
 		_description.draw(p, {
 			.position = { left, tshift },
 			.outerWidth = outerWidth,
@@ -1569,7 +1597,7 @@ void Poll::Header::draw(
 	}
 
 	p.setPen(stm->historyTextFg);
-	_owner->_parent->prepareCustomEmojiPaint(p, context, _question);
+	_owner->_parent->prepareCustomEmojiPaint(_question);
 	_question.draw(p, {
 		.position = { left, tshift },
 		.outerWidth = outerWidth,
@@ -1584,8 +1612,18 @@ void Poll::Header::draw(
 		+ st::historyPollSubtitleSkip;
 
 	p.setPen(stm->msgDateFg);
-	_subtitle.drawLeftElided(
-		p, left, tshift, innerWidth, outerWidth);
+	_subtitle.draw(
+		p,
+		{
+			.position = style::rtlpoint(
+				left,
+				tshift,
+				outerWidth - innerWidth),
+			.availableWidth = innerWidth,
+			.palette = context.textPalette,
+			.paused = context.paused,
+			.elisionLines = 1,
+		});
 	paintRecentVoters(
 		p, left + _subtitle.maxWidth(), tshift, context);
 	paintShowSolution(
@@ -1803,7 +1841,7 @@ struct Poll::Options : public Poll::Part {
 
 	int countHeight(int innerWidth) const override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int innerWidth,
 		int outerWidth,
@@ -1822,9 +1860,7 @@ struct Poll::Options : public Poll::Part {
 	void checkSendingAnimation() const;
 	void unloadHeavyPart() override;
 
-	[[nodiscard]] int countAnswerContentWidth(
-		const Answer &answer,
-		int innerWidth) const;
+	[[nodiscard]] int countAnswerContentWidth(int innerWidth) const;
 	[[nodiscard]] int countVotesExtraHeight(
 		const Answer &answer,
 		int textWidth) const;
@@ -1844,7 +1880,7 @@ struct Poll::Options : public Poll::Part {
 	void resetAnswersAnimation() const;
 	void radialAnimationCallback() const;
 	void paintAnswer(
-		Painter &p,
+		QPainter &p,
 		const Answer &answer,
 		const AnswerGeometry &geometry,
 		int previousOverflow,
@@ -1855,14 +1891,14 @@ struct Poll::Options : public Poll::Part {
 		int outerWidth,
 		const PaintContext &context) const;
 	void paintRadio(
-		Painter &p,
+		QPainter &p,
 		const Answer &answer,
 		int left,
 		int top,
 		int topPadding,
 		const PaintContext &context) const;
 	void paintPercent(
-		Painter &p,
+		QPainter &p,
 		const QString &percent,
 		int percentWidth,
 		int left,
@@ -1871,7 +1907,7 @@ struct Poll::Options : public Poll::Part {
 		int outerWidth,
 		const PaintContext &context) const;
 	void paintFilling(
-		Painter &p,
+		QPainter &p,
 		bool chosen,
 		bool correct,
 		float64 filling,
@@ -1927,7 +1963,7 @@ int Poll::Options::countHeight(int innerWidth) const {
 }
 
 void Poll::Options::draw(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int innerWidth,
 		int outerWidth,
@@ -2011,9 +2047,7 @@ TextState Poll::Options::textState(
 				const auto aleft = left
 					+ st::historyPollAnswerPadding.left();
 				const auto atop = tshift + geometry.textTop;
-				const auto textWidth = countAnswerContentWidth(
-					answer,
-					innerWidth);
+				const auto textWidth = countAnswerContentWidth(innerWidth);
 				const auto textState = answer.text.getStateLeft(
 					point - QPoint(aleft, atop),
 					textWidth,
@@ -2219,16 +2253,16 @@ QSize Poll::countOptimalSize() {
 	auto maxWidth = st::msgFileMinWidth;
 	accumulate_max(maxWidth, paddings + _headerPart->_description.maxWidth());
 	accumulate_max(maxWidth, paddings + _headerPart->_question.maxWidth());
+	const auto anyMedia = _optionsPart->_anyAnswerHasMedia
+		? (PollAnswerMediaSize() + PollAnswerMediaSkip())
+		: 0;
 	for (const auto &answer : _optionsPart->_answers) {
-		const auto media = answer.thumbnail
-			? (PollAnswerMediaSize() + PollAnswerMediaSkip())
-			: 0;
 		accumulate_max(
 			maxWidth,
 			paddings
 			+ st::historyPollAnswerPadding.left()
 			+ answer.text.maxWidth()
-			+ media
+			+ anyMedia
 			+ st::historyPollAnswerPadding.right());
 	}
 
@@ -2241,7 +2275,7 @@ QSize Poll::countOptimalSize() {
 }
 
 bool Poll::showVotes() const {
-	if (_adminShowResults) {
+	if (_adminShowResults || (_parent->context() == Context::MediaEditor)) {
 		return true;
 	}
 	if (_flags & PollData::Flag::HideResultsUntilClose) {
@@ -2266,7 +2300,7 @@ PollData::VoteRestriction Poll::knownVoteRestriction() const {
 	}
 	if (_poll->subscribersOnly()) {
 		const auto channel = _parent->data()->history()->peer->asChannel();
-		if (channel && !channel->amIn()) {
+		if (channel && !channel->amParticipant()) {
 			return PollData::VoteRestriction::SubscribersOnly;
 		}
 	}
@@ -2361,7 +2395,8 @@ bool Poll::inlineFooter() const {
 }
 
 bool Poll::canAddOption() const {
-	return (_flags & PollData::Flag::OpenAnswers)
+	return (_parent->context() != Context::MediaEditor)
+		&& (_flags & PollData::Flag::OpenAnswers)
 		&& !(_flags & PollData::Flag::Closed)
 		&& !_parent->data()->Has<HistoryMessageForwarded>()
 		&& (int(_poll->answers.size())
@@ -2396,13 +2431,11 @@ void Poll::setAddOptionActive(bool active) {
 	}
 }
 
-int Poll::Options::countAnswerContentWidth(
-		const Answer &answer,
-		int innerWidth) const {
+int Poll::Options::countAnswerContentWidth(int innerWidth) const {
 	const auto answerWidth = innerWidth
 		- st::historyPollAnswerPadding.left()
 		- st::historyPollAnswerPadding.right();
-	const auto mediaWidth = answer.thumbnail
+	const auto mediaWidth = _anyAnswerHasMedia
 		? (PollAnswerMediaSize() + PollAnswerMediaSkip())
 		: 0;
 	return std::max(1, answerWidth - mediaWidth);
@@ -2443,7 +2476,7 @@ auto Poll::Options::countAnswerGeometry(
 	int innerWidth) const
 -> AnswerGeometry {
 	const auto media = answer.thumbnail ? PollAnswerMediaSize() : 0;
-	const auto textWidth = countAnswerContentWidth(answer, innerWidth);
+	const auto textWidth = countAnswerContentWidth(innerWidth);
 	const auto &padding = answer.thumbnail
 		? st::historyPollAnswerPadding
 		: st::historyPollAnswerPaddingNoMedia;
@@ -2998,13 +3031,12 @@ void Poll::Options::checkQuizAnswered() {
 	}
 }
 
-void Poll::Header::showSolution() const {
-	if (!_owner->_poll->solution.text.isEmpty()) {
-		solutionToggled(true);
-	}
+bool Poll::Header::showSolution() const {
+	return !_owner->_poll->solution.text.isEmpty()
+		&& solutionToggled(true);
 }
 
-void Poll::Header::solutionToggled(
+bool Poll::Header::solutionToggled(
 		bool solutionShown,
 		anim::type animated) const {
 	_solutionShown = solutionShown;
@@ -3015,7 +3047,7 @@ void Poll::Header::solutionToggled(
 			_solutionButtonAnimation.stop();
 			_owner->repaint();
 		}
-		return;
+		return false;
 	}
 	_solutionButtonVisible = visible;
 	if (animated == anim::type::instant) {
@@ -3027,7 +3059,7 @@ void Poll::Header::solutionToggled(
 			visible ? 1. : 0.,
 			st::fadeWrapDuration);
 	}
-	_owner->history()->owner().requestViewResize(_owner->_parent);
+	return true;
 }
 
 void Poll::Header::updateRecentVoters() {
@@ -3127,6 +3159,7 @@ void Poll::Options::updateAnswers() {
 		});
 		return;
 	}
+	const auto has = _owner->hasHeavyPart();
 	_answers = ranges::views::all(options) | ranges::views::transform([&](
 			const QByteArray &option) {
 		auto result = Answer();
@@ -3164,6 +3197,10 @@ void Poll::Options::updateAnswers() {
 	});
 
 	resetAnswersAnimation();
+
+	if (has && !_owner->hasHeavyPart()) {
+		_owner->_parent->checkHeavyPart();
+	}
 }
 
 ClickHandlerPtr Poll::Options::createAnswerClickHandler(
@@ -3431,6 +3468,7 @@ void Poll::Options::updateAnswerVotes() {
 			gsl::make_span(PercentsStorage).subspan(0, count));
 	}
 
+	const auto has = _owner->hasHeavyPart();
 	for (auto &answer : _answers) {
 		const auto i = ranges::find(
 			_owner->_poll->answers,
@@ -3445,9 +3483,12 @@ void Poll::Options::updateAnswerVotes() {
 			maxVotes,
 			showPercent);
 	}
+	if (has && !_owner->hasHeavyPart()) {
+		_owner->_parent->checkHeavyPart();
+	}
 }
 
-void Poll::draw(Painter &p, const PaintContext &context) const {
+void Poll::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) return;
 	auto paintw = width();
 
@@ -3492,7 +3533,7 @@ void Poll::Options::radialAnimationCallback() const {
 }
 
 void Poll::Header::paintRecentVoters(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		const PaintContext &context) const {
@@ -3519,7 +3560,7 @@ void Poll::Header::paintRecentVoters(
 		const auto paintContent = [&](QPainter &p) {
 			p.setPen(pen);
 			p.setBrush(Qt::NoBrush);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			AyuUserpic::PaintShape(p, x, y, size);
 		};
 		if (_owner->usesBubblePattern(context)) {
@@ -3544,18 +3585,23 @@ void Poll::Header::paintRecentVoters(
 }
 
 void Poll::Header::paintShowSolution(
-		Painter &p,
+		QPainter &p,
 		int right,
 		int top,
 		const PaintContext &context) const {
 	const auto shown = _solutionButtonAnimation.value(
 		_solutionButtonVisible ? 1. : 0.);
-	if (!shown) {
+	if (!shown || (_owner->_parent->context() == Context::MediaEditor)) {
 		return;
 	}
 	if (!_showSolutionLink) {
 		_showSolutionLink = std::make_shared<LambdaClickHandler>(
-			crl::guard(_owner, [=] { _owner->_headerPart->showSolution(); }));
+			crl::guard(_owner, [=] {
+				if (_owner->_headerPart->showSolution()) {
+					_owner->history()->owner().requestViewResize(
+						_owner->_parent);
+				}
+			}));
 	}
 	const auto stm = context.messageStyle();
 	const auto &icon = stm->historyQuizExplain;
@@ -3567,14 +3613,14 @@ void Poll::Header::paintShowSolution(
 		p.save();
 		p.translate(x + icon.width() / 2, y + icon.height() / 2);
 		p.scale(shown, shown);
-		p.setOpacity(shown);
+		p.setOpacity(p.opacity() * shown);
 		icon.paint(p, -icon.width() / 2, -icon.height() / 2, _owner->width());
 		p.restore();
 	}
 }
 
 void Poll::Header::paintSolutionBlock(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int paintw,
@@ -3584,9 +3630,12 @@ void Poll::Header::paintSolutionBlock(
 	}
 	if (!_closeSolutionLink) {
 		_closeSolutionLink = std::make_shared<LambdaClickHandler>(
-			crl::guard(
-				_owner,
-				[=] { _owner->_headerPart->solutionToggled(false); }));
+			crl::guard(_owner, [=] {
+				if (_owner->_headerPart->solutionToggled(false)) {
+					_owner->history()->owner().requestViewResize(
+						_owner->_parent);
+				}
+			}));
 	}
 
 	const auto &qst = st::historyPagePreview;
@@ -3615,7 +3664,8 @@ void Poll::Header::paintSolutionBlock(
 	p.setPen(cache->outlines[0]);
 	p.setFont(st::semiboldFont);
 	const auto closeArea = st::historyPollExplanationCloseSize;
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		innerLeft,
 		yshift,
 		_owner->width(),
@@ -3644,7 +3694,7 @@ void Poll::Header::paintSolutionBlock(
 	yshift += st::semiboldFont->height + st::historyPollExplanationTitleSkip;
 
 	p.setPen(stm->historyTextFg);
-	_owner->_parent->prepareCustomEmojiPaint(p, context, _solutionText);
+	_owner->_parent->prepareCustomEmojiPaint(_solutionText);
 	_solutionText.draw(p, {
 		.position = { innerLeft, yshift },
 		.outerWidth = _owner->width(),
@@ -3683,7 +3733,7 @@ void Poll::Header::paintSolutionBlock(
 }
 
 void Poll::Options::paintAnswer(
-		Painter &p,
+		QPainter &p,
 		const Answer &answer,
 		const AnswerGeometry &geometry,
 		int previousOverflow,
@@ -3731,7 +3781,7 @@ void Poll::Options::paintAnswer(
 		- st::historyPollAnswerPadding.left()
 		- st::historyPollAnswerPadding.right();
 	const auto media = answer.thumbnail ? PollAnswerMediaSize() : 0;
-	const auto textWidth = countAnswerContentWidth(answer, width);
+	const auto textWidth = countAnswerContentWidth(width);
 	const auto textContentHeight = answer.text.countHeight(textWidth);
 	const auto multilineAnswer = (textContentHeight
 		> st::historyPollPercentFont->height);
@@ -3746,8 +3796,9 @@ void Poll::Options::paintAnswer(
 		: 0;
 	const auto barContentWidth = std::max(1, awidth - anyMediaWidth);
 
+	const auto baseOpacity = p.opacity();
 	if (answer.ripple) {
-		p.setOpacity(st::historyPollRippleOpacity);
+		p.setOpacity(baseOpacity * st::historyPollRippleOpacity);
 		answer.ripple->paint(
 			p,
 			left - st::msgPadding.left(),
@@ -3757,7 +3808,7 @@ void Poll::Options::paintAnswer(
 		if (answer.ripple->empty()) {
 			answer.ripple.reset();
 		}
-		p.setOpacity(1.);
+		p.setOpacity(baseOpacity);
 	}
 
 	const auto paintVotesCount = [&](float64 opacity = 1.) {
@@ -3797,10 +3848,11 @@ void Poll::Options::paintAnswer(
 				? (textContentHeight
 					- (votesExtraHeight ? 0 : st::normalFont->height))
 				: 0);
-		p.setOpacity(opacity);
+		p.setOpacity(baseOpacity * opacity);
 		p.setFont(st::normalFont);
 		p.setPen(stm->msgDateFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			countX,
 			atop,
 			outerWidth,
@@ -3818,7 +3870,7 @@ void Poll::Options::paintAnswer(
 	if (animation) {
 		const auto opacity = animation->opacity.current();
 		if (opacity < 1.) {
-			p.setOpacity(1. - opacity);
+			p.setOpacity(baseOpacity * (1. - opacity));
 			paintRadio(p, answer, left, top, textPadding, context);
 		}
 		if (opacity > 0.) {
@@ -3826,7 +3878,7 @@ void Poll::Options::paintAnswer(
 				int(base::SafeRound(animation->percent.current()))) + '%';
 			const auto percentWidth = st::historyPollPercentFont->width(
 				percent);
-			p.setOpacity(opacity);
+			p.setOpacity(baseOpacity * opacity);
 			paintPercent(
 				p,
 				percent,
@@ -3837,7 +3889,7 @@ void Poll::Options::paintAnswer(
 				outerWidth,
 				context);
 			paintVotesCount(opacity);
-			p.setOpacity(sqrt(opacity));
+			p.setOpacity(baseOpacity * sqrt(opacity));
 			paintFilling(
 				p,
 				animation->chosen,
@@ -3850,7 +3902,7 @@ void Poll::Options::paintAnswer(
 				barContentWidth,
 				fillingContentHeight,
 				context);
-			p.setOpacity(1.);
+			p.setOpacity(baseOpacity);
 		}
 	} else if (!_owner->showVotes()) {
 		paintRadio(p, answer, left, top, textPadding, context);
@@ -3980,7 +4032,7 @@ void Poll::Options::paintAnswer(
 }
 
 void Poll::Options::paintRadio(
-		Painter &p,
+		QPainter &p,
 		const Answer &answer,
 		int left,
 		int top,
@@ -3990,7 +4042,7 @@ void Poll::Options::paintRadio(
 
 	const auto stm = context.messageStyle();
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto &radio = st::historyPollRadio;
 	const auto over = ClickHandler::showAsActive(answer.handler);
 	const auto &regular = stm->msgDateFg;
@@ -4070,7 +4122,7 @@ void Poll::Options::paintRadio(
 }
 
 void Poll::Options::paintPercent(
-		Painter &p,
+		QPainter &p,
 		const QString &percent,
 		int percentWidth,
 		int left,
@@ -4086,7 +4138,8 @@ void Poll::Options::paintPercent(
 	p.setFont(st::historyPollPercentFont);
 	p.setPen(stm->historyTextFg);
 	const auto pleft = aleft - percentWidth - st::historyPollPercentSkip;
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		pleft,
 		top + st::historyPollPercentTop,
 		outerWidth,
@@ -4095,7 +4148,7 @@ void Poll::Options::paintPercent(
 }
 
 void Poll::Options::paintFilling(
-		Painter &p,
+		QPainter &p,
 		bool chosen,
 		bool correct,
 		float64 filling,
@@ -4146,7 +4199,7 @@ void Poll::Options::paintFilling(
 		? st->boxTextFgGood()
 		: stm->msgFileBg;
 	p.setPen(Qt::NoPen);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	{
 		p.setBrush(anim::with_alpha(color->c, st::historyPollFillingBgOpacity));
 		p.drawRoundedRect(barleft, ftop, max, thickness, radius, radius);
@@ -4430,7 +4483,7 @@ QMargins Poll::bubbleRollRepaintMargins() const {
 }
 
 void Poll::paintBubbleFireworks(
-		Painter &p,
+		QPainter &p,
 		const QRect &bubble,
 		crl::time ms) const {
 	if (!_fireworksAnimation || _fireworksAnimation->paint(p, bubble)) {
@@ -4596,12 +4649,16 @@ bool Poll::Footer::timerFooterMultiline(int paintw) const {
 	const auto full = _totalVotesLabel.toString()
 		+ sep
 		+ timerText;
-	return centeredOverlapsInfo(st::msgDateFont->width(full), paintw);
+	const auto fullWidth = st::msgDateFont->width(full);
+	return (fullWidth > paintw) || centeredOverlapsInfo(fullWidth, paintw);
 }
 
 bool Poll::Footer::centeredOverlapsInfo(
 		int textWidth,
 		int innerWidth) const {
+	if (!_owner->isBubbleBottom()) {
+		return false;
+	}
 	const auto skipw = _owner->_parent->skipBlockWidth();
 	return (innerWidth + textWidth) / 2 > innerWidth - skipw;
 }

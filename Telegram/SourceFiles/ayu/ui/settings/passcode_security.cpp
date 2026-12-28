@@ -8,8 +8,6 @@
 #include "base/platform/base_platform_info.h"
 #include "core/application.h"
 #include "core/file_utilities.h"
-#include "crl/crl_async.h"
-#include "crl/crl_on_main.h"
 #include "lang/lang_keys.h"
 #include "lang_auto.h"
 #include "main/main_domain.h"
@@ -215,14 +213,13 @@ void PasscodeKdfBox(
 		Fn<void()> changed) {
 	box->setTitle(tr::fresh_PasscodeKdf());
 	const auto content = box->verticalLayout();
-	auto &local = Core::App().domain().local();
+	const auto &local = Core::App().domain().local();
 	const auto current = Storage::PasscodeKdfLevelOf(local.passcodeKdf());
 	const auto supported = Storage::PasscodeKdfArgon2Supported();
 	const auto group = std::make_shared<Ui::RadiobuttonGroup>(int(current));
 
 	Ui::AddSkip(content);
 	for (const auto level : {
-			PasscodeKdfLevel::Standard,
 			PasscodeKdfLevel::Strong,
 			PasscodeKdfLevel::Maximum }) {
 		const auto radio = content->add(
@@ -233,9 +230,7 @@ void PasscodeKdfBox(
 				KdfLevelName(level),
 				st::defaultBoxCheckbox),
 			st::boxRowPadding + style::margins(0, 0, 0, st::boxOptionListSkip));
-		const auto enabled = supported
-			|| (level == PasscodeKdfLevel::Standard);
-		radio->setDisabled(!enabled);
+		radio->setDisabled(!supported);
 		content->add(
 			object_ptr<Ui::FlatLabel>(
 				content,
@@ -303,11 +298,18 @@ void PasscodeKdfBox(
 		setBusy(true);
 		error->setText(tr::fresh_PasscodeKdfApplying(tr::now));
 		error->show();
-		const auto apply = [=] {
-			Core::App().domain().local().setPasscodeAsync(
-				passcode,
-				Storage::PasscodeKdfFor(level),
-				[=](bool ok) {
+		const auto apply = [=](Storage::PasscodeVerification verification) {
+			Storage::DeriveOnWorker(
+				Core::App().domain().local().prepareNewWrap(
+					passcode,
+					Storage::PasscodeKdfFor(level)),
+				crl::guard(box, [=](Storage::PasscodeDerivation &&derived) {
+					auto &local = Core::App().domain().local();
+					const auto result = local.setPasscode(
+						std::move(derived),
+						verification);
+					const auto ok
+						= (result == Storage::SetPasscodeResult::Success);
 					if (ok) {
 						Core::App().localPasscodeChanged();
 					}
@@ -322,25 +324,27 @@ void PasscodeKdfBox(
 						changed();
 					}
 					box->closeBox();
-				});
+				}));
 		};
-		CheckPasscodeAsync(passcode, crl::guard(box, [=](
-				Storage::PasscodeCheck result) {
-			switch (result) {
-			case Storage::PasscodeCheck::Failed:
-				fail(tr::fresh_PasscodeKeyUnavailable(tr::now));
-				return;
-			case Storage::PasscodeCheck::Wrong:
-				cSetPasscodeBadTries(cPasscodeBadTries() + 1);
-				cSetPasscodeLastTry(crl::now());
-				fail(tr::lng_passcode_wrong(tr::now));
-				return;
-			case Storage::PasscodeCheck::Correct:
-				break;
-			}
-			FreshPasscodeGuard::RegisterSuccess();
-			apply();
-		}));
+		Storage::DeriveOnWorker(
+			Core::App().domain().local().prepareOpen(passcode),
+			crl::guard(box, [=](Storage::PasscodeDerivation &&derived) {
+				if (derived.failed()) {
+					fail(tr::fresh_PasscodeKeyUnavailable(tr::now));
+					return;
+				}
+				auto &local = Core::App().domain().local();
+				const auto verification = local.verifyPasscode(
+					std::move(derived));
+				if (!verification) {
+					cSetPasscodeBadTries(cPasscodeBadTries() + 1);
+					cSetPasscodeLastTry(crl::now());
+					fail(tr::lng_passcode_wrong(tr::now));
+					return;
+				}
+				FreshPasscodeGuard::RegisterSuccess();
+				apply(*verification);
+			}));
 	};
 	QObject::connect(field, &Ui::MaskedInputField::submitted, save);
 	box->setFocusCallback([=] { field->setFocusFast(); });
@@ -353,43 +357,6 @@ void PasscodeKdfBox(
 }
 
 } // namespace
-
-void CheckPasscodeAsync(
-		const QByteArray &passcode,
-		Fn<void(Storage::PasscodeCheck)> done) {
-	const auto input = Core::App().domain().local().passcodeKdfInput();
-	if (!input) {
-		done(Storage::PasscodeCheck::Failed);
-		return;
-	}
-	crl::async([=] {
-		auto key = Storage::PrecomputedPasscodeKey{
-			.salt = input->salt,
-			.kdf = input->kdf,
-			.key = Storage::DerivePasscodeKey(
-				passcode,
-				input->salt,
-				input->kdf),
-		};
-		crl::on_main([=, key = std::move(key)] {
-			auto &domain = Core::App().domain();
-			done(domain.started()
-				? domain.local().checkPasscodeKey(key)
-				: Storage::PasscodeCheck::Failed);
-		});
-	});
-}
-
-void SetPasscodeAsync(const QByteArray &passcode, Fn<void(bool)> done) {
-	auto &local = Core::App().domain().local();
-	local.setPasscodeAsync(passcode, local.passcodeKdf(), [=](bool ok) {
-		if (ok) {
-			FreshPasscodeGuard::RegisterSuccess();
-			Core::App().localPasscodeChanged();
-		}
-		done(ok);
-	});
-}
 
 void AddPasscodeStrength(
 		not_null<Ui::VerticalLayout*> content,

@@ -582,6 +582,14 @@ void AyuSettings::attachVault() {
 				settings._shadowBanIds = p["shadowBanIds"].get<
 					std::unordered_set<int64>>();
 			}
+			if (p.contains("saveExcludedChats")) {
+				settings._saveExcludedChats = p["saveExcludedChats"].get<
+					std::vector<int64>>();
+			}
+			if (p.contains("saveExcludedPeople")) {
+				settings._saveExcludedPeople = p["saveExcludedPeople"].get<
+					std::vector<int64>>();
+			}
 			if (p.contains("pluginsProxy")
 				&& p["pluginsProxy"].is_object()) {
 				settings._pluginsProxy = p["pluginsProxy"].get<PluginsProxy>();
@@ -610,6 +618,8 @@ void AyuSettings::save() {
 		const auto sealed = json{
 			{ "ghostModeSettings", p["ghostModeSettings"] },
 			{ "shadowBanIds", p["shadowBanIds"] },
+			{ "saveExcludedChats", p["saveExcludedChats"] },
+			{ "saveExcludedPeople", p["saveExcludedPeople"] },
 			{ "pluginsProxy", p["pluginsProxy"] },
 			{ "pluginsProxyList", p["pluginsProxyList"] },
 		};
@@ -623,6 +633,8 @@ void AyuSettings::save() {
 	if (strip) {
 		p.erase("ghostModeSettings");
 		p.erase("shadowBanIds");
+		p.erase("saveExcludedChats");
+		p.erase("saveExcludedPeople");
 		p.erase("pluginsProxy");
 		p.erase("pluginsProxyList");
 	}
@@ -690,6 +702,18 @@ void AyuSettings::removeShadowBan(int64 id) {
 		FiltersCacheController::fireUpdate();
 		save();
 	}
+}
+
+void AyuSettings::setSaveExcludedChats(std::vector<int64> val) {
+	if (_saveExcludedChats.current() == val) return;
+	_saveExcludedChats = std::move(val);
+	save();
+}
+
+void AyuSettings::setSaveExcludedPeople(std::vector<int64> val) {
+	if (_saveExcludedPeople.current() == val) return;
+	_saveExcludedPeople = std::move(val);
+	save();
 }
 
 void AyuSettings::validate() {
@@ -772,6 +796,7 @@ void AyuSettings::validate() {
 	validateRange(_lockedNotifications, 0, 2, defaults._lockedNotifications);
 	validateRange(_backupKeepCount, 1, 100, defaults._backupKeepCount);
 	validateRange(_backupIntervalHours, 1, 168, defaults._backupIntervalHours);
+	validateRange(_smoothScrollDuration, 100, 900, defaults._smoothScrollDuration);
 	validateRange(_replyBackgroundOpacity, 0, 50, defaults._replyBackgroundOpacity);
 	validateRange(_reactionBackgroundOpacity, 0, 50, defaults._reactionBackgroundOpacity);
 	validateRange(_wideMultiplier, 0.5, 4.0, defaults._wideMultiplier);
@@ -885,6 +910,20 @@ void AyuSettings::setHideFromBlocked(bool val) {
 void AyuSettings::setSemiTransparentDeletedMessages(bool val) {
 	if (_semiTransparentDeletedMessages.current() == val) return;
 	_semiTransparentDeletedMessages = val;
+	save();
+
+	repaintApp();
+}
+
+void AyuSettings::setSmoothScroll(bool val) {
+	if (_smoothScroll.current() == val) return;
+	_smoothScroll = val;
+	save();
+}
+
+void AyuSettings::setSmoothScrollDuration(int val) {
+	if (_smoothScrollDuration.current() == val) return;
+	_smoothScrollDuration = val;
 	save();
 }
 
@@ -1125,6 +1164,72 @@ void AyuSettings::setSimpleQuotesAndReplies(bool val) {
 void AyuSettings::setHideFastShare(bool val) {
 	if (_hideFastShare.current() == val) return;
 	_hideFastShare = val;
+	save();
+}
+
+void AyuSettings::setHideMedia(bool val) {
+	if (_hideMedia.current() == val) return;
+	_hideMedia = val;
+	save();
+}
+
+void AyuSettings::setHideStickers(bool val) {
+	if (_hideStickers.current() == val) return;
+	_hideStickers = val;
+	save();
+}
+
+void AyuSettings::setHideHtmlWidgets(bool val) {
+	if (_hideHtmlWidgets.current() == val) return;
+	_hideHtmlWidgets = val;
+	save();
+}
+
+void AyuSettings::setHideCustomEmoji(bool val) {
+	if (_hideCustomEmoji.current() == val) return;
+	_hideCustomEmoji = val;
+	save();
+}
+
+void AyuSettings::setHideAvatars(bool val) {
+	if (_hideAvatars.current() == val) return;
+	_hideAvatars = val;
+	save();
+}
+
+void AyuSettings::setHideChatWallpapers(bool val) {
+	if (_hideChatWallpapers.current() == val) return;
+	_hideChatWallpapers = val;
+	save();
+}
+
+void AyuSettings::setHideAudio(bool val) {
+	if (_hideAudio.current() == val) return;
+	_hideAudio = val;
+	save();
+}
+
+void AyuSettings::setHideMarkdownContent(bool val) {
+	if (_hideMarkdownContent.current() == val) return;
+	_hideMarkdownContent = val;
+	save();
+}
+
+void AyuSettings::setHideMiniApps(bool val) {
+	if (_hideMiniApps.current() == val) return;
+	_hideMiniApps = val;
+	save();
+}
+
+void AyuSettings::setHideInstantView(bool val) {
+	if (_hideInstantView.current() == val) return;
+	_hideInstantView = val;
+	save();
+}
+
+void AyuSettings::setHideCodeHighlighting(bool val) {
+	if (_hideCodeHighlighting.current() == val) return;
+	_hideCodeHighlighting = val;
 	save();
 }
 
@@ -2008,11 +2113,15 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"saveEditedOwn", s._saveEditedOwn.current()},
 		{"saveForBots", s._saveForBots.current()},
 		{"shadowBanIds", s._shadowBanIds},
+		{"saveExcludedChats", s._saveExcludedChats.current()},
+		{"saveExcludedPeople", s._saveExcludedPeople.current()},
 		{"filtersEnabled", s._filtersEnabled.current()},
 		{"filtersEnabledInChats", s._filtersEnabledInChats.current()},
 		{"hideFromBlocked", s._hideFromBlocked.current()},
 		{"semiTransparentDeletedMessages", s._semiTransparentDeletedMessages.current()},
 		{"disableAds", s._disableAds.current()},
+		{"smoothScroll", s._smoothScroll.current()},
+		{"smoothScrollDuration", s._smoothScrollDuration.current()},
 		{"invertSwipeGestures", s._invertSwipeGestures.current()},
 		{"disableStories", s._disableStories.current()},
 		{"disableCustomBackgrounds", s._disableCustomBackgrounds.current()},
@@ -2050,6 +2159,17 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"appIcon", s._appIcon.current()},
 		{"simpleQuotesAndReplies", s._simpleQuotesAndReplies.current()},
 		{"hideFastShare", s._hideFastShare.current()},
+		{"hideMedia", s._hideMedia.current()},
+		{"hideStickers", s._hideStickers.current()},
+		{"hideHtmlWidgets", s._hideHtmlWidgets.current()},
+		{"hideCustomEmoji", s._hideCustomEmoji.current()},
+		{"hideAvatars", s._hideAvatars.current()},
+		{"hideChatWallpapers", s._hideChatWallpapers.current()},
+		{"hideAudio", s._hideAudio.current()},
+		{"hideMarkdownContent", s._hideMarkdownContent.current()},
+		{"hideMiniApps", s._hideMiniApps.current()},
+		{"hideInstantView", s._hideInstantView.current()},
+		{"hideCodeHighlighting", s._hideCodeHighlighting.current()},
 		{"replaceBottomInfoWithIcons", s._replaceBottomInfoWithIcons.current()},
 		{"deletedMark", s._deletedMark.current()},
 		{"editedMark", s._editedMark.current()},
@@ -2206,11 +2326,15 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._saveEditedOwn = j.value("saveEditedOwn", defaults._saveEditedOwn.current());
 	s._saveForBots = j.value("saveForBots", defaults._saveForBots.current());
 	s._shadowBanIds = j.value("shadowBanIds", defaults._shadowBanIds);
+	s._saveExcludedChats = j.value("saveExcludedChats", defaults._saveExcludedChats.current());
+	s._saveExcludedPeople = j.value("saveExcludedPeople", defaults._saveExcludedPeople.current());
 	s._filtersEnabled = j.value("filtersEnabled", defaults._filtersEnabled.current());
 	s._filtersEnabledInChats = j.value("filtersEnabledInChats", defaults._filtersEnabledInChats.current());
 	s._hideFromBlocked = j.value("hideFromBlocked", defaults._hideFromBlocked.current());
 	s._semiTransparentDeletedMessages = j.value("semiTransparentDeletedMessages", defaults._semiTransparentDeletedMessages.current());
 	s._disableAds = j.value("disableAds", defaults._disableAds.current());
+	s._smoothScroll = j.value("smoothScroll", defaults._smoothScroll.current());
+	s._smoothScrollDuration = j.value("smoothScrollDuration", defaults._smoothScrollDuration.current());
 	s._invertSwipeGestures = j.value("invertSwipeGestures", defaults._invertSwipeGestures.current());
 	s._disableStories = j.value("disableStories", defaults._disableStories.current());
 	s._disableCustomBackgrounds = j.value("disableCustomBackgrounds", defaults._disableCustomBackgrounds.current());
@@ -2252,6 +2376,17 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._appIcon = j.value("appIcon", defaults._appIcon.current());
 	s._simpleQuotesAndReplies = j.value("simpleQuotesAndReplies", defaults._simpleQuotesAndReplies.current());
 	s._hideFastShare = j.value("hideFastShare", defaults._hideFastShare.current());
+	s._hideMedia = j.value("hideMedia", defaults._hideMedia.current());
+	s._hideStickers = j.value("hideStickers", defaults._hideStickers.current());
+	s._hideHtmlWidgets = j.value("hideHtmlWidgets", defaults._hideHtmlWidgets.current());
+	s._hideCustomEmoji = j.value("hideCustomEmoji", defaults._hideCustomEmoji.current());
+	s._hideAvatars = j.value("hideAvatars", defaults._hideAvatars.current());
+	s._hideChatWallpapers = j.value("hideChatWallpapers", defaults._hideChatWallpapers.current());
+	s._hideAudio = j.value("hideAudio", defaults._hideAudio.current());
+	s._hideMarkdownContent = j.value("hideMarkdownContent", defaults._hideMarkdownContent.current());
+	s._hideMiniApps = j.value("hideMiniApps", defaults._hideMiniApps.current());
+	s._hideInstantView = j.value("hideInstantView", defaults._hideInstantView.current());
+	s._hideCodeHighlighting = j.value("hideCodeHighlighting", defaults._hideCodeHighlighting.current());
 	s._replaceBottomInfoWithIcons = j.value("replaceBottomInfoWithIcons", defaults._replaceBottomInfoWithIcons.current());
 	s._deletedMark = j.value("deletedMark", defaults._deletedMark.current());
 	s._editedMark = j.value("editedMark", defaults._editedMark.current());

@@ -7,11 +7,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_indexed_list.h"
 
-#include "main/main_session.h"
 #include "data/data_session.h"
 #include "history/history.h"
+#include "main/main_session.h"
 
 namespace Dialogs {
+
+bool MatchesNameWords(not_null<Entry*> entry, const QStringList &words) {
+	const auto &names = entry->chatListNameWords();
+	return ranges::all_of(words, [&](const QString &word) {
+		return ranges::any_of(names, [&](const QString &name) {
+			return name.startsWith(word);
+		});
+	});
+}
 
 IndexedList::IndexedList(SortMode sortMode, FilterId filterId)
 : _sortMode(sortMode)
@@ -112,6 +121,15 @@ void IndexedList::peerNameChanged(
 	}
 }
 
+void IndexedList::entryNameChanged(
+		FilterId filterId,
+		Key key,
+		const base::flat_set<QChar> &oldLetters) {
+	Expects(_sortMode == SortMode::Date);
+
+	adjustNames(filterId, key, oldLetters);
+}
+
 void IndexedList::adjustByName(
 		Key key,
 		const base::flat_set<QChar> &oldLetters) {
@@ -151,15 +169,15 @@ void IndexedList::adjustByName(
 
 void IndexedList::adjustNames(
 		FilterId filterId,
-		not_null<History*> history,
+		Key key,
 		const base::flat_set<QChar> &oldLetters) {
-	const auto key = Dialogs::Key(history);
 	auto mainRow = _list.getRow(key);
 	if (!mainRow) return;
 
+	const auto entry = key.entry();
 	auto toRemove = oldLetters;
 	auto toAdd = base::flat_set<QChar>();
-	for (const auto &ch : key.entry()->chatListFirstLetters()) {
+	for (const auto &ch : entry->chatListFirstLetters()) {
 		auto j = toRemove.find(ch);
 		if (j == toRemove.cend()) {
 			toAdd.insert(ch);
@@ -169,7 +187,7 @@ void IndexedList::adjustNames(
 	}
 	for (auto ch : toRemove) {
 		if (_sortMode == SortMode::Date) {
-			history->removeChatListEntryByLetter(filterId, ch);
+			entry->removeChatListEntryByLetter(filterId, ch);
 		}
 		if (auto it = _index.find(ch); it != _index.cend()) {
 			it->second.remove(key, mainRow);
@@ -182,7 +200,7 @@ void IndexedList::adjustNames(
 		}
 		auto row = j->second.addToEnd(key);
 		if (_sortMode == SortMode::Date) {
-			history->addChatListEntryByLetter(filterId, ch, row);
+			entry->addChatListEntryByLetter(filterId, ch, row);
 		}
 	}
 	++_dateVersion;
@@ -257,24 +275,7 @@ std::vector<not_null<Row*>> IndexedList::filtered(
 	}
 	result.reserve(minimal->size());
 	for (const auto &row : *minimal) {
-		const auto &nameWords = row->entry()->chatListNameWords();
-		const auto found = [&](const QString &word) {
-			for (const auto &name : nameWords) {
-				if (name.startsWith(word)) {
-					return true;
-				}
-			}
-			return false;
-		};
-		const auto allFound = [&] {
-			for (const auto &word : words) {
-				if (!found(word)) {
-					return false;
-				}
-			}
-			return true;
-		}();
-		if (allFound) {
+		if (MatchesNameWords(row->entry(), words)) {
 			result.push_back(row);
 		}
 	}

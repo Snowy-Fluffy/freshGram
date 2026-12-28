@@ -9,25 +9,30 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/timer.h"
 #include "data/data_report.h"
-#include "ui/rp_widget.h"
+#include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_keyboard_text_selection.h"
+#include "history/view/history_view_link_preview.h"
+#include "history/view/history_view_top_bar_widget.h"
+#include "history/view/history_view_touch_scroll.h"
+#include "history/history_inner_widget_accessibility.h"
+#include "history/history_message_selection.h"
 #include "ui/controls/swipe_handler_data.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/thanos_effect_controller.h"
-#include "ui/dragging_scroll_manager.h"
+#include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/middle_click_autoscroll.h"
 #include "ui/widgets/tooltip.h"
-#include "ui/widgets/elastic_scroll.h"
+#include "ui/dragging_scroll_manager.h"
+#include "ui/rp_widget.h"
 #include "ui/userpic_view.h"
-#include "history/history_message_selection.h"
-#include "history/history_inner_widget_accessibility.h"
-#include "history/view/history_view_cursor_state.h"
-#include "history/view/history_view_keyboard_text_selection.h"
-#include "history/view/history_view_top_bar_widget.h"
 
 #include <QtGui/QPainterPath>
 
+class QPainter;
+
 struct ClickContext;
 struct ClickHandlerContext;
+struct HistorySelectedTextParts;
 
 namespace Data {
 struct Group;
@@ -45,6 +50,7 @@ enum class ElementChatMode : char;
 class ElementOverlayHost;
 class EmptyPainter;
 class Element;
+class GramReadLine;
 class TranslateTracker;
 class ReadMetricsTracker;
 struct PinnedId;
@@ -62,6 +68,13 @@ namespace HistoryView::ReplyButton {
 class Manager;
 struct ButtonParameters;
 } // namespace HistoryView::ReplyButton
+
+namespace Tgw {
+class ListSelection;
+class ListTouch;
+class WidgetSelection;
+class WidgetTouch;
+} // namespace Tgw
 
 namespace Window {
 class SessionController;
@@ -134,7 +147,9 @@ public:
 	QAccessible::Role accessibilityChildSubItemRole() const override;
 	QString accessibilityChildSubItemName(
 		int row, int column) const override;
-	QString accessibilityChildSubItemValue(
+	QString accessibilityChildSubItemDescription(
+		int row, int column) const override;
+	QString accessibilityChildSubItemIdentifier(
 		int row, int column) const override;
 	bool accessibilityChildSupportsActions(int index) const override;
 	quintptr accessibilityChildIdentity(int index) const override;
@@ -166,6 +181,7 @@ public:
 
 	void setItemsRevealHeight(int revealHeight);
 	void changeItemsRevealHeight(int revealHeight);
+	void registerReadMetricsActivity(); // The user scrolled.
 	void checkActivation();
 	void recountHistoryGeometry(bool initial = false);
 	void updateSize();
@@ -237,6 +253,7 @@ public:
 	void elementStartEffect(
 		not_null<const Element*> view,
 		Element *replacing);
+	HistoryView::GramReadLine *elementGramReadLine();
 
 	void startEffectOnRead(not_null<HistoryItem*> item);
 	void updateBotInfo(bool recount = true);
@@ -311,12 +328,12 @@ protected:
 	void contextMenuEvent(QContextMenuEvent *e) override;
 
 private:
-	[[nodiscard]] std::vector<Element*> accessibleElements() const;
+	friend class Tgw::ListSelection;
+	friend class Tgw::ListTouch;
+
+	[[nodiscard]] const std::vector<Element*> &accessibleElements() const;
+	void invalidateAccessibleElements();
 	[[nodiscard]] int accessibilityUnreadBarIndex() const;
-	[[nodiscard]] HistoryItem *accessibilityItemAtIndex(
-		int index,
-		const std::vector<Element*> &elements,
-		int barIndex) const;
 	void toggleMessageSelection();
 	void playPauseFocusedMedia();
 	void setAccessibilityFocusedItem(int index, HistoryItem *item);
@@ -326,11 +343,13 @@ private:
 	void applyAccessibilityFocus(int index, bool announceAlways);
 	[[nodiscard]] auto computeActiveColumns(int row) const
 		-> const std::vector<HistoryView::MessageSubItem> &;
+	[[nodiscard]] auto accessibilitySubItemAt(int row, int column) const
+		-> std::optional<HistoryView::MessageSubItem>;
 
 	void onTouchSelect();
 	void onTouchScrollTimer();
 	void markReadMetricsStale();
-	void registerReadMetricsActivity();
+	void refreshReadMetricsScreen();
 
 	[[nodiscard]] static int SelectionViewOffset(
 		not_null<const HistoryInner*> inner,
@@ -414,16 +433,22 @@ private:
 	void scrollDateHideByTimer();
 	void scrollDateCheckDownward();
 	bool canHaveFromUserpics() const;
-	void mouseActionStart(const QPoint &screenPos, Qt::MouseButton button);
+	void mouseActionStart(
+		const QPoint &screenPos,
+		Qt::MouseButton button,
+		bool fromTouch = false);
 	void mouseActionUpdate();
 	void mouseActionUpdate(const QPoint &screenPos);
-	void mouseActionFinish(const QPoint &screenPos, Qt::MouseButton button);
+	void mouseActionFinish(
+		const QPoint &screenPos,
+		Qt::MouseButton button,
+		bool fromTouch = false);
 	void mouseActionCancel();
 	std::unique_ptr<QMimeData> prepareDrag();
 	void performDrag();
 
 	void paintEmpty(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int width,
 		int height);
@@ -469,6 +494,7 @@ private:
 		not_null<HistoryItem*> item) const;
 	[[nodiscard]] MessageSelection getSelectedTextSelection(
 		not_null<HistoryItem*> item) const;
+	[[nodiscard]] HistorySelectedTextParts getSelectedTextParts() const;
 	[[nodiscard]] bool isPressInSelectedText(
 		not_null<const Element*> view,
 		TextState state) const;
@@ -536,7 +562,7 @@ private:
 	void reportAsGroup(FullMsgId itemId);
 	void blockSenderItem(FullMsgId itemId);
 	void blockSenderAsGroup(FullMsgId itemId);
-	void copySelectedText();
+	void copySelectedText(bool withImageText = false);
 	void editCaptionUploadLayer(not_null<HistoryItem*> item);
 
 	[[nodiscard]] auto reactionButtonParameters(
@@ -576,6 +602,9 @@ private:
 		not_null<const HistoryItem*>,
 		quintptr> _accessibilityIdentities;
 	mutable quintptr _accessibilityIdentityCounter = 0;
+	mutable std::optional<std::vector<Element*>> _accessibleElements;
+	mutable const Element *_accessibilityUnreadBar = nullptr;
+	mutable int _accessibilityUnreadBarIndex = -1;
 	mutable const HistoryView::Element *_activeColumnsView = nullptr;
 	mutable std::vector<HistoryView::MessageSubItem> _activeColumns;
 
@@ -589,7 +618,6 @@ private:
 	std::shared_ptr<Ui::ChatTheme> _theme;
 
 	History *_migrated = nullptr;
-	HistoryView::ElementDelegate *_migratedElementDelegate = nullptr;
 	int _contentWidth = 0;
 	int _historyMarginTop = 0;
 	int _historyMarginBottom = 0;
@@ -628,6 +656,7 @@ private:
 	std::optional<Data::ReportInput> _chooseForReportReason;
 
 	const std::unique_ptr<Ui::PathShiftGradient> _pathGradient;
+	std::unique_ptr<HistoryView::GramReadLine> _gramReadLine;
 	QPainterPath _highlightPathCache;
 	bool _isChatWide = false;
 	bool _removeFromUserpics = false;
@@ -645,6 +674,7 @@ private:
 	std::unique_ptr<HistoryView::ReplyButton::Manager> _replyButtonManager;
 	HistoryItem *_pinnedItem = nullptr;
 
+	HistoryView::LinkPreview _linkPreview;
 	MouseAction _mouseAction = MouseAction::None;
 	TextSelectType _mouseSelectType = TextSelectType::Letters;
 	QPoint _dragStartPosition;
@@ -680,6 +710,8 @@ private:
 	QPoint _touchStart, _touchPrevPos, _touchPos;
 	rpl::variable<bool> _touchMaybeSelecting;
 	base::Timer _touchSelectTimer;
+	std::unique_ptr<Tgw::WidgetTouch> _widgetTouch;
+	std::unique_ptr<Tgw::WidgetSelection> _widgetSelection;
 
 	Ui::DraggingScrollManager _selectScroll;
 
@@ -693,6 +725,7 @@ private:
 	crl::time _touchAccelerationTime = 0;
 	crl::time _touchTime = 0;
 	base::Timer _touchScrollTimer;
+	HistoryView::TouchScroll _touchElastic;
 	Ui::MiddleClickAutoscroll _middleClickAutoscroll;
 
 	Ui::Controls::SwipeContextData _gestureHorizontal;

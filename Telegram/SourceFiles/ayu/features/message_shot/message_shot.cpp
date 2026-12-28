@@ -7,6 +7,7 @@
 #include "ayu/features/message_shot/message_shot.h"
 
 #include "qguiapplication.h"
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/plugins/plugins_ui.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
@@ -206,7 +207,7 @@ QImage addPadding(const QImage &original, int padding, int ratio) {
 	paddedImage.setDevicePixelRatio(ratio);
 	paddedImage.fill(Qt::transparent);
 
-	Painter painter(&paddedImage);
+	QPainter painter(&paddedImage);
 	painter.drawImage(padding, padding, original);
 	painter.end();
 
@@ -257,12 +258,12 @@ void paintWallpaper(
 }
 
 void paintUserpic(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int ratio,
 		bool privacy,
-		Fn<void(Painter&, int, int)> paint) {
+		Fn<void(QPainter&, int, int)> paint) {
 	if (!privacy || AyuFeatures::StreamerMode::spoilersActive()) {
 		paint(p, x, y);
 		return;
@@ -274,7 +275,7 @@ void paintUserpic(
 	userpic.setDevicePixelRatio(ratio);
 	userpic.fill(Qt::transparent);
 	{
-		auto q = Painter(&userpic);
+		auto q = QPainter(&userpic);
 		paint(q, 0, 0);
 	}
 	AyuFeatures::StreamerMode::spoilerImage(userpic);
@@ -386,7 +387,7 @@ void Make(
 	auto preload = std::make_shared<MediaPreload>();
 
 	for (const auto &message : messages) {
-		if (!message->media()) continue;
+		if (!message->media() || FreshHidden::Hides(message->media())) continue;
 		const auto origin = Data::FileOrigin(message->fullId());
 		if (const auto photo = message->media()->photo()) {
 			auto media = photo->activeMediaView()
@@ -409,7 +410,9 @@ void Make(
 		}
 	}
 
-	const auto background = shotSettings.background();
+	const auto background = config.transparent
+		? MessageShotSettings::Background::Transparent
+		: shotSettings.background();
 	const auto padding = paddingValue(shotSettings.padding());
 	const auto contentWidthValue = contentWidth(shotSettings.width());
 	const auto ratio = (pixelRatio > 0) ? pixelRatio : style::DevicePixelRatio();
@@ -446,7 +449,7 @@ void Make(
 		base::flat_map<not_null<PeerData*>, Ui::PeerUserpicView> userpics;
 		base::flat_map<MsgId, Ui::PeerUserpicView> hiddenSenderUserpics;
 
-		Painter p(&image);
+		QPainter p(&image);
 
 		// draw the messages
 		int y = 0;
@@ -473,10 +476,12 @@ void Make(
 			if (displayUserpic) {
 				const auto picX = st::msgMargin.left();
 				const auto picY = y + view->height() - st::msgPhotoSize;
+				const auto baseOpacity = p.opacity();
+				p.setOpacity(baseOpacity * view->deletedOpacity());
 
 				if (const auto from = message->displayFrom()) {
 					paintUserpic(p, picX, picY, ratio, privacy, [&](
-							Painter &q,
+							QPainter &q,
 							int left,
 							int top) {
 						Dialogs::Ui::PaintUserpic(
@@ -493,7 +498,7 @@ void Make(
 				} else if (const auto info = message->displayHiddenSenderInfo()) {
 					if (info->customUserpic.empty()) {
 						paintUserpic(p, picX, picY, ratio, privacy, [&](
-								Painter &q,
+								QPainter &q,
 								int left,
 								int top) {
 							info->emptyUserpic.paintCircle(
@@ -505,6 +510,7 @@ void Make(
 						});
 					}
 				}
+				p.setOpacity(baseOpacity);
 			}
 
 			y += view->height();
@@ -523,7 +529,7 @@ void Make(
 		newResult.setDevicePixelRatio(ratio);
 		newResult.fill(makeDefaultBackgroundColor());
 
-		Painter painter(&newResult);
+		QPainter painter(&newResult);
 		if (background == MessageShotSettings::Background::Wallpaper) {
 			paintWallpaper(
 				painter,

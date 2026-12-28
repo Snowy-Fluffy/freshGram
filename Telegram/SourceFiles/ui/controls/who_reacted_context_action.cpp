@@ -8,18 +8,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/who_reacted_context_action.h"
 
 #include "base/call_delayed.h"
+#include "lang/lang_keys.h"
+#include "ui/chat/group_call_userpics.h"
+#include "ui/effects/ripple_animation.h"
+#include "ui/image/image_prepare.h"
+#include "ui/text/text_custom_emoji.h"
 #include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/popup_menu.h"
-#include "ui/effects/ripple_animation.h"
-#include "ui/chat/group_call_userpics.h"
-#include "ui/image/image_prepare.h"
-#include "ui/round_rect.h"
-#include "ui/text/text_custom_emoji.h"
 #include "ui/emoji_config.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
+#include "ui/round_rect.h"
 #include "ui/ui_utility.h"
-#include "lang/lang_keys.h"
+
 #include "styles/style_basic.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -96,9 +97,6 @@ public:
 		Fn<void()> showAllChosen,
 		Fn<void(WhoReadParticipant)> moderateReactionChosen);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 protected:
@@ -108,7 +106,7 @@ protected:
 	int contentHeight() const override;
 
 private:
-	void paint(Painter &p);
+	void paint(QPainter &p);
 
 	void updateUserpicsFromContent();
 	void resolveMinWidth();
@@ -117,7 +115,6 @@ private:
 	void populateSubmenu();
 
 	const not_null<PopupMenu*> _parentMenu;
-	const not_null<QAction*> _dummyAction;
 	const Fn<void(WhoReadParticipant)> _participantChosen;
 	const Fn<void()> _showAllChosen;
 	const Fn<void(WhoReadParticipant)> _moderateReactionChosen;
@@ -145,9 +142,6 @@ public:
 		rpl::producer<WhoReadContent> content,
 		Fn<void()> showOrPremium);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 protected:
 	QPoint prepareRippleStartPosition() const override;
 	QImage prepareRippleMask() const override;
@@ -155,7 +149,7 @@ protected:
 	int contentHeight() const override;
 
 private:
-	void paint(Painter &p);
+	void paint(QPainter &p);
 	void resizeEvent(QResizeEvent *e) override;
 
 	void resolveMinWidth();
@@ -163,7 +157,6 @@ private:
 	void refreshDimensions();
 
 	const not_null<PopupMenu*> _parentMenu;
-	const not_null<QAction*> _dummyAction;
 	const Fn<void()> _showOrPremium;
 	const style::Menu &_st;
 
@@ -230,7 +223,7 @@ struct CloseBadgeCache {
 	badge.setDevicePixelRatio(ratio);
 	badge.fill(Qt::transparent);
 	{
-		Painter p(&badge);
+		auto p = QPainter(&badge);
 		auto hq = PainterHighQualityEnabler(p);
 		auto shadow = shadowColor->c;
 		shadow.setAlphaF(shadow.alphaF() * 0.18);
@@ -241,7 +234,7 @@ struct CloseBadgeCache {
 	badge = Images::Blur(std::move(badge), true);
 	badge.setDevicePixelRatio(ratio);
 	{
-		Painter p(&badge);
+		auto p = QPainter(&badge);
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(fill);
@@ -289,7 +282,6 @@ Action::Action(
 	Fn<void(WhoReadParticipant)> moderateReactionChosen)
 : ItemBase(parentMenu->menu(), parentMenu->menu()->st())
 , _parentMenu(parentMenu)
-, _dummyAction(CreateChild<QAction>(parentMenu->menu().get()))
 , _participantChosen(std::move(participantChosen))
 , _showAllChosen(std::move(showAllChosen))
 , _moderateReactionChosen(std::move(moderateReactionChosen))
@@ -312,6 +304,7 @@ Action::Action(
 		_appeared = force || ((crl::now() - now) >= delay);
 	};
 
+	setEnabled(false);
 	setAcceptBoth(true);
 	fitToMenuWidth();
 
@@ -328,8 +321,9 @@ Action::Action(
 		updateUserpicsFromContent();
 		refreshText();
 		refreshDimensions();
+		setEnabled(!_content.participants.empty()
+			|| (_content.state == WhoReadState::MyHidden));
 		setPointerCursor(isEnabled());
-		_dummyAction->setEnabled(isEnabled());
 		if (!isEnabled()) {
 			setSelected(false);
 		}
@@ -347,7 +341,7 @@ Action::Action(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -438,21 +432,19 @@ void Action::updateUserpicsFromContent() {
 void Action::populateSubmenu() {
 	if (_content.participants.size() < 1) {
 		_submenu.clear();
-		_parentMenu->removeSubmenu(action());
+		_parentMenu->removeSubmenu(this);
 		if (!isEnabled()) {
 			setSelected(false);
 		}
 		return;
 	}
 
-	const auto submenu = _parentMenu->ensureSubmenu(
-		action(),
-		st::whoReadMenu);
+	const auto submenu = _parentMenu->ensureSubmenu(this, st::whoReadMenu);
 	_submenu.populate(submenu, _content);
 	_parentMenu->checkSubmenuShow();
 }
 
-void Action::paint(Painter &p) {
+void Action::paint(QPainter &p) {
 	const auto enabled = isEnabled();
 	const auto selected = isSelected();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
@@ -584,15 +576,6 @@ void Action::refreshDimensions() {
 	_textWidth = w - (goodWidth - textWidth);
 }
 
-bool Action::isEnabled() const {
-	return !_content.participants.empty()
-		|| (_content.state == WhoReadState::MyHidden);
-}
-
-not_null<QAction*> Action::action() const {
-	return _dummyAction;
-}
-
 QPoint Action::prepareRippleStartPosition() const {
 	return mapFromGlobal(QCursor::pos());
 }
@@ -621,12 +604,12 @@ WhenAction::WhenAction(
 	Fn<void()> showOrPremium)
 : ItemBase(parentMenu->menu(), parentMenu->menu()->st())
 , _parentMenu(parentMenu)
-, _dummyAction(CreateChild<QAction>(parentMenu->menu().get()))
 , _showOrPremium(std::move(showOrPremium))
 , _st(parentMenu->menu()->st())
 , _height(st::whenReadPadding.top()
 		+ st::whenReadStyle.font->height
 		+ st::whenReadPadding.bottom()) {
+	setEnabled(false);
 	setAcceptBoth(true);
 	fitToMenuWidth();
 
@@ -636,8 +619,8 @@ WhenAction::WhenAction(
 		_content = content;
 		refreshText();
 		refreshDimensions();
+		setEnabled(_content.state == WhoReadState::MyHidden);
 		setPointerCursor(isEnabled());
-		_dummyAction->setEnabled(isEnabled());
 		if (!isEnabled()) {
 			setSelected(false);
 		}
@@ -649,7 +632,7 @@ WhenAction::WhenAction(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -702,7 +685,7 @@ void WhenAction::resolveMinWidth() {
 	setMinWidth(maxWidth);
 }
 
-void WhenAction::paint(Painter &p) {
+void WhenAction::paint(QPainter &p) {
 	const auto loading = !isEnabled() && _content.participants.empty();
 	const auto selected = isSelected();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
@@ -804,14 +787,6 @@ void WhenAction::refreshDimensions() {
 	}
 }
 
-bool WhenAction::isEnabled() const {
-	return (_content.state == WhoReadState::MyHidden);
-}
-
-not_null<QAction*> WhenAction::action() const {
-	return _dummyAction;
-}
-
 QPoint WhenAction::prepareRippleStartPosition() const {
 	const auto result = mapFromGlobal(QCursor::pos());
 	return _showRect.contains(result)
@@ -838,7 +813,6 @@ WhoReactedEntryAction::WhoReactedEntryAction(
 	const style::Menu &st,
 	Data &&data)
 : ItemBase(parent, st)
-, _dummyAction(CreateChild<QAction>(parent.get()))
 , _customEmojiFactory(std::move(customEmojiFactory))
 , _st(st)
 , _height(st::defaultWhoRead.photoSkip * 2 + st::defaultWhoRead.photoSize) {
@@ -848,9 +822,7 @@ WhoReactedEntryAction::WhoReactedEntryAction(
 	setData(std::move(data));
 
 	paintRequest(
-	) | rpl::on_next([=] {
-		paint(Painter(this));
-	}, lifetime());
+	) | rpl::on_next([=] { paint(QPainter(this)); }, lifetime());
 
 	enableMouseSelecting();
 	selects(
@@ -878,14 +850,6 @@ WhoReactedEntryAction::WhoReactedEntryAction(
 		invalidateCloseCache();
 		update();
 	}, lifetime());
-}
-
-not_null<QAction*> WhoReactedEntryAction::action() const {
-	return _dummyAction.get();
-}
-
-bool WhoReactedEntryAction::isEnabled() const {
-	return true;
 }
 
 int WhoReactedEntryAction::contentHeight() const {
@@ -1106,7 +1070,7 @@ void WhoReactedEntryAction::setScrollBarSkip(int skip) {
 	update();
 }
 
-void WhoReactedEntryAction::paint(Painter &&p) {
+void WhoReactedEntryAction::paint(QPainter &&p) {
 	const auto enabled = isEnabled();
 	const auto badgeShown = closeAffordanceActive();
 	const auto closeHovered = badgeShown && _closeHovered;
@@ -1393,7 +1357,7 @@ void WhoReactedListMenu::populate(
 				menu->menu()->st(),
 				std::move(data));
 			_actions.push_back(item.get());
-			const auto count = int(menu->actions().size());
+			const auto count = int(menu->items().size());
 			if (addedToBottom > 0 && addedToBottom <= count) {
 				menu->insertAction(count - addedToBottom, std::move(item));
 			} else {

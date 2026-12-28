@@ -26,6 +26,10 @@ public:
 	not_null<RpWidget*> body() override;
 	RpWidget *titleWidget() override;
 	QMargins frameMargins() override;
+	QRect fitFrameInWorkArea(
+		QRect body,
+		QRect space,
+		not_null<const QScreen*> screen) const override;
 	int additionalContentPadding() const override;
 	rpl::producer<int> additionalContentPaddingValue() const override;
 	void setTitle(const QString &title) override;
@@ -43,6 +47,8 @@ public:
 		-> rpl::producer<HitTestResult> override;
 	[[nodiscard]] auto systemButtonDown() const
 		-> rpl::producer<HitTestResult> override;
+	[[nodiscard]] auto systemCommandRequests() const
+		-> rpl::producer<not_null<SystemCommandRequest*>> override;
 	void overrideSystemButtonOver(HitTestResult button) override;
 	void overrideSystemButtonDown(HitTestResult button) override;
 
@@ -51,11 +57,15 @@ private:
 	void updateMargins();
 	void updateCloaking();
 	void enableCloakingForHidden();
+	[[nodiscard]] std::optional<bool> cloakForPlacement();
 	void updateWindowFrameColors();
 	void updateWindowFrameColors(bool active);
 	void updateShadow();
 	void updateCornersRounding();
 	void fixMaximizedWindow();
+	void updateSizeConstraints();
+	[[nodiscard]] QRect moveNativeWindow(QRect rect);
+	[[nodiscard]] bool nativeMoveExclusive(QRect rect) const;
 	[[nodiscard]] bool filterNativeEvent(
 		UINT msg,
 		WPARAM wParam,
@@ -78,13 +88,17 @@ private:
 	rpl::event_stream<not_null<HitTestRequest*>> _hitTestRequests;
 	rpl::event_stream<HitTestResult> _systemButtonOver;
 	rpl::event_stream<HitTestResult> _systemButtonDown;
+	rpl::event_stream<not_null<SystemCommandRequest*>> _systemCommandRequests;
 	std::optional<WindowShadow> _shadow;
 	rpl::variable<uint> _dpi;
 	QMargins _marginsDelta, _rcWorkDelta;
+	std::optional<int> _minimumBodyHeight;
+	std::optional<int> _maximumBodyHeight;
 	HWND _handle = nullptr;
 	bool _updatingMargins = false;
 	bool _isFullScreen = false;
 	bool _isMaximizedAndTranslucent = false;
+	bool _cloakedForPlacement = false;
 
 };
 

@@ -101,7 +101,6 @@ void PlaceInSlot(not_null<::Ui::RpWidget*> wrapped) {
 		wrapped->setGeometry(0, 0, buttonWidth, pillHeight);
 		return;
 	}
-	// The default ripple has the color of the pill itself.
 	button->setRippleColorOverride(&st::fagramTopBarRippleBg);
 	const auto &st = button->st();
 	const auto position = st.iconPosition;
@@ -116,6 +115,11 @@ void PlaceInSlot(not_null<::Ui::RpWidget*> wrapped) {
 		top,
 		buttonWidth - left,
 		pillHeight - top);
+	button->setRippleAreaOverride(QRect(
+		(buttonWidth - pillHeight) / 2 - left,
+		-top,
+		pillHeight,
+		pillHeight));
 }
 
 } // namespace

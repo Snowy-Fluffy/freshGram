@@ -7,44 +7,87 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/stickers/data_custom_emoji.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
+#include "apiwrap.h"
 #include "boxes/peers/edit_forum_topic_box.h" // MakeTopicIconEmoji.
 #include "chat_helpers/stickers_emoji_pack.h"
-#include "main/main_app_config.h"
-#include "main/main_session.h"
+#include "chat_helpers/stickers_lottie.h"
+#include "data/stickers/data_stickers.h"
 #include "data/data_channel.h"
-#include "data/data_session.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_emoji_statuses.h"
-#include "data/data_file_origin.h"
 #include "data/data_forum_topic.h" // ParseTopicIconEmojiEntity.
-#include "data/data_peer.h"
 #include "data/data_message_reactions.h"
-#include "data/stickers/data_stickers.h"
+#include "data/data_peer.h"
+#include "data/data_session.h"
 #include "dialogs/ui/dialogs_stories_content.h"
 #include "dialogs/ui/dialogs_stories_content.h"
+#include "ffmpeg/ffmpeg_frame_generator.h"
+#include "info/channel_statistics/earn/earn_icons.h"
 #include "lottie/lottie_common.h"
 #include "lottie/lottie_frame_generator.h"
-#include "ffmpeg/ffmpeg_frame_generator.h"
-#include "chat_helpers/stickers_lottie.h"
-#include "info/channel_statistics/earn/earn_icons.h"
+#include "main/main_app_config.h"
+#include "main/main_session.h"
 #include "storage/file_download.h" // kMaxFileInMemory
 #include "ui/chat/chats_filter_tag.h"
-#include "ui/effects/premium_stars_colored.h"
 #include "ui/effects/credits_graphics.h"
-#include "ui/widgets/fields/input_field.h"
+#include "ui/effects/premium_stars_colored.h"
 #include "ui/text/custom_emoji_instance.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/text/text_utilities.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/dynamic_thumbnails.h"
 #include "ui/ui_utility.h"
-#include "apiwrap.h"
+
 #include "styles/style_chat.h"
 
 namespace Data {
 namespace {
 
 constexpr auto kMaxPerRequest = 100;
+
+class HiddenEmoji final : public Ui::Text::CustomEmoji {
+public:
+	HiddenEmoji(QString data, const QString &alt, int width)
+	: _data(std::move(data))
+	, _emoji(Ui::Emoji::Find(alt))
+	, _width(width) {
+	}
+
+	int width() override {
+		return _width;
+	}
+	QString entityData() override {
+		return _data;
+	}
+	void paint(QPainter &p, const Context &context) override {
+		if (_emoji) {
+			const auto size = Ui::Emoji::GetSizeNormal();
+			const auto skip = (_width - size / style::DevicePixelRatio()) / 2;
+			Ui::Emoji::Draw(
+				p,
+				_emoji,
+				size,
+				context.position.x() + skip,
+				context.position.y() + skip);
+		}
+	}
+	void unload() override {
+	}
+	bool ready() override {
+		return true;
+	}
+	bool readyInDefaultState() override {
+		return true;
+	}
+
+private:
+	const QString _data;
+	const EmojiPtr _emoji = nullptr;
+	const int _width = 0;
+
+};
 #if 0 // inject-to-on_main
 constexpr auto kUnsubscribeUpdatesDelay = 3 * crl::time(1000);
 #endif
@@ -481,6 +524,13 @@ std::unique_ptr<Ui::Text::CustomEmoji> CustomEmojiManager::create(
 		SizeTag tag,
 		int sizeOverride,
 		LoaderFactory factory) {
+	if (FreshHidden::CustomEmojiHidden()) {
+		const auto sticker = _owner->document(documentId)->sticker();
+		return std::make_unique<HiddenEmoji>(
+			SerializeCustomEmojiId(documentId),
+			sticker ? sticker->alt : QString(),
+			st::emojiSize + 2 * st::emojiPadding);
+	}
 	auto &instances = _instances[SizeIndex(tag)];
 	auto i = instances.find(documentId);
 	if (i == end(instances)) {
@@ -1000,7 +1050,7 @@ uint64 CustomEmojiManager::coloredSetId() const {
 	return _coloredSetId;
 }
 
-[[nodiscard]] QString CustomEmojiManager::peerUserpicEmojiData(
+QString CustomEmojiManager::peerUserpicEmojiData(
 		not_null<PeerData*> peer,
 		QMargins padding,
 		bool respectSavedRepliesEtc) {

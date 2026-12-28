@@ -8,6 +8,7 @@
 
 #include "lang_auto.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/fagram/fagram_cards.h"
 #include "base/unixtime.h"
 #include "data/data_session.h"
 #include "history/history.h"
@@ -148,7 +149,7 @@ void MessagePreview::paintEvent(QPaintEvent *e) {
 		return;
 	}
 
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.setClipRect(e->rect());
 	Window::SectionWidget::PaintBackground(
 		p,
@@ -185,12 +186,18 @@ void MessagePreview::paintEvent(QPaintEvent *e) {
 			shareTop,
 			size,
 			size);
+		p.setOpacity(view->deletedOpacity());
 		p.setPen(Qt::NoPen);
 		p.setBrush(context.st->msgServiceBg());
 		p.drawEllipse(shareRect);
 		context.st->historyFastShareIcon().paintInCenter(
 			p,
 			shareRect);
+	}
+	if (FA::Ui::InCards(this)) {
+		p.resetTransform();
+		p.setOpacity(1.);
+		FA::Ui::PaintCardCorners(p, rect());
 	}
 }
 

@@ -134,6 +134,7 @@ PRIVATE
     ui/paint/blobs_linear.h
     ui/platform/linux/ui_font_settings_linux.cpp
     ui/platform/linux/ui_font_settings_linux.h
+    ui/platform/linux/ui_refresh_ticker_linux.cpp
     ui/platform/linux/ui_window_linux.cpp
     ui/platform/linux/ui_window_linux.h
     ui/platform/linux/ui_window_title_linux.cpp
@@ -146,6 +147,7 @@ PRIVATE
     ui/platform/mac/ui_window_title_mac.mm
     ui/platform/mac/ui_utility_mac.h
     ui/platform/mac/ui_utility_mac.mm
+    ui/platform/win/ui_refresh_ticker_win.cpp
     ui/platform/win/ui_window_shadow_win.cpp
     ui/platform/win/ui_window_shadow_win.h
     ui/platform/win/ui_window_title_win.cpp
@@ -203,6 +205,8 @@ PRIVATE
     ui/text/text_html_tags.cpp
     ui/text/text_html_tags.h
     ui/text/text_isolated_emoji.h
+    ui/text/text_quote.cpp
+    ui/text/text_quote.h
     ui/text/text_renderer.cpp
     ui/text/text_renderer.h
     ui/text/text_shaper.h
@@ -235,10 +239,13 @@ PRIVATE
     ui/widgets/icon_button_with_text.h
     ui/widgets/inner_dropdown.cpp
     ui/widgets/inner_dropdown.h
+    ui/widgets/fields/contents_change.cpp
     ui/widgets/fields/custom_field_object.cpp
     ui/widgets/fields/custom_field_object.h
+    ui/widgets/fields/formatting_across_blocks.cpp
     ui/widgets/fields/input_field.cpp
     ui/widgets/fields/input_field.h
+    ui/widgets/fields/input_method_commit.cpp
     ui/widgets/fields/masked_input_field.cpp
     ui/widgets/fields/masked_input_field.h
     ui/widgets/fields/number_input.cpp
@@ -257,7 +264,6 @@ PRIVATE
     ui/widgets/menu/menu_add_action_callback.h
     ui/widgets/menu/menu_add_action_callback_factory.cpp
     ui/widgets/menu/menu_add_action_callback_factory.h
-    ui/widgets/menu/menu_common.cpp
     ui/widgets/menu/menu_common.h
     ui/widgets/menu/menu_item_base.cpp
     ui/widgets/menu/menu_item_base.h
@@ -281,6 +287,7 @@ PRIVATE
     ui/widgets/separate_panel.h
     ui/widgets/scroll_area.cpp
     ui/widgets/scroll_area.h
+    ui/widgets/scroll_math.h
     ui/widgets/side_bar_button.cpp
     ui/widgets/side_bar_button.h
     ui/widgets/shadow.cpp
@@ -299,6 +306,8 @@ PRIVATE
     ui/wrap/slide_wrap.h
     ui/wrap/table_layout.cpp
     ui/wrap/table_layout.h
+    ui/wrap/vertical_blocks.cpp
+    ui/wrap/vertical_blocks.h
     ui/wrap/vertical_layout.cpp
     ui/wrap/vertical_layout.h
     ui/wrap/vertical_layout_reorder.cpp
@@ -329,6 +338,7 @@ PRIVATE
     ui/integration.h
     ui/main_queue_processor.cpp
     ui/main_queue_processor.h
+    ui/painter.cpp
     ui/painter.h
     ui/ph.cpp
     ui/ph.h
@@ -341,6 +351,8 @@ PRIVATE
     ui/rp_widget.h
     ui/screen_reader_mode.cpp
     ui/screen_reader_mode.h
+    ui/ui_frame_requester.cpp
+    ui/ui_frame_requester.h
     ui/ui_rpl_filter.h
     ui/ui_touch_forward.cpp
     ui/ui_touch_forward.h
@@ -355,7 +367,7 @@ PRIVATE
     emoji_suggestions/emoji_suggestions_helper.h
 )
 
-if (QT_VERSION_MAJOR LESS 6)
+if (DESKTOP_APP_DISABLE_PRIVATE_QT_API)
     remove_target_sources(lib_ui ${src_loc}
         ui/widgets/kinetic_scroller.cpp
     )
@@ -373,8 +385,12 @@ if (DESKTOP_APP_USE_PANGO)
         ui/text/text_stack_engine.cpp
         ui/text/text_stack_engine.h
     )
-    target_compile_definitions(lib_ui PRIVATE LIB_UI_USE_PANGO)
-    target_link_libraries(lib_ui PRIVATE desktop-app::external_pango)
+    target_link_libraries(lib_ui PRIVATE $<LINK_ONLY:desktop-app::external_pango>)
+    set_source_files_properties(${src_loc}/ui/text/text_shaper_pango.cpp
+    PROPERTIES
+        INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:desktop-app::external_pango,INTERFACE_INCLUDE_DIRECTORIES>"
+        COMPILE_OPTIONS "$<TARGET_PROPERTY:desktop-app::external_pango,INTERFACE_COMPILE_OPTIONS>"
+    )
 else()
     remove_target_sources(lib_ui ${src_loc}
         ui/platform/linux/ui_font_settings_linux.cpp
@@ -399,8 +415,13 @@ PRIVATE
     desktop-app::external_xxhash
 )
 
-if (WIN32 AND QT_VERSION LESS 6)
+if (WIN32 AND DESKTOP_APP_WIN7_BASELINE)
+    target_compile_definitions(lib_ui PUBLIC DESKTOP_APP_QT6_ANGLE)
     target_link_libraries(lib_ui PRIVATE desktop-app::external_angle)
+endif()
+
+if (WIN32 AND NOT QT_VERSION LESS 6 AND DESKTOP_APP_WIN7_BASELINE)
+    target_compile_definitions(lib_ui PUBLIC DESKTOP_APP_QT6_ANGLE)
 endif()
 
 target_prepare_qrc(lib_ui)

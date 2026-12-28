@@ -7,44 +7,72 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_media_types.h"
 
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
+#include "api/api_sending.h"
+#include "api/api_transcribes.h"
+#include "apiwrap.h"
 #include "base/random.h"
 #include "boxes/send_credits_box.h" // CreditsEmoji.
+#include "calls/calls_instance.h"
+#include "chat_helpers/stickers_dice_pack.h" // Stickers::DicePacks::IsSlot.
+#include "chat_helpers/stickers_gift_box_pack.h"
+#include "core/application.h"
+#include "core/click_handler_types.h" // ClickHandlerContext
+#include "data/components/credits.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_file_origin.h"
+#include "data/data_game.h"
+#include "data/data_photo.h"
+#include "data/data_photo_media.h"
+#include "data/data_poll.h"
+#include "data/data_session.h"
+#include "data/data_stories.h"
+#include "data/data_story.h"
+#include "data/data_todo_list.h"
+#include "data/data_user.h"
+#include "data/data_web_page.h"
+#include "dialogs/ui/dialogs_message_view.h"
+#include "history/view/media/history_view_birthday_suggestion.h"
+#include "history/view/media/history_view_call.h"
+#include "history/view/media/history_view_contact.h"
+#include "history/view/media/history_view_dice.h"
+#include "history/view/media/history_view_document.h"
+#include "history/view/media/history_view_game.h"
+#include "history/view/media/history_view_gif.h"
+#include "history/view/media/history_view_giveaway.h"
+#include "history/view/media/history_view_invoice.h"
+#include "history/view/media/history_view_location.h"
+#include "history/view/media/history_view_media_generic.h"
+#include "history/view/media/history_view_media_grouped.h"
+#include "history/view/media/history_view_photo.h"
+#include "history/view/media/history_view_poll.h"
+#include "history/view/media/history_view_premium_gift.h"
+#include "history/view/media/history_view_service_box.h"
+#include "history/view/media/history_view_slot_machine.h"
+#include "history/view/media/history_view_sticker.h"
+#include "history/view/media/history_view_story_mention.h"
+#include "history/view/media/history_view_theme_document.h"
+#include "history/view/media/history_view_todo_list.h"
+#include "history/view/media/history_view_unique_gift.h"
+#include "history/view/media/history_view_userpic_suggestion.h"
+#include "history/view/media/history_view_web_page.h"
+#include "history/view/history_view_element.h"
+#include "history/view/history_view_item_preview.h"
 #include "history/history.h"
 #include "history/history_item.h" // CreateMedia.
 #include "history/history_item_components.h"
 #include "history/history_location_manager.h"
-#include "history/view/history_view_element.h"
-#include "history/view/history_view_item_preview.h"
-#include "history/view/media/history_view_birthday_suggestion.h"
-#include "history/view/media/history_view_photo.h"
-#include "history/view/media/history_view_sticker.h"
-#include "history/view/media/history_view_gif.h"
-#include "history/view/media/history_view_document.h"
-#include "history/view/media/history_view_contact.h"
-#include "history/view/media/history_view_location.h"
-#include "history/view/media/history_view_game.h"
-#include "history/view/media/history_view_giveaway.h"
-#include "history/view/media/history_view_invoice.h"
-#include "history/view/media/history_view_media_generic.h"
-#include "history/view/media/history_view_media_grouped.h"
-#include "history/view/media/history_view_call.h"
-#include "history/view/media/history_view_web_page.h"
-#include "history/view/media/history_view_poll.h"
-#include "history/view/media/history_view_theme_document.h"
-#include "history/view/media/history_view_todo_list.h"
-#include "history/view/media/history_view_slot_machine.h"
-#include "history/view/media/history_view_dice.h"
-#include "history/view/media/history_view_service_box.h"
-#include "history/view/media/history_view_story_mention.h"
-#include "history/view/media/history_view_premium_gift.h"
-#include "history/view/media/history_view_unique_gift.h"
-#include "history/view/media/history_view_userpic_suggestion.h"
-#include "dialogs/ui/dialogs_message_view.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "storage/file_upload.h"
+#include "storage/localstorage.h"
+#include "storage/storage_shared_media.h"
 #include "ui/boxes/emoji_stake_box.h"
 #include "ui/controls/ton_common.h"
-#include "ui/image/image.h"
 #include "ui/effects/spoiler_mess.h"
+#include "ui/image/image.h"
 #include "ui/text/format_song_document_name.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_entity.h"
@@ -52,37 +80,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/emoji_config.h"
-#include "api/api_sending.h"
-#include "api/api_transcribes.h"
-#include "storage/storage_shared_media.h"
-#include "storage/localstorage.h"
-#include "chat_helpers/stickers_dice_pack.h" // Stickers::DicePacks::IsSlot.
-#include "chat_helpers/stickers_gift_box_pack.h"
-#include "data/components/credits.h"
-#include "data/data_session.h"
-#include "data/data_auto_download.h"
-#include "data/data_photo.h"
-#include "data/data_photo_media.h"
-#include "data/data_document.h"
-#include "data/data_document_media.h"
-#include "data/data_game.h"
-#include "data/data_web_page.h"
-#include "data/data_poll.h"
-#include "data/data_channel.h"
-#include "data/data_file_origin.h"
-#include "data/data_stories.h"
-#include "data/data_story.h"
-#include "data/data_todo_list.h"
-#include "data/data_user.h"
-#include "main/main_session.h"
-#include "main/main_session_settings.h"
-#include "calls/calls_instance.h"
-#include "core/application.h"
-#include "core/click_handler_types.h" // ClickHandlerContext
-#include "lang/lang_keys.h"
-#include "storage/file_upload.h"
 #include "window/window_session_controller.h" // SessionController::uiShow.
-#include "apiwrap.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
 
@@ -189,6 +188,8 @@ struct AlbumCounts {
 	return square;
 }
 
+constexpr auto kHiddenPreviewKey = uint64(1);
+
 template <typename MediaType>
 [[nodiscard]] uint64 CountCacheKey(
 		not_null<MediaType*> data,
@@ -272,6 +273,9 @@ template <typename MediaType>
 		const std::shared_ptr<PhotoMedia> &media,
 		ImageRoundRadius radius,
 		bool spoiler) {
+	if (FreshHidden::MediaHidden()) {
+		return { QImage(), kHiddenPreviewKey };
+	}
 	auto result = PreparePhotoPreviewImage(item, media, radius, spoiler);
 	if (!result.data.isNull()
 		&& (media->owner()->extendedMediaVideoDuration().has_value()
@@ -286,6 +290,9 @@ template <typename MediaType>
 		const std::shared_ptr<DocumentMedia> &media,
 		ImageRoundRadius radius,
 		bool spoiler) {
+	if (FreshHidden::MediaHidden()) {
+		return { QImage(), kHiddenPreviewKey };
+	}
 	auto result = PrepareFilePreviewImage(item, media, radius, spoiler);
 	const auto document = media->owner();
 	if (!result.data.isNull()
@@ -307,7 +314,7 @@ template <typename MediaType>
 		not_null<MediaType*> data,
 		ImageRoundRadius radius,
 		bool spoiler) {
-	if (!existing) {
+	if (!existing || FreshHidden::MediaHidden()) {
 		return {};
 	}
 	const auto i = ranges::find(
@@ -384,11 +391,18 @@ bool UpdateExtendedMedia(
 	auto changed = false;
 	const auto count = int(media.size());
 	for (auto i = 0; i != count; ++i) {
-		if (i <= invoice.extendedMedia.size()) {
+		if (i == invoice.extendedMedia.size()) {
 			invoice.extendedMedia.emplace_back();
 			changed = true;
 		}
-		UpdateExtendedMedia(invoice.extendedMedia[i], item, media[i]);
+		changed = UpdateExtendedMedia(
+			invoice.extendedMedia[i],
+			item,
+			media[i]) || changed;
+		if (!invoice.extendedMedia[i]) {
+			invoice.extendedMedia.clear();
+			return true;
+		}
 	}
 	if (count < invoice.extendedMedia.size()) {
 		invoice.extendedMedia.resize(count);
@@ -812,6 +826,9 @@ ItemPreview Media::toGroupPreview(
 	auto counts = AlbumCounts();
 	auto manyCaptions = false;
 	for (const auto &item : items) {
+		if (!item->computeUnavailableReason().isEmpty()) {
+			continue;
+		}
 		if (const auto media = item->media()) {
 			if (media->photo()) {
 				counts.photos++;
@@ -924,7 +941,7 @@ bool MediaPhoto::canBeGrouped() const {
 }
 
 bool MediaPhoto::hasReplyPreview() const {
-	return !_photo->isNull();
+	return !_photo->isNull() && !FreshHidden::Hides(this);
 }
 
 Image *MediaPhoto::replyPreview() const {
@@ -1195,7 +1212,7 @@ bool MediaFile::canBeGrouped() const {
 }
 
 bool MediaFile::hasReplyPreview() const {
-	return _document->hasThumbnail();
+	return _document->hasThumbnail() && !FreshHidden::Hides(this);
 }
 
 Image *MediaFile::replyPreview() const {
@@ -1475,11 +1492,12 @@ bool MediaFile::updateSentMedia(const MTPMessageMedia &media) {
 		return false;
 	}
 	const auto owner = &parent()->history()->owner();
+	const auto previousType = _document->type;
 	owner->documentConvert(_document, *content);
 	if (const auto cover = _videoCover ? data.vvideo_cover() : nullptr) {
 		owner->photoConvert(_videoCover, *cover);
 	}
-	return true;
+	return _document->type == previousType;
 }
 
 std::unique_ptr<HistoryView::Media> MediaFile::createView(
@@ -1553,12 +1571,34 @@ SharedContact::VcardItems SharedContact::ParseVcard(const QString &data) {
 
 	using Type = SharedContact::VcardItemType;
 	auto items = SharedContact::VcardItems();
-	for (const auto &item : data.split('\n')) {
-		const auto parts = item.split(':');
-		if (parts.size() == 2) {
-			const auto &type = parts.front();
+	auto lines = QStringList();
+	auto quotedPrintable = false;
+	for (auto line : data.split('\n')) {
+		if (line.endsWith('\r')) {
+			line.chop(1);
+		}
+		const auto folded = line.startsWith(' ')
+			|| line.startsWith('\t');
+		if (quotedPrintable && lines.back().endsWith('=')) {
+			lines.back().chop(1);
+			lines.back() += folded ? line.mid(1) : line;
+		} else if (!lines.isEmpty() && folded) {
+			lines.back() += line.mid(1);
+		} else {
+			quotedPrintable = line.section(':', 0, 0).contains(
+				"ENCODING=QUOTED-PRINTABLE",
+				Qt::CaseInsensitive);
+			lines.push_back(line);
+		}
+	}
+	for (const auto &item : lines) {
+		const auto separator = item.indexOf(':');
+		if (separator > 0) {
+			const auto type = item.left(separator).toUpper();
 			const auto attributes = type.split(';', Qt::SkipEmptyParts);
-
+			const auto property = type.section(';', 0, 0)
+				.section('.', -1);
+			const auto raw = item.mid(separator + 1);
 			const auto c = Qt::CaseInsensitive;
 			auto isQuotedPrintable = false;
 			for (const auto &attribute : attributes) {
@@ -1573,11 +1613,38 @@ SharedContact::VcardItems SharedContact::ParseVcard(const QString &data) {
 				}
 			}
 
-			const auto &value = isQuotedPrintable
-				? decode(parts[1].toUtf8())
-				: parts[1];
+			const auto decoded = isQuotedPrintable
+				? decode(raw.toUtf8())
+				: raw;
+			const auto structured = (property == "N")
+				|| (property == "ORG")
+				|| (property == "ADR");
+			auto value = QString();
+			for (auto i = 0; i < decoded.size(); ++i) {
+				const auto ch = decoded[i];
+				if (ch == '\\' && i + 1 < decoded.size()) {
+					const auto escaped = decoded[++i];
+					value += (escaped.toLower() == 'n')
+						? QChar('\n')
+						: escaped;
+				} else if (structured && ch == ';') {
+					if (!value.isEmpty()
+						&& !value.endsWith(' ')) {
+						value += ' ';
+					}
+				} else {
+					value += ch;
+				}
+			}
+			value = value.trimmed();
+			if (value.isEmpty()) {
+				continue;
+			}
 
-			if (type.startsWith("TEL")) {
+			const auto add = [&](Type type) {
+				items.push_back({ type, value });
+			};
+			if (property == "TEL") {
 				const auto telType = type.contains("PREF")
 					? Type::PhoneMain
 					: type.contains("HOME")
@@ -1590,25 +1657,31 @@ SharedContact::VcardItems SharedContact::ParseVcard(const QString &data) {
 					: type.contains("OTHER")
 					? Type::PhoneOther
 					: Type::Phone;
-				items[telType] = value;
-			} else if (type.startsWith("EMAIL")) {
-				items[Type::Email] = value;
-			} else if (type.startsWith("URL")) {
-				items[Type::Url] = value;
-			} else if (type.startsWith("NOTE")) {
-				items[Type::Note] = value;
-			} else if (type.startsWith("ORG")) {
-				items[Type::Organization] = base::duplicate(value)
-					.replace(';', ' ')
-					.trimmed();
-			} else if (type.startsWith("ADR")) {
-				items[Type::Address] = value;
-			} else if (type.startsWith("BDAY")) {
-				items[Type::Birthday] = value;
-			} else if (type.startsWith("N")) {
-				items[Type::Name] = base::duplicate(value)
-					.replace(';', ' ')
-					.trimmed();
+				add(telType);
+			} else if (property == "EMAIL") {
+				add(Type::Email);
+			} else if (property == "URL") {
+				add(Type::Url);
+			} else if (property == "NOTE") {
+				add(Type::Note);
+			} else if (property == "ORG") {
+				add(Type::Organization);
+			} else if (property == "ADR") {
+				add(Type::Address);
+			} else if (property == "BDAY") {
+				add(Type::Birthday);
+			} else if (property == "NICKNAME") {
+				add(Type::Nickname);
+			} else if (property == "TITLE") {
+				add(Type::JobTitle);
+			} else if (property == "ROLE") {
+				add(Type::Role);
+			} else if (property == "IMPP") {
+				add(Type::Messenger);
+			} else if (property == "X-SOCIALPROFILE") {
+				add(Type::Social);
+			} else if (property == "N") {
+				add(Type::Name);
 			}
 		}
 	}
@@ -1621,14 +1694,14 @@ MediaContact::MediaContact(
 	const QString &firstName,
 	const QString &lastName,
 	const QString &phoneNumber,
-	const SharedContact::VcardItems &vcardItems)
+	const QString &vcard)
 : Media(parent)
 , _contact(SharedContact{
 	.userId = userId,
 	.firstName = firstName,
 	.lastName = lastName,
 	.phoneNumber = phoneNumber,
-	.vcardItems = vcardItems,
+	.vcard = vcard,
 }) {
 	parent->history()->owner().registerContactItem(userId, parent);
 }
@@ -1646,7 +1719,7 @@ std::unique_ptr<Media> MediaContact::clone(not_null<HistoryItem*> parent) {
 		_contact.firstName,
 		_contact.lastName,
 		_contact.phoneNumber,
-		_contact.vcardItems);
+		_contact.vcard);
 }
 
 const SharedContact *MediaContact::sharedContact() const {
@@ -1654,15 +1727,26 @@ const SharedContact *MediaContact::sharedContact() const {
 }
 
 ItemPreview MediaContact::toPreview(ToPreviewOptions options) const {
+	const auto caption = (options.hideCaption
+		|| options.ignoreMessageText)
+		? tr::marked()
+		: Dialogs::Ui::DialogsPreviewText(options.translated
+			? parent()->translatedText()
+			: parent()->originalText());
+	const auto text = WithCaptionNotificationText(
+		tr::lng_in_dlg_contact(tr::now),
+		caption);
 	return {
 		.text = Ui::Text::Colorized(
 			Ui::Text::IconEmoji(&st::dialogsMiniContactIcon)
-		).append(notificationText()),
+		).append(text),
 	};
 }
 
 TextWithEntities MediaContact::notificationText() const {
-	return Ui::Text::Colorized(tr::lng_in_dlg_contact(tr::now));
+	return WithCaptionNotificationText(
+		tr::lng_in_dlg_contact(tr::now),
+		parent()->originalText());
 }
 
 QString MediaContact::pinnedTextSubstring() const {
@@ -1676,7 +1760,11 @@ TextForMimeData MediaContact::clipboardText() const {
 		+ langFullName(_contact.firstName, _contact.lastName)
 		+ '\n'
 		+ _contact.phoneNumber;
-	return TextForMimeData::Simple(text);
+	auto result = TextForMimeData::Simple(text);
+	if (auto caption = parent()->clipboardText(); !caption.empty()) {
+		result.append('\n').append(std::move(caption));
+	}
+	return result;
 }
 
 bool MediaContact::updateInlineResultMedia(const MTPMessageMedia &media) {
@@ -1991,6 +2079,9 @@ Storage::SharedMediaTypesMask MediaWebPage::sharedMediaTypes() const {
 }
 
 bool MediaWebPage::hasReplyPreview() const {
+	if (FreshHidden::Hides(this)) {
+		return false;
+	}
 	if (const auto document = MediaWebPage::document()) {
 		return document->hasThumbnail()
 			&& !document->isPatternWallPaper();
@@ -2124,7 +2215,9 @@ std::unique_ptr<Media> MediaGame::clone(not_null<HistoryItem*> parent) {
 }
 
 bool MediaGame::hasReplyPreview() const {
-	if (const auto document = _game->document) {
+	if (FreshHidden::MediaHidden()) {
+		return false;
+	} else if (const auto document = _game->document) {
 		return document->hasThumbnail();
 	} else if (const auto photo = _game->photo) {
 		return !photo->isNull();
@@ -2246,7 +2339,9 @@ const Invoice *MediaInvoice::invoice() const {
 }
 
 bool MediaInvoice::hasReplyPreview() const {
-	if (const auto photo = _invoice.photo) {
+	if (FreshHidden::MediaHidden()) {
+		return false;
+	} else if (const auto photo = _invoice.photo) {
 		return !photo->isNull();
 	}
 	return false;
@@ -2397,7 +2492,8 @@ std::unique_ptr<HistoryView::Media> MediaInvoice::createView(
 			message,
 			realParent,
 			replacing);
-	} else if (!_invoice.extendedMedia.empty()) {
+	} else if (!_invoice.extendedMedia.empty()
+		&& ranges::all_of(_invoice.extendedMedia, &Media::canBeGrouped)) {
 		return std::make_unique<HistoryView::GroupedMedia>(
 			message,
 			_invoice.extendedMedia);
@@ -2856,7 +2952,8 @@ std::unique_ptr<HistoryView::Media> MediaGiftBox::createView(
 				.hideServiceText = true,
 			});
 	} else if (_data.type == GiftType::ChatTheme
-		|| _data.type == GiftType::GiftOffer) {
+		|| _data.type == GiftType::GiftOffer
+		|| _data.type == GiftType::OnchainOffer) {
 		return std::make_unique<HistoryView::ServiceBox>(
 			message,
 			std::make_unique<HistoryView::GiftServiceBox>(message, this));

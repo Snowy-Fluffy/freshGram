@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "ui/effects/animations.h"
-#include "ui/rp_widget.h"
 #include "ui/text/text.h"
+#include "ui/rp_widget.h"
 
 class HistoryItem;
 
@@ -36,12 +36,12 @@ public:
 		FullReplyTo replyTo);
 	~ReplyPillHeader();
 
-	[[nodiscard]] rpl::producer<> closeRequests() const;
+	[[nodiscard]] rpl::producer<bool> closeRequests() const;
 	[[nodiscard]] rpl::producer<> hideFinished() const;
 	[[nodiscard]] rpl::producer<int> desiredHeight() const;
 
 	void setRoundedShapeBelow(bool value);
-	void hideAnimated();
+	void hideAnimated(bool dismissed = false);
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
@@ -68,7 +68,7 @@ private:
 
 	Ui::Animations::Simple _showAnimation;
 	rpl::variable<int> _desiredHeight = 0;
-	rpl::event_stream<> _closeRequests;
+	rpl::event_stream<bool> _closeRequests;
 	rpl::variable<bool> _hideFinished = false;
 	bool _hiding = false;
 	bool _roundedShapeBelow = true;

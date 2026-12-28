@@ -73,7 +73,9 @@ struct StoriesSource {
 	[[nodiscard]] int unreadCount() const;
 	[[nodiscard]] StoryIdDates toOpen() const;
 
-	friend inline bool operator==(StoriesSource, StoriesSource) = default;
+	friend inline bool operator==(
+		const StoriesSource&,
+		const StoriesSource&) = default;
 };
 
 enum class NoStory : uchar {
@@ -151,6 +153,9 @@ struct StoryAlbumIdsKey {
 		StoryAlbumIdsKey) = default;
 };
 
+class StoryDrafts;
+class StoryEditSources;
+
 class Stories final : public base::has_weak_ptr {
 public:
 	explicit Stories(not_null<Session*> owner);
@@ -162,6 +167,8 @@ public:
 
 	[[nodiscard]] Session &owner() const;
 	[[nodiscard]] Main::Session &session() const;
+	[[nodiscard]] StoryDrafts &drafts();
+	[[nodiscard]] StoryEditSources &editSources();
 
 	void updateDependentMessages(not_null<Data::Story*> story);
 	void registerDependentMessage(
@@ -182,9 +189,9 @@ public:
 	const StoriesSource *source(PeerId id) const;
 	[[nodiscard]] const std::vector<StoriesSourceInfo> &sources(
 		StorySourcesList list) const;
-	[[nodiscard]] bool sourcesLoaded(StorySourcesList list) const;
 	[[nodiscard]] rpl::producer<> sourcesChanged(
 		StorySourcesList list) const;
+	[[nodiscard]] bool sourcesKnown(StorySourcesList list) const;
 	[[nodiscard]] rpl::producer<PeerId> sourceChanged() const;
 	[[nodiscard]] rpl::producer<FullStoryId> newStories() const;
 	[[nodiscard]] rpl::producer<PeerId> itemsChanged() const;
@@ -198,6 +205,10 @@ public:
 
 	[[nodiscard]] bool isQuitPrevent();
 	void markAsRead(FullStoryId id, bool viewed);
+
+	[[nodiscard]] StoryId viewedSelfTill() const;
+	void setViewedSelfTill(StoryId tillId);
+	[[nodiscard]] rpl::producer<> viewedSelfTillChanged() const;
 
 	void toggleHidden(
 		PeerId peerId,
@@ -224,7 +235,6 @@ public:
 	[[nodiscard]] rpl::producer<StoryAlbumIdsKey> albumIdsChanged() const;
 	[[nodiscard]] int albumIdsCount(PeerId peerId, int albumId) const;
 	[[nodiscard]] bool albumIdsCountKnown(PeerId peerId, int albumId) const;
-	[[nodiscard]] bool albumIdsLoaded(PeerId peerId, int albumId) const;
 	void albumIdsLoadMore(PeerId peerId, int albumId);
 	[[nodiscard]] const base::flat_set<StoryId> &albumKnownInArchive(
 		PeerId peerId,
@@ -253,7 +263,6 @@ public:
 		Fn<void()> done,
 		Fn<void()> fail);
 	void notifyAlbumUpdate(StoryAlbumUpdate &&update);
-	[[nodiscard]] rpl::producer<StoryAlbumUpdate> albumUpdates() const;
 
 	void deleteList(const std::vector<FullStoryId> &ids);
 	void toggleInProfileList(
@@ -267,8 +276,6 @@ public:
 
 	void incrementPreloadingMainSources();
 	void decrementPreloadingMainSources();
-	void incrementPreloadingHiddenSources();
-	void decrementPreloadingHiddenSources();
 	void setPreloadingInViewer(std::vector<FullStoryId> ids);
 
 	struct PeerSourceState {
@@ -361,6 +368,9 @@ private:
 	void applyExpired(FullStoryId id);
 	void applyRemovedFromActive(FullStoryId id);
 	void applyDeletedFromSources(PeerId id, StorySourcesList list);
+	void refreshSourceInfo(
+		StorySourcesList list,
+		const StoriesSourceInfo &info);
 	void removeDependencyStory(not_null<Story*> story);
 	void sort(StorySourcesList list);
 	bool bumpReadTill(PeerId peerId, StoryId maxReadTill);
@@ -404,6 +414,8 @@ private:
 	void loadAlbums(not_null<PeerData*> peer, Albums &albums);
 
 	const not_null<Session*> _owner;
+	std::unique_ptr<StoryDrafts> _drafts;
+	std::unique_ptr<StoryEditSources> _editSources;
 	std::unordered_map<
 		PeerId,
 		base::flat_map<StoryId, std::unique_ptr<Story>>> _stories;
@@ -440,14 +452,14 @@ private:
 	rpl::event_stream<PeerId> _sourceChanged;
 	rpl::event_stream<FullStoryId> _newStories;
 	rpl::event_stream<PeerId> _itemsChanged;
+	rpl::event_stream<> _viewedSelfTillChanged;
 
 	std::unordered_map<PeerId, Set> _archive;
 	std::unordered_map<PeerId, Set> _saved;
 	std::unordered_map<PeerId, Albums> _albums;
-	rpl::event_stream<StoryAlbumUpdate> _albumUpdates;
 	rpl::event_stream<StoryAlbumIdsKey> _albumIdsChanged;
 
-	base::flat_set<PeerId> _markReadPending;
+	base::flat_map<PeerId, StoryId> _markReadPending;
 	base::Timer _markReadTimer;
 	base::flat_set<PeerId> _markReadRequests;
 	base::flat_map<
@@ -478,6 +490,7 @@ private:
 	int _preloadingMainSourcesCounter = 0;
 
 	base::flat_map<PeerId, StoryId> _readTill;
+	StoryId _viewedSelfTill = 0;
 	base::flat_set<FullStoryId> _pendingReadTillItems;
 	base::flat_map<not_null<PeerData*>, RecentState> _pendingPeerRecentState;
 	mtpRequestId _readTillsRequestId = 0;

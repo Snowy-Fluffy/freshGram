@@ -130,6 +130,24 @@ rpl::producer<not_null<QScreen*>> RpWidgetWrap::screenValue() const {
 	return stream.events_starting_with(rpWidget()->screen());
 }
 
+rpl::producer<qreal> RpWidgetWrap::dpiValue() const {
+	return screenValue() | rpl::map([](not_null<QScreen*> screen) {
+		return rpl::single(
+			screen->logicalDotsPerInch()
+		) | rpl::then(
+			base::qt_signal_producer(
+				screen.get(),
+				&QScreen::logicalDotsPerInchChanged
+			)
+		);
+	}) | rpl::flatten_latest() | rpl::distinct_until_changed();
+}
+
+rpl::producer<qreal> RpWidgetWrap::dprValue() const {
+	auto &stream = eventStreams().dpr;
+	return stream.events_starting_with(rpWidget()->devicePixelRatioF());
+}
+
 rpl::producer<bool> RpWidgetWrap::windowActiveValue() const {
 	auto &stream = eventStreams().windowActive;
 	return stream.events_starting_with(
@@ -158,14 +176,14 @@ rpl::producer<> RpWidgetWrap::death() const {
 }
 
 rpl::producer<> RpWidgetWrap::macWindowDeactivateEvents() const {
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	return windowActiveValue()
 		| rpl::skip(1)
 		| rpl::filter(!rpl::mappers::_1)
 		| rpl::to_empty;
-#else // Q_OS_MAC
+#else // Q_OS_MACOS
 	return rpl::never<rpl::empty_value>();
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 }
 
 rpl::producer<WId> RpWidgetWrap::winIdValue() const {
@@ -291,6 +309,19 @@ bool RpWidgetWrap::handleEvent(QEvent *event) {
 		}
 	} break;
 
+	case QEvent::DevicePixelRatioChange: {
+		if (streams->dpr.has_consumers()) {
+			const auto dpr = rpWidget()->devicePixelRatioF();
+			if (!allAreObserved) {
+				that = rpWidget();
+			}
+			streams->dpr.fire_copy(dpr);
+			if (!that) {
+				return true;
+			}
+		}
+	} break;
+
 	case QEvent::Paint:
 		if (streams->paint.has_consumers()) {
 			if (!allAreObserved) {
@@ -351,21 +382,30 @@ void AccessibilityState::writeTo(QAccessible::State &state) {
 	state.readOnly = readOnly ? 1 : 0;
 	state.selectable = selectable ? 1 : 0;
 	state.selected = selected ? 1 : 0;
+	state.collapsed |= collapsed;
+	state.expandable |= expandable;
+	state.expanded |= expanded;
 }
 
 RpWidget::RpWidget(QWidget *parent)
 : RpWidgetBase<QWidget>(parent) {
 	[[maybe_unused]] static const auto Once = [] {
 		auto format = QSurfaceFormat::defaultFormat();
-		format.setSwapInterval(::Platform::MetalSupported() ? 1 : 0);
+		if (!::Platform::MetalSupported()) {
+			format.setSwapInterval(0);
+		}
+#ifdef Q_OS_WIN
+		// DirectComposition composites swap chain only with alpha in it.
+		format.setAlphaBufferSize(8);
+#endif // Q_OS_WIN
 #ifdef DESKTOP_APP_USE_ANGLE
 		format.setRedBufferSize(8);
 		format.setGreenBufferSize(8);
 		format.setBlueBufferSize(8);
 #endif // DESKTOP_APP_USE_ANGLE
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 		format.setColorSpace(QColorSpace::SRgb);
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 		QSurfaceFormat::setDefaultFormat(format);
 		return true;
 	}();
@@ -435,6 +475,14 @@ QAccessible::Role RpWidget::accessibilityChildSubItemRole() const {
 }
 
 QString RpWidget::accessibilityChildSubItemName(int row, int column) const {
+	return QString();
+}
+
+QString RpWidget::accessibilityChildSubItemDescription(int row, int column) const {
+	return QString();
+}
+
+QString RpWidget::accessibilityChildSubItemIdentifier(int row, int column) const {
 	return QString();
 }
 
@@ -543,7 +591,37 @@ QString RpWidget::accessibilityValue() const {
 }
 
 void RpWidget::accessibilityValueChanged() {
+	// A string value routes to the textual Value pattern change, which is
+	// the one a screen reader announces and reads the value back from.
 	QAccessibleValueChangeEvent event(this, accessibilityValue());
+	QAccessible::updateAccessibility(&event);
+	if constexpr (::Platform::IsWindows()) {
+		// The UIA bridge raises only one property per event, by the type of
+		// the value: the textual one above for a string, the numeric
+		// RangeValue one for a number, read off the value interface. A
+		// control with a range supports RangeValue, so it must raise that
+		// change as well. AT-SPI and Cocoa ignore the payload and notify
+		// once per event from the interface, so there the first event
+		// already covers the range and a second would only repeat it.
+		if (const auto range = accessibilityValueRange()) {
+			QAccessibleValueChangeEvent numeric(this, QVariant(range->current));
+			QAccessible::updateAccessibility(&numeric);
+		}
+	}
+}
+
+std::optional<AccessibilityValueRange> RpWidget::accessibilityValueRange() const {
+	return std::nullopt;
+}
+
+void RpWidget::accessibilitySetValue(double value) {
+}
+
+void RpWidget::accessibilityAnnounce(const QString &message, bool assertive) {
+	QAccessibleAnnouncementEvent event(this, message);
+	if (assertive) {
+		event.setPoliteness(QAccessible::AnnouncementPoliteness::Assertive);
+	}
 	QAccessible::updateAccessibility(&event);
 }
 

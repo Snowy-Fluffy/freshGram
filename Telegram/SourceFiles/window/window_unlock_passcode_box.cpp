@@ -81,6 +81,8 @@ void Submit(
 			field->showError();
 			fail(tr::fresh_PasscodeKeyUnavailable(tr::now));
 			return;
+		case PasscodeAttempt::Busy:
+			return;
 		case PasscodeAttempt::Correct:
 			break;
 		}

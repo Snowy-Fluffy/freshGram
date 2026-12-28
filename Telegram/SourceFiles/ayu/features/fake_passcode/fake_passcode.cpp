@@ -3,6 +3,7 @@
 
 #include "ayu/data/messages_storage.h"
 #include "ayu/features/passcode_guard/lock_background.h"
+#include "ayu/features/plugins/plugins_action_log.h"
 #include "base/random.h"
 #include "base/timer.h"
 #include "base/weak_ptr.h"
@@ -40,7 +41,7 @@ constexpr auto kLogoutCheckEach = crl::time(300);
 struct State {
 	bool loaded = false;
 	QByteArray salt;
-	Storage::PasscodeKdf kdf;
+	PasscodeKdf kdf;
 	std::vector<QByteArray> blobs;
 	Data data;
 	int pendingId = 0;
@@ -210,7 +211,7 @@ void WriteActions(QDataStream &stream, const Actions &actions) {
 
 [[nodiscard]] bool ReadPlain(
 		QByteArray &salt,
-		Storage::PasscodeKdf &kdf,
+		PasscodeKdf &kdf,
 		std::vector<QByteArray> &blobs,
 		QByteArray *encryptedData = nullptr) {
 	auto file = FileReadDescriptor();
@@ -261,7 +262,7 @@ void Load() {
 	}
 	state.loaded = true;
 	state.salt = QByteArray();
-	state.kdf = Storage::PasscodeKdf();
+	state.kdf = PasscodeKdf();
 	state.blobs.clear();
 	state.data = Data();
 	RemoveFileNamed(LegacyFileName());
@@ -269,7 +270,7 @@ void Load() {
 	auto encrypted = QByteArray();
 	if (!ReadPlain(state.salt, state.kdf, state.blobs, &encrypted)) {
 		state.salt = QByteArray();
-		state.kdf = Storage::PasscodeKdf();
+		state.kdf = PasscodeKdf();
 		state.blobs.clear();
 		return;
 	}
@@ -345,7 +346,7 @@ void Load() {
 		const Entry &entry,
 		const QByteArray &realPasscode,
 		const QByteArray &salt,
-		const Storage::PasscodeKdf &kdf) {
+		const PasscodeKdf &kdf) {
 	const auto key = Storage::DerivePasscodeKey(
 		entry.passcode.toUtf8(),
 		salt,
@@ -457,6 +458,7 @@ void WipeSecretChatFiles() {
 
 void WipePluginFiles() {
 	QDir(BasePath() + u"plugins/store"_q).removeRecursively();
+	FreshPlugins::ForgetLogs();
 }
 
 void WipeSessionFiles() {
@@ -598,16 +600,6 @@ KdfInput MatchKdfInput() {
 	return result;
 }
 
-std::optional<Match> TryMatch(const QByteArray &passcode) {
-	if (passcode.isEmpty()) {
-		return std::nullopt;
-	}
-	const auto input = MatchKdfInput();
-	return MatchWithKey(
-		input,
-		Storage::DerivePasscodeKey(passcode, input.salt, input.kdf));
-}
-
 std::optional<Match> MatchWithKey(
 		const KdfInput &input,
 		const MTP::AuthKeyPtr &key) {
@@ -696,7 +688,8 @@ AddResult Add(
 		return AddResult::TooMany;
 	}
 	const auto real = realPasscode.toUtf8();
-	if (!Core::App().domain().local().checkPasscode(real)) {
+	const auto &local = Core::App().domain().local();
+	if (!local.checkPasscode(local.prepareOpen(real))) {
 		return AddResult::WrongPasscode;
 	} else if (unlocks && passcode.size() < kMinUnlockLength) {
 		return AddResult::TooShort;
@@ -717,7 +710,7 @@ AddResult Add(
 		.unlocks = unlocks,
 		.actions = std::move(actions),
 	});
-	const auto kdf = Core::App().domain().local().passcodeKdf();
+	const auto kdf = local.passcodeKdf();
 	auto written = false;
 	if (state.kdf == kdf
 		&& state.salt.size() == kSaltSize
@@ -794,7 +787,7 @@ void RealPasscodeChanged(const QByteArray &passcode) {
 
 RebuildTask PrepareRebuild(
 		const QByteArray &realPasscode,
-		const Storage::PasscodeKdf &kdf) {
+		const PasscodeKdf &kdf) {
 	Load();
 	const auto &state = GetState();
 	auto result = RebuildTask();
@@ -807,7 +800,9 @@ RebuildTask PrepareRebuild(
 		return result;
 	}
 	result.needed = true;
-	result.realPasscode = realPasscode;
+	result.realPasscode = QByteArray(
+		realPasscode.constData(),
+		realPasscode.size());
 	result.salt.resize(kSaltSize);
 	base::RandomFill(result.salt.data(), result.salt.size());
 	result.kdf = kdf;
@@ -816,10 +811,9 @@ RebuildTask PrepareRebuild(
 }
 
 void ComputeRebuild(RebuildTask &task) {
-	if (!task.needed) {
+	if (!task.needed || !task.ok || !task.blobs.empty()) {
 		return;
 	}
-	task.blobs.clear();
 	for (const auto &entry : task.entries) {
 		auto blob = MakeBlob(entry, task.realPasscode, task.salt, task.kdf);
 		if (blob.isEmpty()) {

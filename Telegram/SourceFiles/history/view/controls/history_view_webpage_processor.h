@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "data/data_drafts.h"
 #include "chat_helpers/message_field.h"
+#include "data/data_drafts.h"
 #include "mtproto/sender.h"
 
 class History;
@@ -91,7 +91,11 @@ public:
 	// If writing a new message we want to parse links immediately,
 	// unless preview was removed in the draft or manual.
 	void apply(Data::WebPageDraft draft, bool reparse = true);
+	void dropManual();
+	void replaceManual(Data::WebPageDraft draft);
 	[[nodiscard]] Data::WebPageDraft draft() const;
+	[[nodiscard]] Data::WebPageDraft draftForSend();
+	[[nodiscard]] bool disabled() const;
 	[[nodiscard]] std::shared_ptr<WebpageResolver> resolver() const;
 	[[nodiscard]] const std::vector<MessageLinkRange> &links() const;
 	[[nodiscard]] QString link() const;

@@ -92,14 +92,13 @@ void ShowForDeletedPost(
 		not_null<HistoryItem*> item) {
 	const auto history = item->history();
 	auto &owner = history->owner();
-	const auto comments = item->commentsItemId();
-	if (comments.peer && comments.msg) {
+	const auto views = item->Get<HistoryMessageViews>();
+	if (views && views->commentsMegagroupId && views->commentsRootId) {
 		controller->showRepliesForMessage(
-			owner.history(comments.peer),
-			comments.msg);
+			owner.history(PeerId(views->commentsMegagroupId)),
+			views->commentsRootId);
 		return;
 	}
-	const auto views = item->Get<HistoryMessageViews>();
 	const auto group = (views && views->commentsMegagroupId)
 		? owner.channelLoaded(views->commentsMegagroupId)
 		: nullptr;

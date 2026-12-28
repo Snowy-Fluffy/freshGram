@@ -32,14 +32,21 @@ struct SendOptions {
 	QByteArray stakeSeedHash;
 	int64 stakeNanoTon = 0;
 	int starsApproved = 0;
-	bool silent = false;
+	std::optional<bool> silent;
 	bool handleSupportSwitch = false;
 	bool invertCaption = false;
 	bool hideViaBot = false;
 	bool mediaSpoiler = false;
 	bool welcomeTemplate = false;
+	bool fromStickerSet = false;
+	bool skipComposerCleanup = false;
+	bool skipAiRewrite = false;
+	bool groupEphemeralFileReply = false;
+	std::optional<bool> groupEphemeralFileCommand;
 	crl::time ttlSeconds = 0;
 	SuggestOptions suggest;
+
+	[[nodiscard]] bool sendSilent() const;
 
 	friend inline bool operator==(
 		const SendOptions &,
@@ -63,6 +70,7 @@ struct SendAction {
 	FullReplyTo replyTo;
 	bool clearDraft = true;
 	bool generateLocal = true;
+	bool keepReply = false;
 	MsgId replaceMediaOf = 0;
 	MsgId localMessageId = 0;
 
@@ -90,6 +98,8 @@ struct RemoteFileInfo {
 	bool forceFile = false;
 
 };
+
+struct AlbumOrder;
 
 struct VideoCoverEdit {
 	PhotoData *photo = nullptr;

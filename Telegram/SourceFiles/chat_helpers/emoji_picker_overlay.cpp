@@ -12,12 +12,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/stickers_list_footer.h"
 #include "core/application.h"
 #include "lang/lang_keys.h"
-#include "ui/abstract_button.h"
 #include "ui/controls/tabbed_search.h"
-#include "ui/emoji_config.h"
-#include "ui/painter.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/scroll_area.h"
+#include "ui/abstract_button.h"
+#include "ui/emoji_config.h"
+#include "ui/painter.h"
+
 #include "styles/style_chat_helpers.h"
 #include "styles/style_emoji_picker_overlay.h"
 
@@ -771,7 +772,10 @@ void EmojiPickerOverlay::toggleEmoji(EmojiPtr emoji, bool fromGrid) {
 	if (it != _selectedList.end()) {
 		_selectedList.erase(it);
 	} else {
-		if (_maxSelected > 0 && int(_selectedList.size()) >= _maxSelected) {
+		if (_maxSelected == 1) {
+			_selectedList.clear();
+		} else if (_maxSelected > 0
+			&& int(_selectedList.size()) >= _maxSelected) {
 			return;
 		}
 		_selectedList.push_back(emoji);

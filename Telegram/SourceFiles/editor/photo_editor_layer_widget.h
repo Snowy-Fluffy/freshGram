@@ -37,7 +37,9 @@ void OpenWithPreparedFile(
 	Fn<void(bool ok)> &&doneCallback,
 	int sideLimit = 0,
 	QSize exactSize = {},
-	bool composeAnimated = false);
+	bool composeAnimated = false,
+	bool composeSound = false,
+	Fn<not_null<Ui::PreparedFile*>()> lookupFile = nullptr);
 
 void PrepareProfilePhoto(
 	not_null<QWidget*> parent,

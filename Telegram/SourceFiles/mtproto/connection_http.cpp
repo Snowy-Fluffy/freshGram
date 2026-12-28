@@ -72,8 +72,7 @@ void HttpConnection::connectToServer(
 		const QString &address,
 		int port,
 		const bytes::vector &protocolSecret,
-		int16 protocolDcId,
-		bool protocolForFiles) {
+		int16 protocolDcId) {
 	_address = address;
 	connect(
 		&_manager,
@@ -214,6 +213,9 @@ void HttpConnection::requestFinished(QNetworkReply *reply) {
 						"HTTP-transport connected by pq-response.");
 					_status = Status::Ready;
 					_pingTime = crl::now() - _pingTime;
+					if (_checkForKeyCreation) {
+						_checkAnswer = res_pq;
+					}
 					connected();
 				} else {
 					CONNECTION_LOG_ERROR(

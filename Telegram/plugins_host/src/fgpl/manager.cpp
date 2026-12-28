@@ -1759,6 +1759,14 @@ Result<std::shared_ptr<PluginManager::Instance>, std::string> PluginManager::pre
 		}
 		return false;
 	};
+	if (const auto sink = _config.services.actionSink) {
+		services.action = [sink, pluginId, account](
+				std::string_view op,
+				std::string_view details,
+				std::string_view outcome) {
+			sink(pluginId, account, op, details, outcome);
+		};
+	}
 	const auto raw = instance.get();
 	services.unload = [raw] {
 		raw->unload.store(true);

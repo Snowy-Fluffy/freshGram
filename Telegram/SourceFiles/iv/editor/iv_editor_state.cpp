@@ -6,8 +6,10 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/editor/iv_editor_state.h"
+
 #include "iv/editor/iv_editor_page_media.h"
 #include "iv/editor/iv_editor_page_table_grid.h"
+#include "iv/editor/iv_editor_page_table_remove.h"
 #include "iv/editor/iv_editor_text_entities.h"
 #include "iv/markdown/iv_markdown_prepare_serialize.h"
 #include "lang/lang_keys.h"
@@ -486,6 +488,47 @@ bool SetMediaBlockSpoiler(Block *block, bool enabled) {
 		removedItemIndex);
 }
 
+[[nodiscard]] LeafPath ShiftLeafPathAfterRemovedBlocks(
+		LeafPath leaf,
+		const BlockContainerPath &container,
+		int from,
+		int till) {
+	auto shifted = leaf.block;
+	for (auto i = till; i != from;) {
+		--i;
+		if (!ShiftBlockPathAfterRemovedBlock(shifted, BlockPath{
+				.container = container,
+				.index = i,
+			})) {
+			return leaf;
+		}
+	}
+	leaf.block = shifted;
+	return leaf;
+}
+
+[[nodiscard]] LeafPath ShiftLeafPathAfterRemovedListItems(
+		LeafPath leaf,
+		const BlockPath &list,
+		int from,
+		int till) {
+	if (leaf.block == list && leaf.kind == LeafKind::ListItemText) {
+		if (leaf.listItemIndex >= till) {
+			leaf.listItemIndex -= (till - from);
+		}
+		return leaf;
+	}
+	auto shifted = leaf.block;
+	for (auto i = till; i != from;) {
+		--i;
+		if (!ShiftBlockPathAfterRemovedListItem(shifted, list, i)) {
+			return leaf;
+		}
+	}
+	leaf.block = shifted;
+	return leaf;
+}
+
 [[nodiscard]] std::optional<int> BlockIndexInContainer(
 		const LeafPath &leaf,
 		const BlockContainerPath &container) {
@@ -712,15 +755,19 @@ State::State()
 State::State(
 	std::shared_ptr<RichPage> richPage,
 	std::shared_ptr<Markdown::MediaRuntime> mediaRuntime,
-	RichMessageLimits limits)
+	RichMessageLimits limits,
+	bool draftOnly)
 : _richPage(richPage ? std::move(richPage) : std::make_shared<RichPage>())
 , _mediaRuntime(std::move(mediaRuntime))
-, _limits(std::move(limits)) {
+, _limits(std::move(limits))
+, _draftOnly(draftOnly) {
 	if (_richPage->blocks.empty()) {
 		_richPage->blocks.push_back(MakeParagraphBlock());
 	}
-	StripEditModeWrapperEntities(_richPage->blocks);
-	DegradeEditModeButtons(_richPage->blocks);
+	if (!_draftOnly) {
+		StripEditModeWrapperEntities(_richPage->blocks);
+		DegradeEditModeButtons(_richPage->blocks);
+	}
 	rebuild();
 }
 
@@ -944,7 +991,7 @@ ApplyResult State::applyActiveText(TextWithEntities text) {
 			DegradeBlockOnlyEntities(text);
 		}
 	}
-	return applyActiveTextWithLocalLimit(std::move(text));
+	return applyActiveTextUnchecked(std::move(text));
 }
 
 ApplyResult State::applyActiveTextUnchecked(TextWithEntities text) {
@@ -990,26 +1037,6 @@ ApplyResult State::applyActiveTextUnchecked(TextWithEntities text) {
 		return ApplyResult::Changed;
 	}
 	return ApplyResult::Failed;
-}
-
-ApplyResult State::applyActiveTextWithLocalLimit(TextWithEntities text) {
-	const auto descriptor = textNode(_activeTextOrdinal);
-	if (!descriptor) {
-		return ApplyResult::Failed;
-	}
-	auto chunks = SplitFieldText(std::move(text));
-	if (chunks.size() <= 1) {
-		return applyActiveTextUnchecked(chunks.empty()
-			? TextWithEntities()
-			: std::move(chunks.front()));
-	}
-	auto first = chunks.front();
-	if (const auto result = applySplitParagraphText(
-			*descriptor,
-			std::move(chunks)); result != ApplyResult::Failed) {
-		return result;
-	}
-	return applyActiveTextUnchecked(std::move(first));
 }
 
 FieldMode State::activeFieldMode() const {
@@ -1086,10 +1113,6 @@ QString State::activePlaceholderText() const {
 ApplyResult State::applyActiveRawText(QString text) {
 	_lastLimitError = std::nullopt;
 	_lastPreparedMutationKind = PreparedMutationKind::None;
-	return applyActiveRawTextWithLocalLimit(std::move(text));
-}
-
-ApplyResult State::applyActiveRawTextUnchecked(QString text) {
 	const auto descriptor = textNode(_activeTextOrdinal);
 	if (!descriptor) {
 		return ApplyResult::Failed;
@@ -1133,13 +1156,6 @@ ApplyResult State::applyActiveRawTextUnchecked(QString text) {
 		return ApplyResult::Changed;
 	}
 	return ApplyResult::Failed;
-}
-
-ApplyResult State::applyActiveRawTextWithLocalLimit(QString text) {
-	auto chunks = SplitFieldText(MakeText(std::move(text)));
-	return applyActiveRawTextUnchecked(chunks.empty()
-		? QString()
-		: std::move(chunks.front().text));
 }
 
 State::ApplyResult State::applyFormattingToTextSpans(
@@ -1796,109 +1812,6 @@ bool State::setGroupedMediaIntent(
 			.result = true,
 		};
 	});
-}
-
-ApplyResult State::applySplitParagraphText(
-		const TextNodeDescriptor &descriptor,
-		std::vector<TextWithEntities> chunks) {
-	if (chunks.empty()) {
-		return applyActiveTextUnchecked(TextWithEntities());
-	}
-	const auto makeParagraph = [&](TextWithEntities text) {
-		auto paragraph = MakeParagraphBlock();
-		paragraph.text.text = std::move(text);
-		return paragraph;
-	};
-	const auto focus = [&](LeafPath leaf) {
-		rebuild();
-		if (!activateRebuiltLeaf(leaf)) {
-			ensureActiveTextOrdinal();
-		}
-	};
-	if (descriptor.leaf.kind == LeafKind::BlockText) {
-		const auto path = descriptor.leaf.block;
-		if (auto owner = block(path)) {
-			if (owner->kind == BlockKind::Paragraph) {
-				auto container = blockContainer(path.container);
-				if (!container
-					|| path.index < 0
-					|| path.index >= int(container->size())) {
-					return ApplyResult::Failed;
-				}
-				clearTemporaryDownParagraph();
-				owner->text.text = std::move(chunks.front());
-				auto blocks = std::vector<Block>();
-				blocks.reserve(chunks.size() - 1);
-				for (auto i = 1; i != int(chunks.size()); ++i) {
-					blocks.push_back(makeParagraph(std::move(chunks[i])));
-				}
-				container->insert(
-					container->begin() + path.index + 1,
-					std::make_move_iterator(blocks.begin()),
-					std::make_move_iterator(blocks.end()));
-				focus(descriptor.leaf);
-				return ApplyResult::Changed;
-			} else if (owner->kind == BlockKind::Quote && !owner->pullquote) {
-				clearTemporaryDownParagraph();
-				auto firstText = std::move(owner->text);
-				firstText.text = std::move(chunks.front());
-				auto blocks = std::vector<Block>();
-				blocks.reserve(chunks.size());
-				auto first = MakeParagraphBlock();
-				first.text = std::move(firstText);
-				blocks.push_back(std::move(first));
-				for (auto i = 1; i != int(chunks.size()); ++i) {
-					blocks.push_back(makeParagraph(std::move(chunks[i])));
-				}
-				owner->text = RichText();
-				owner->blocks.insert(
-					owner->blocks.begin(),
-					std::make_move_iterator(blocks.begin()),
-					std::make_move_iterator(blocks.end()));
-				focus({
-					.kind = LeafKind::BlockText,
-					.block = {
-						.container = BlockChildrenContainer(path),
-						.index = 0,
-					},
-				});
-				return ApplyResult::Changed;
-			}
-		}
-	} else if (descriptor.leaf.kind == LeafKind::ListItemText) {
-		const auto path = descriptor.leaf.block;
-		if (auto item = listItem(path, descriptor.leaf.listItemIndex)) {
-			clearTemporaryDownParagraph();
-			auto firstText = std::move(item->text);
-			firstText.text = std::move(chunks.front());
-			auto blocks = std::vector<Block>();
-			blocks.reserve(chunks.size());
-			auto first = MakeParagraphBlock();
-			first.anchorId = std::move(item->anchorId);
-			first.text = std::move(firstText);
-			blocks.push_back(std::move(first));
-			for (auto i = 1; i != int(chunks.size()); ++i) {
-				blocks.push_back(makeParagraph(std::move(chunks[i])));
-			}
-			item->anchorId.clear();
-			item->text = RichText();
-			item->blocks.insert(
-				item->blocks.begin(),
-				std::make_move_iterator(blocks.begin()),
-				std::make_move_iterator(blocks.end()));
-			focus({
-				.kind = LeafKind::BlockText,
-				.block = {
-					.container = ListItemChildrenContainer(
-						path,
-						descriptor.leaf.listItemIndex),
-					.index = 0,
-				},
-			});
-			return ApplyResult::Changed;
-		}
-	}
-	return ApplyResult::Failed;
 }
 
 std::optional<RichMessageLimitError> State::lastLimitError() const {
@@ -3254,28 +3167,6 @@ State::BoundaryTarget State::boundaryTargetForLeaf(
 			}
 		}
 	}
-	const auto prioritizeStructuralStep = [&](const BoundaryTarget &target) {
-		if (target.action != BoundaryAction::StructuralSelection) {
-			return false;
-		}
-		switch (target.structuralSelection.kind) {
-		case PreparedEditSelectionKind::Blocks:
-			if (const auto range = validateBlockRange(
-					target.structuralSelection.blocks)) {
-				return leafWillBeRemoved(leaf, *range);
-			}
-			break;
-		case PreparedEditSelectionKind::ListItems:
-			if (const auto range = validateListItemRange(
-					target.structuralSelection.listItems)) {
-				return leafWillBeRemoved(leaf, *range);
-			}
-			break;
-		default:
-			break;
-		}
-		return false;
-	};
 	const auto removeDirectly = allowRemoveDirectly
 		&& descriptor
 		&& removalTargetIsEmpty(descriptor->removalTarget)
@@ -3293,10 +3184,8 @@ State::BoundaryTarget State::boundaryTargetForLeaf(
 			const auto next = (i + 1 < count)
 				? steps[i + 1]
 				: BoundaryTarget();
-			if (prioritizeStructuralStep(next)) {
-				return next;
-			}
-			if (removeDirectly) {
+			if (removeDirectly
+				&& next.action != BoundaryAction::StructuralSelection) {
 				return {
 					.action = BoundaryAction::RemoveActiveOwner,
 				};
@@ -3330,6 +3219,41 @@ bool State::isActiveTopLevelParagraphOrHeading() const {
 		&& ((owner->kind == BlockKind::Paragraph)
 			|| (owner->kind == BlockKind::Heading)
 			|| (owner->kind == BlockKind::Footer));
+}
+
+bool State::isActiveInsertableParagraph() const {
+	const auto descriptor = textNode(_activeTextOrdinal);
+	if (!descriptor) {
+		return false;
+	}
+	const auto &leaf = descriptor->leaf;
+	const auto owner = block(leaf.block);
+	if (!owner) {
+		return false;
+	} else if (leaf.kind == LeafKind::ListItemText) {
+		if (owner->kind != BlockKind::List) {
+			return false;
+		}
+	} else if (leaf.kind != LeafKind::BlockText
+		|| owner->kind != BlockKind::Paragraph) {
+		return false;
+	}
+	auto container = leaf.block.container;
+	while (!container.steps.empty()) {
+		const auto step = container.steps.back();
+		container.steps.pop_back();
+		const auto parent = block({
+			.container = container,
+			.index = step.blockIndex,
+		});
+		const auto expected = (step.kind == BlockContainerKind::BlockChildren)
+			? BlockKind::Details
+			: BlockKind::List;
+		if (!parent || parent->kind != expected) {
+			return false;
+		}
+	}
+	return true;
 }
 
 bool State::hasActiveListItemSurface() const {
@@ -3995,7 +3919,10 @@ bool State::canLiftActiveLineOutOfContainer() const {
 		return false;
 	}
 	const auto owner = block(descriptor->leaf.block);
+	const auto parent = block(*container);
 	return owner
+		&& parent
+		&& (parent->kind == BlockKind::Quote)
 		&& JoinableTextBlockKind(owner->kind)
 		&& (descriptor->leaf.block.index == 0);
 }
@@ -4495,6 +4422,23 @@ State::ParagraphBoundaryJoinResult State::joinActiveParagraphBoundary(
 	});
 }
 
+State::LeafPath State::shiftLeafAfterRemovedSelection(
+		const Markdown::PreparedEditSelection &selection,
+		LeafPath leaf) const {
+	if (selection.kind != PreparedEditSelectionKind::Blocks) {
+		return leaf;
+	}
+	const auto range = validateBlockRange(selection.blocks);
+	if (!range || leafWillBeRemoved(leaf, *range)) {
+		return leaf;
+	}
+	return ShiftLeafPathAfterRemovedBlocks(
+		std::move(leaf),
+		range->container,
+		range->from,
+		range->till);
+}
+
 std::optional<int> State::removeStructuralSelection(
 		const Markdown::PreparedEditSelection &selection,
 		bool forward) {
@@ -4694,7 +4638,7 @@ std::optional<int> State::removeStructuralSelection(
 		if (!range) {
 			return std::nullopt;
 		}
-		const auto plannedFocus = plannedFocusForRange(*range, forward);
+		auto plannedFocus = plannedFocusForRange(*range, forward);
 		const auto blocks = blockContainer(range->container);
 		if (!blocks) {
 			return std::nullopt;
@@ -4702,6 +4646,13 @@ std::optional<int> State::removeStructuralSelection(
 		blocks->erase(
 			blocks->begin() + range->from,
 			blocks->begin() + range->till);
+		if (plannedFocus) {
+			plannedFocus = ShiftLeafPathAfterRemovedBlocks(
+				*plannedFocus,
+				range->container,
+				range->from,
+				range->till);
+		}
 		return finish([&] {
 			return leafNearBlockRange(*range, forward);
 		}, plannedFocus);
@@ -4711,7 +4662,7 @@ std::optional<int> State::removeStructuralSelection(
 		if (!range) {
 			return std::nullopt;
 		}
-		const auto plannedFocus = plannedFocusForRange(*range, forward);
+		auto plannedFocus = plannedFocusForRange(*range, forward);
 		const auto owner = block(range->block);
 		if (!owner || owner->kind != BlockKind::List) {
 			return std::nullopt;
@@ -4727,9 +4678,23 @@ std::optional<int> State::removeStructuralSelection(
 				})) {
 				return std::nullopt;
 			}
+			if (plannedFocus) {
+				plannedFocus = ShiftLeafPathAfterRemovedBlocks(
+					*plannedFocus,
+					removed.container,
+					removed.index,
+					removed.index + 1);
+			}
 			return finish([&] {
 				return focusForRemovedBlock(removed, forward);
 			}, plannedFocus);
+		}
+		if (plannedFocus) {
+			plannedFocus = ShiftLeafPathAfterRemovedListItems(
+				*plannedFocus,
+				range->block,
+				range->from,
+				range->till);
 		}
 		return finish([&] {
 			return leafNearListItemRange(*range, forward);
@@ -4745,9 +4710,11 @@ std::optional<int> State::removeStructuralSelection(
 		if (!owner || owner->kind != BlockKind::Table) {
 			return std::nullopt;
 		}
-		owner->tableRows.erase(
-			owner->tableRows.begin() + range->from,
-			owner->tableRows.begin() + range->till);
+		EraseTableRowsKeepingSpans(
+			owner,
+			tableRenderLimits(),
+			range->from,
+			range->till);
 		if (owner->tableRows.empty() && RichTextIsEmpty(owner->text)) {
 			const auto removed = range->block;
 			if (!removeTarget({
@@ -8860,19 +8827,6 @@ State::TextSelectionDropResult State::moveTextSelectionToDropTarget(
 		target);
 }
 
-void State::insertHeading1AfterActive() {
-	insertBlockAfterActive({
-		.type = InsertBlockType::Heading,
-		.headingLevel = 1,
-	});
-}
-
-void State::insertBlockquoteAfterActive() {
-	insertBlockAfterActive({
-		.type = InsertBlockType::Blockquote,
-	});
-}
-
 bool State::insertBlocksAfterActiveWithContextUnchecked(
 		std::vector<Block> &blocks,
 		const ActiveTextInsertContext &context) {
@@ -9141,12 +9095,6 @@ bool State::insertBlockAfterActive(
 			.result = applied,
 		};
 	});
-}
-
-bool State::insertPreparedBlockAfterActive(Block block) {
-	auto blocks = std::vector<Block>();
-	blocks.push_back(std::move(block));
-	return insertPreparedBlocksAfterActive(std::move(blocks));
 }
 
 bool State::insertPreparedBlocksAfterActive(
@@ -9961,7 +9909,7 @@ bool State::leafMutationKeepsTextNodes(
 
 bool State::updatePreparedActiveLeaf(
 		const TextNodeDescriptor &descriptor) {
-	if (DetermineRichPageRtl(*_richPage) != _richPage->rtl) {
+	if (_draftOnly || DetermineRichPageRtl(*_richPage) != _richPage->rtl) {
 		return false;
 	}
 	const auto source = convertPreparedLeafSource(descriptor);
@@ -9987,6 +9935,9 @@ void State::rebuild() {
 void State::rebuildPrepared() {
 	_lastPreparedMutationKind = PreparedMutationKind::FullRebuild;
 	_richPage->rtl = DetermineRichPageRtl(*_richPage);
+	if (_draftOnly) {
+		return;
+	}
 	_prepared = Markdown::TryPrepareNativeInstantView({
 		.richPage = _richPage,
 		.mediaRuntime = _mediaRuntime,

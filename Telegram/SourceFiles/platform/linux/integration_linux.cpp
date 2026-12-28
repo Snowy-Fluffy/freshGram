@@ -15,12 +15,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
 #include "core/core_settings.h"
 #endif
+#include "main/main_domain.h"
 #include "base/random.h"
 #include "base/qt_connection.h"
 
 #include <QtCore/QAbstractEventDispatcher>
 
 #include <gio/gio.hpp>
+#include <logind/logind.hpp>
 #include <xdpinhibit/xdpinhibit.hpp>
 
 #ifdef __GLIBC__
@@ -127,10 +129,12 @@ private:
 		return _inhibitProxy;
 	}
 
+	void initSystemSleep();
 	void initInhibit();
 
 	const gi::ref_ptr<Application> _application;
 	XdpInhibit::InhibitProxy _inhibitProxy;
+	Logind::ManagerProxy _logindProxy;
 #if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
 	base::Platform::XDP::SettingWatcher _darkModeWatcher;
 #endif // Qt < 6.5.0
@@ -138,6 +142,8 @@ private:
 	base::qt_connection _memoryTrim;
 	crl::time _memoryTrimmed = 0;
 #endif // __GLIBC__
+	rpl::lifetime _lifetime;
+
 };
 
 LinuxIntegration::LinuxIntegration()
@@ -176,6 +182,24 @@ LinuxIntegration::LinuxIntegration()
 }
 
 void LinuxIntegration::init() {
+	initSystemSleep();
+
+	Core::App().domain().activeChanges(
+	) | rpl::take(1) | rpl::on_next([=] {
+		const auto weak = base::make_weak(this);
+		auto monitor = Gio::NetworkMonitor::get_default();
+		const auto id = monitor.signal_network_changed().connect([=](
+				Gio::NetworkMonitor,
+				gboolean) {
+			crl::on_main(weak, [=] {
+				requestConnectionCheck();
+			});
+		});
+		_lifetime.add([=]() mutable {
+			monitor.disconnect(id);
+		});
+	}, _lifetime);
+
 	XdpInhibit::InhibitProxy::new_for_bus(
 		Gio::BusType::SESSION_,
 		Gio::DBusProxyFlags::NONE_,
@@ -187,6 +211,47 @@ void LinuxIntegration::init() {
 				nullptr);
 
 			initInhibit();
+		}));
+}
+
+void LinuxIntegration::initSystemSleep() {
+	const auto info = Logind::Manager::interface_info();
+	const auto annotations = gi::wrap_to<gi::Collection<
+		gi::ZTSpan,
+		GDBusAnnotationInfo*,
+		gi::transfer_none_t>>(
+			info.gobj_()->annotations,
+			gi::transfer_none);
+	const auto service = Gio::DBusAnnotationInfo::lookup(
+		annotations,
+		"org.telegram.DBus.Service");
+	const auto objectPath = Gio::DBusAnnotationInfo::lookup(
+		annotations,
+		"org.telegram.DBus.ObjectPath");
+	if (!service || !objectPath) {
+		return;
+	}
+
+	Logind::ManagerProxy::new_for_bus(
+		Gio::BusType::SYSTEM_,
+		Gio::DBusProxyFlags::DO_NOT_AUTO_START_
+			| Gio::DBusProxyFlags::DO_NOT_LOAD_PROPERTIES_,
+		service,
+		objectPath,
+		crl::guard(this, [=](GObject::Object, Gio::AsyncResult res) {
+			_logindProxy = Logind::ManagerProxy::new_for_bus_finish(
+				res,
+				nullptr);
+			if (!_logindProxy) {
+				return;
+			}
+			Logind::Manager(_logindProxy).signal_prepare_for_sleep().connect(
+				crl::guard(this, [=](Logind::Manager, gboolean start) {
+					Core::App().notifySystemSleep();
+					if (!start) {
+						requestConnectionCheck();
+					}
+				}));
 		}));
 }
 

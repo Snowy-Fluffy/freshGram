@@ -21,13 +21,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/layers/box_content.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/text/text_options.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_media_view.h"
 
 #include "ayu/ayu_settings.h"
-
+#include <QtGui/QPainter>
 
 namespace Media::Stories {
 
@@ -66,7 +66,7 @@ int RepostView::height() const {
 		+ st::historyReplyPadding.bottom();
 }
 
-void RepostView::draw(Painter &p, int x, int y, int availableWidth) {
+void RepostView::draw(QPainter &p, int x, int y, int availableWidth) {
 	if (!_maxWidth) {
 		recountDimensions();
 	}

@@ -11,6 +11,7 @@
 #include "ayu/ayu_settings.h"
 #include "ayu/data/ayu_database.h"
 #include "ayu/data/fresh_vault.h"
+#include "ayu/features/hidden_content/hidden_content.h"
 #include "ayu/utils/ayu_mapper.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/flat_set.h"
@@ -192,7 +193,8 @@ void SavePhotoBytes(
 	raw->timer.setCallback([=] {
 		++raw->attempts;
 		if (WritePhotoBytes(raw->media, raw->path)
-			|| raw->attempts >= raw->maxAttempts) {
+			|| (raw->attempts >= raw->maxAttempts
+				&& !raw->media->owner()->loading())) {
 			raw->timer.cancel();
 			crl::on_main([=] {
 				PhotoSaveTasks.erase(
@@ -251,7 +253,11 @@ void SaveDocumentBytes(
 		return;
 	}
 	auto media = document->createMediaView();
-	media->automaticLoad(item->fullId(), item);
+	if (document->isVoiceMessage() || document->isVideoMessage()) {
+		document->save(item->fullId(), QString(), LoadFromCloudOrLocal, true);
+	} else {
+		media->automaticLoad(item->fullId(), item);
+	}
 	if (WriteDocumentBytes(media, path)) {
 		return;
 	}
@@ -263,7 +269,8 @@ void SaveDocumentBytes(
 	raw->timer.setCallback([=] {
 		++raw->attempts;
 		if (WriteDocumentBytes(raw->media, raw->path)
-			|| raw->attempts >= raw->maxAttempts) {
+			|| (raw->attempts >= raw->maxAttempts
+				&& !raw->media->owner()->loading())) {
 			raw->timer.cancel();
 			crl::on_main([=] {
 				DocumentSaveTasks.erase(
@@ -318,7 +325,7 @@ void map(not_null<HistoryItem*> item, AyuMessageBase &message) {
 	message.groupedId = item->groupId().raw();
 	message.peerId = item->history()->peer->id.value & PeerId::kChatTypeMask;
 	message.fromId = item->from()->id.value & PeerId::kChatTypeMask;
-	if (item->topic()) {
+	if (item->history()->isForum()) {
 		message.topicId = item->topicRootId().bare;
 	} else {
 		message.topicId = 0;
@@ -347,11 +354,15 @@ void map(not_null<HistoryItem*> item, AyuMessageBase &message) {
 	message.replyPeerId = 0;
 	message.replyTopId = 0;
 	message.replyForumTopic = false;
-	if (const auto reply = item->Get<HistoryMessageReply>();
-		reply && !reply->externalPeerId()) {
-		message.replyMessageId = int(reply->messageId().bare);
-		message.replyTopId = int(reply->topMessageId().bare);
-		message.replyForumTopic = reply->topicPost();
+	if (const auto reply = item->Get<HistoryMessageReply>()) {
+		if (!reply->externalPeerId()) {
+			message.replyMessageId = int(reply->messageId().bare);
+			message.replyTopId = int(reply->topMessageId().bare);
+			message.replyForumTopic = reply->topicPost();
+		} else if (reply->topMessageId() != reply->messageId()) {
+			message.replyTopId = int(reply->topMessageId().bare);
+			message.replyForumTopic = reply->topicPost();
+		}
 	}
 	// message.replySerialized
 	// message.replyMarkupSerialized
@@ -497,6 +508,7 @@ void cacheDeletedMedia(not_null<HistoryItem*> item) {
 	}
 	const auto media = item->media();
 	if (!media
+		|| FreshHidden::Hides(media)
 		|| !FreshVault::HasKey()
 		|| !AyuSettings::getInstance().deletedMediaMaxSizeMb()) {
 		return;
@@ -875,7 +887,9 @@ void addDeletedMessage(not_null<HistoryItem*> item) {
 		message.documentSerialized.clear();
 		message.mediaPath = "/";
 		message.documentType = kServiceDocumentType;
-	} else if (message.text.empty() && message.documentSerialized.empty() && item->media()) {
+	} else if (message.text.empty()
+		&& item->media()
+		&& !AyuMapper::restorableMedia(message.documentSerialized)) {
 		message.text = item->notificationText().text.toStdString();
 	}
 	if (message.text.empty() && message.documentSerialized.empty()) {
@@ -1008,9 +1022,12 @@ void removeDeletedMessage(not_null<HistoryItem*> item) {
 	const auto peer = item->history()->peer;
 	const ID userId = peer->session().userId().bare & PeerId::kChatTypeMask;
 	const auto dialogId = getDialogIdFromPeer(peer);
-	AyuDatabase::removeDeletedMessage(userId, dialogId, item->id.bare);
+	const auto originalId = item->history()->freshOriginalId(item);
+	const auto messageId = originalId ? originalId : item->id;
+	item->history()->freshForget(messageId);
+	AyuDatabase::removeDeletedMessage(userId, dialogId, messageId.bare);
 	if (AyuSettings::getInstance().deleteSavedFiles()) {
-		removeSavedFiles({ { userId, dialogId, ID(item->id.bare) } });
+		removeSavedFiles({ { userId, dialogId, ID(messageId.bare) } });
 	}
 }
 
@@ -1177,6 +1194,9 @@ void clearDeletedMessages(not_null<PeerData*> peer, ID topicId) {
 		}
 	}
 	AyuDatabase::clearDeletedMessages(userId, dialogId, topicId);
+	if (const auto history = peer->owner().historyLoaded(peer)) {
+		history->freshForgetAll(MsgId(topicId));
+	}
 	if (!keys.empty()) {
 		crl::async([=] { removeSavedFiles(keys); });
 	}

@@ -113,7 +113,7 @@ void Init() {
 			}
 			return false;
 		});
-	app.screenshotProtection().addContentReason(
+	app.screenshotProtection().addGlobalReason(
 		std::move(protect),
 		state.lifetime);
 }

@@ -213,12 +213,13 @@ void LayerStackWidget::BackgroundWidget::setLayerShown(bool shown) {
 
 void LayerStackWidget::BackgroundWidget::checkWasShown(bool wasShown) {
 	if (isShown() != wasShown) {
+		// Hiding fades the dim linearly, matching the box fade.
 		_a_shown.start(
 			[this] { animationCallback(); },
 			wasShown ? 1. : 0.,
 			wasShown ? 0. : 1.,
 			_duration,
-			anim::easeOutCirc);
+			wasShown ? anim::linear : anim::easeOutCirc);
 	}
 }
 
@@ -229,7 +230,7 @@ void LayerStackWidget::BackgroundWidget::setLayerBoxes(const QRect &specialLayer
 }
 
 void LayerStackWidget::BackgroundWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	_inPaintEvent = true;
 	auto guard = gsl::finally([this] {
@@ -314,7 +315,12 @@ void LayerStackWidget::BackgroundWidget::paintEvent(QPaintEvent *e) {
 		p.setOpacity(specialLayerOpacity);
 		auto cacheLeft = specialLayerBox.x() - st::boxRoundShadow.extend.left();
 		auto cacheTop = specialLayerBox.y() - (specialLayerBox.y() > 0 ? st::boxRoundShadow.extend.top() : 0);
-		p.drawPixmapLeft(cacheLeft, cacheTop, width(), _specialLayerCache);
+		Ui::DrawPixmapLeft(
+			p,
+			cacheLeft,
+			cacheTop,
+			width(),
+			_specialLayerCache);
 	}
 	if (!layerBox.isEmpty()) {
 		if (!_specialLayerCache.isNull()) {
@@ -328,14 +334,24 @@ void LayerStackWidget::BackgroundWidget::paintEvent(QPaintEvent *e) {
 	}
 	if (!_layerCache.isNull() && layerOpacity > 0) {
 		p.setOpacity(layerOpacity);
-		p.drawPixmapLeft(layerBox.topLeft() - QPoint(st::boxRoundShadow.extend.left(), st::boxRoundShadow.extend.top()), width(), _layerCache);
+		const auto &extend = st::boxRoundShadow.extend;
+		Ui::DrawPixmapLeft(
+			p,
+			layerBox.topLeft() - QPoint(extend.left(), extend.top()),
+			width(),
+			_layerCache);
 	}
 	if (!_mainMenuCache.isNull() && mainMenuRight > 0) {
 		p.setOpacity(1.);
 		auto shownWidth = mainMenuRight + st::boxRoundShadow.extend.right();
 		auto sourceWidth = shownWidth * style::DevicePixelRatio();
 		auto sourceRect = style::rtlrect(_mainMenuCache.width() - sourceWidth, 0, sourceWidth, _mainMenuCache.height(), _mainMenuCache.width());
-		p.drawPixmapLeft(0, 0, shownWidth, height(), width(), _mainMenuCache, sourceRect);
+		Ui::DrawPixmapLeft(
+			p,
+			QRect(0, 0, shownWidth, height()),
+			width(),
+			_mainMenuCache,
+			sourceRect);
 	}
 	if (!_repaintIssued && !_a_shown.animating()) {
 		_repaintIssued = true;
@@ -446,6 +462,12 @@ void LayerStackWidget::hideLayers(anim::type animated) {
 }
 
 void LayerStackWidget::hideAll(anim::type animated) {
+	if (animated == anim::type::normal
+		&& !layerShown()
+		&& _background->animating()) {
+		// Already hiding, new cache images would lose the hiding ones.
+		return;
+	}
 	const auto duration = (animated == anim::type::normal)
 		? currentLayer()
 			? currentLayer()->animationDuration()

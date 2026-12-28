@@ -696,6 +696,14 @@ void AddPluginsSettings(
 	)->addClickHandler([=] {
 		controller->showSettings(Settings::FreshPluginsNetworkSection::Id());
 	});
+	Settings::AddButtonWithIcon(
+		container,
+		tr::fresh_PluginsActionLog(),
+		st::settingsButton,
+		{ &st::menuIconInfo }
+	)->addClickHandler([=] {
+		FreshPlugins::ShowActionLog(controller);
+	});
 	Ui::AddSkip(container);
 }
 

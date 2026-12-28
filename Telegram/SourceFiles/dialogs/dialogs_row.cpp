@@ -7,34 +7,32 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_row.h"
 
-#include "ui/chat/chat_theme.h" // CountAverageColor.
-#include "ui/color_contrast.h"
-#include "ui/effects/credits_graphics.h"
-#include "ui/effects/outline_segments.h"
-#include "ui/effects/ripple_animation.h"
-#include "ui/effects/ttl_icon.h"
-#include "ui/effects/round_checkbox.h"
-#include "ui/image/image_prepare.h"
-#include "ui/text/custom_emoji_text_badge.h"
-#include "ui/text/format_values.h"
-#include "ui/text/text_options.h"
-#include "ui/text/text_utilities.h"
-#include "ui/painter.h"
-#include "dialogs/dialogs_entry.h"
-#include "dialogs/ui/dialogs_video_userpic.h"
-#include "dialogs/ui/dialogs_layout.h"
+#include "base/unixtime.h"
 #include "data/data_channel.h"
 #include "data/data_community.h"
 #include "data/data_folder.h"
 #include "data/data_forum.h"
+#include "data/data_peer_values.h"
 #include "data/data_session.h"
 #include "data/data_stories.h"
-#include "data/data_peer_values.h"
 #include "data/data_user.h"
+#include "dialogs/ui/dialogs_layout.h"
+#include "dialogs/ui/dialogs_video_userpic.h"
+#include "dialogs/dialogs_entry.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "lang/lang_keys.h"
-#include "base/unixtime.h"
+#include "ui/chat/chat_theme.h" // CountAverageColor.
+#include "ui/effects/credits_graphics.h"
+#include "ui/effects/outline_segments.h"
+#include "ui/effects/ripple_animation.h"
+#include "ui/effects/round_checkbox.h"
+#include "ui/effects/ttl_icon.h"
+#include "ui/image/image_prepare.h"
+#include "ui/text/format_values.h"
+#include "ui/text/text_options.h"
+#include "ui/color_contrast.h"
+#include "ui/painter.h"
+
 #include "styles/style_dialogs.h"
 
 #include "ayu/ayu_settings.h"
@@ -212,11 +210,11 @@ constexpr auto kBlurRadius = 24;
 	result.setDevicePixelRatio(ratio);
 
 	auto q = QPainter(&result);
-	PainterHighQualityEnabler hq(q);
+	auto hq = PainterHighQualityEnabler(q);
 
 	const auto innerRect = QRect(QPoint(), partRect.size())
 		- st::dialogsTTLBadgeInnerMargins;
-	const auto ttlText = Ui::FormatTTLTiny(ttl);
+	const auto ttlText = Ui::FormatTTLBadge(ttl);
 
 	Ui::PaintTimerIcon(q, innerRect, ttlText, st::premiumButtonFg->c);
 
@@ -254,7 +252,7 @@ constexpr auto kBlurRadius = 24;
 	result.setDevicePixelRatio(ratio);
 
 	auto q = QPainter(&result);
-	PainterHighQualityEnabler hq(q);
+	auto hq = PainterHighQualityEnabler(q);
 
 	st::dialogsCommunityHiddenBadgeIcon.paintInCenter(
 		q,
@@ -397,7 +395,7 @@ void BasicRow::paintRipple(
 }
 
 void BasicRow::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		not_null<Entry*> entry,
 		PeerData *peer,
 		Ui::VideoUserpic *videoUserpic,
@@ -526,7 +524,7 @@ void Row::PaintCornerBadgeFrame(
 		bool hidden) {
 	data->frame.fill(Qt::transparent);
 
-	Painter q(&data->frame);
+	auto q = QPainter(&data->frame);
 	q.translate(framePadding, framePadding);
 	auto hq = std::optional<PainterHighQualityEnabler>();
 	const auto photoSize = context.st->photoSize;
@@ -715,7 +713,7 @@ void Row::PaintCornerBadgeFrame(
 }
 
 void Row::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		not_null<Entry*> entry,
 		PeerData *peer,
 		Ui::VideoUserpic *videoUserpic,

@@ -94,7 +94,10 @@ struct ParsedCommand {
 		.hideEdited = true,
 	};
 	if (const auto richMessage = data.vrich_message()) {
-		result.richPage = Iv::ParseRichPage(session, *richMessage);
+		result.richPage = Iv::ParseRichPage(
+			session,
+			*richMessage,
+			Iv::RichParseMode::Quotable);
 	}
 	return result;
 }
@@ -282,27 +285,7 @@ void EphemeralMessages::apply(const MTPDupdateEditEphemeralMessage &update) {
 		item->applyContent(ContentFromEphemeral(_session, item, data));
 		return;
 	}
-	auto edition = HistoryMessageEdition();
-	edition.isEditHide = true;
-	edition.editDate = -1;
-	edition.useSameViews = true;
-	edition.useSameForwards = true;
-	edition.useSameReplies = true;
-	edition.useSameReactions = true;
-	edition.useSameSuggest = true;
-	edition.textWithEntities = {
-		qs(data.vmessage()),
-		Api::EntitiesFromMTP(
-			_session,
-			data.ventities().value_or_empty()),
-	};
-	edition.replyMarkup = HistoryMessageMarkupData(data.vreply_markup());
-	edition.mtpMedia = data.vmedia();
-	edition.invertMedia = data.is_invert_media();
-	if (const auto richMessage = data.vrich_message()) {
-		edition.richPage = Iv::ParseRichPage(_session, *richMessage);
-	}
-	item->applyEdition(std::move(edition));
+	ApplyEphemeralEdition(_session, item, data);
 }
 
 void EphemeralMessages::apply(
@@ -420,7 +403,7 @@ HistoryItem *EphemeralMessages::applyNew(const MTPDephemeralMessage &data) {
 				| (data.is_invert_media()
 					? MessageFlag::InvertMedia
 					: MessageFlag())
-				| (data.is_noforwards()
+				| (data.is_ayuNoforwards()
 					? MessageFlag::AyuNoForwards
 					: MessageFlag())
 				| (fromId ? MessageFlag::HasFromId : MessageFlag())
@@ -446,7 +429,10 @@ HistoryItem *EphemeralMessages::applyNew(const MTPDephemeralMessage &data) {
 			? *data.vmedia()
 			: MTPMessageMedia(MTP_messageMediaEmpty()));
 	if (const auto richMessage = data.vrich_message()) {
-		item->applyLocalRichPage(Iv::ParseRichPage(_session, *richMessage));
+		item->applyLocalRichPage(Iv::ParseRichPage(
+			_session,
+			*richMessage,
+			Iv::RichParseMode::Quotable));
 	}
 	registerEntry(history, ephemeralId, UserId(data.vreceiver_id()), item);
 	recountAttachToPrevious(item);
@@ -638,9 +624,17 @@ FullMsgId EphemeralMessages::realReplyId(
 	return id;
 }
 
-bool EphemeralMessages::trySend(const Api::MessageToSend &message) {
+bool EphemeralMessages::trySend(
+		const Api::MessageToSend &message,
+		Fn<void(bool)> finished) {
 	const auto history = message.action.history;
 	const auto peer = history->peer;
+	const auto dropped = [&] {
+		if (finished) {
+			finished(false);
+		}
+		return true;
+	};
 	if (!SupportsEphemeral(peer)) {
 		return false;
 	} else if (message.action.options.scheduled
@@ -652,7 +646,7 @@ bool EphemeralMessages::trySend(const Api::MessageToSend &message) {
 		if (wouldSend(message) || (replyTo && replyTo->isEphemeral())) {
 			LOG(("API Error: "
 				"Dropping a scheduled ephemeral message send."));
-			return true;
+			return dropped();
 		}
 		return false;
 	}
@@ -669,13 +663,13 @@ bool EphemeralMessages::trySend(const Api::MessageToSend &message) {
 		const auto replyTo = _session->data().message(replyToId);
 		if (replyTo && replyTo->isEphemeral()) {
 			if (replyTo->out()) {
-				return true;
+				return dropped();
 			}
 			const auto entry = findByItem(replyTo);
 			const auto bot = entry ? botForSending(*entry) : nullptr;
 			if (!bot) {
 				reportDroppedReply();
-				return true;
+				return dropped();
 			}
 			send(
 				history,
@@ -685,7 +679,8 @@ bool EphemeralMessages::trySend(const Api::MessageToSend &message) {
 				MsgId(),
 				FullReplyTo(),
 				message.webPage,
-				message.action.options.invertCaption);
+				message.action.options.invertCaption,
+				std::move(finished));
 			return true;
 		}
 		realReply = message.action.replyTo;
@@ -702,7 +697,8 @@ bool EphemeralMessages::trySend(const Api::MessageToSend &message) {
 		message.action.replyTo.topicRootId,
 		realReply,
 		message.webPage,
-		message.action.options.invertCaption);
+		message.action.options.invertCaption,
+		std::move(finished));
 	return true;
 }
 
@@ -756,9 +752,12 @@ void EphemeralMessages::send(
 		MsgId topicRootId,
 		FullReplyTo realReply,
 		Data::WebPageDraft webPage,
-		bool invertCaption) {
+		bool invertCaption,
+		Fn<void(bool)> finished) {
+	using CloudLink = Data::WebPageDraft::CloudLink;
 	const auto exactWebPage = !webPage.url.isEmpty() && !webPage.removed;
-	const auto manualWebPage = exactWebPage && webPage.manual;
+	const auto manualWebPage = exactWebPage
+		&& (webPage.manual || (webPage.cloudLink == CloudLink::Selected));
 	const auto invertMedia = (exactWebPage && webPage.invert)
 		|| invertCaption;
 	request(
@@ -775,7 +774,10 @@ void EphemeralMessages::send(
 		FullMsgId(),
 		Data::FileOrigin(),
 		nullptr,
-		invertMedia);
+		invertMedia,
+		std::nullopt,
+		nullptr,
+		std::move(finished));
 }
 
 bool EphemeralMessages::sendMedia(
@@ -841,7 +843,8 @@ bool EphemeralMessages::sendMedia(
 bool EphemeralMessages::sendRich(
 		not_null<HistoryItem*> item,
 		const MTPInputRichMessage &richMessage,
-		const Api::SendAction &action) {
+		const Api::SendAction &action,
+		Fn<void(const QString &error)> refused) {
 	const auto history = item->history();
 	const auto replyTo = item->replyTo();
 	const auto target = _session->data().message(replyTo.messageId);
@@ -908,7 +911,9 @@ bool EphemeralMessages::sendRich(
 			nullptr,
 			false,
 			richMessage,
-			rebuildRich);
+			rebuildRich,
+			nullptr,
+			refused);
 		return true;
 	}
 	if (!target->out()) {
@@ -929,7 +934,9 @@ bool EphemeralMessages::sendRich(
 				nullptr,
 				false,
 				richMessage,
-				rebuildRich);
+				rebuildRich,
+				nullptr,
+				refused);
 			return true;
 		}
 		reportDroppedReply();
@@ -979,13 +986,22 @@ void EphemeralMessages::request(
 		Fn<MTPInputMedia()> rebuildMedia,
 		bool invertMedia,
 		std::optional<MTPInputRichMessage> richMessage,
-		Fn<std::optional<MTPInputRichMessage>()> rebuildRich) {
+		Fn<std::optional<MTPInputRichMessage>()> rebuildRich,
+		Fn<void(bool)> finished,
+		Fn<void(const QString &error)> refused) {
 	const auto session = _session;
-	const auto destroyLocal = [=] {
-		if (destroyOnResult) {
+	const auto refuseLocal = [=](const QString &error) {
+		if (refused) {
+			refused(error);
+		} else if (destroyOnResult) {
 			if (const auto local = session->data().message(destroyOnResult)) {
 				session->data().destroyMessageWithCacheCleanup(local);
 			}
+		}
+	};
+	const auto report = [=](bool sent) {
+		if (finished) {
+			finished(sent);
 		}
 	};
 	const auto entities = Api::EntitiesToMTP(
@@ -1042,6 +1058,7 @@ void EphemeralMessages::request(
 					session->data().destroyMessageWithCacheCleanup(local);
 				}
 			}
+			report(true);
 		}).fail([=](const MTP::Error &error) {
 			const auto type = error.type();
 			const auto refreshable = !attempt
@@ -1058,13 +1075,15 @@ void EphemeralMessages::request(
 						} else {
 							LOG(("API Error: "
 								"send ephemeral message - %1").arg(type));
-							destroyLocal();
+							refuseLocal(type);
+							report(false);
 						}
 					});
 				return;
 			}
 			LOG(("API Error: send ephemeral message - %1").arg(type));
-			destroyLocal();
+			refuseLocal(type);
+			report(false);
 		}).send();
 	};
 	send(send, media, richMessage.value_or(MTPInputRichMessage()), 0);

@@ -7,6 +7,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 using "dialogs/dialogs.style";
 
+dialogsSelectionButton: IconButton(dialogsMenuToggle) {
+	icon: menuToggleIcon;
+	iconOver: menuToggleIconOver;
+	width: 34px;
+	height: 34px;
+	rippleAreaSize: 34px;
+}
+
+dialogsSelectionCancel: IconButton(dialogsSelectionButton) {
+	icon: icon {{ "menu/cancel", menuIconFg }};
+	iconOver: icon {{ "menu/cancel", menuIconFgOver }};
+}
+
 dialogsMenuToggleUnread: icon {
 	{ "dialogs/dialogs_menu_unread", dialogsMenuIconFg },
 	{ "dialogs/dialogs_menu_unread_dot", dialogsUnreadBg },
@@ -27,6 +40,20 @@ dialogsLock: IconButton {
 }
 dialogsUnlockIcon: icon {{ "dialogs/dialogs_lock_on", dialogsMenuIconFg }};
 dialogsUnlockIconOver: icon {{ "dialogs/dialogs_lock_on", dialogsMenuIconFgOver }};
+dialogsAddStory: IconButton {
+	width: 26px;
+	height: 26px;
+
+	icon: icon {{ "profile/add_story-18x18", dialogsMenuIconFg }};
+	iconOver: icon {{ "profile/add_story-18x18", dialogsMenuIconFgOver }};
+	iconPosition: point(-1px, -1px);
+
+	rippleAreaPosition: point(0px, 0px);
+	rippleAreaSize: 26px;
+	ripple: defaultRippleAnimation;
+}
+dialogsAddStoryRight: 4px;
+dialogsAddStoryMenuSkip: 4px;
 dialogsSearchForNarrowFilters: IconButton(dialogsMenuToggle) {
 	icon: icon {{ "top_bar_search", menuIconFg }};
 	iconOver: icon {{ "top_bar_search", menuIconFgOver }};

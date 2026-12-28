@@ -12,13 +12,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "lang/lang_keys.h"
+#include "settings/settings_common.h"
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/buttons.h"
 #include "ui/power_saving.h"
 #include "ui/vertical_list.h"
-#include "settings/settings_common.h"
-#include "styles/style_menu_icons.h"
+
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
 namespace Settings {
@@ -165,6 +166,7 @@ EditFlagsDescriptor<PowerSaving::Flags> PowerSavingLabels() {
 		},
 		{ kChatSpoiler, tr::lng_settings_power_chat_spoiler(tr::now) },
 		{ kChatEffects, tr::lng_settings_power_chat_effects(tr::now) },
+		{ kChatUserpics, tr::lng_settings_power_chat_userpics(tr::now) },
 	};
 	auto calls = std::vector<Label>{
 		{
@@ -186,7 +188,10 @@ EditFlagsDescriptor<PowerSaving::Flags> PowerSavingLabels() {
 		{ tr::lng_settings_power_chat(), std::move(chat) },
 		{ std::nullopt, std::move(calls) },
 		{ std::nullopt, std::move(animations) },
-	}, .st = &st::powerSavingButton };
+	},
+		.st = &st::powerSavingButton,
+		.roundNestedCheckboxes = true,
+	};
 }
 
 } // namespace Settings

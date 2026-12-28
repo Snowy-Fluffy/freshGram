@@ -7,18 +7,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/timer.h"
 #include "base/object_ptr.h"
+#include "base/timer.h"
 #include "core/core_settings_proxy.h"
 #include "mtproto/connection_abstract.h"
 #include "mtproto/mtproto_proxy_data.h"
 #include "ui/effects/animations.h"
+#include "ui/effects/round_checkbox.h"
 #include "ui/text/text.h"
 #include "ui/widgets/buttons.h"
 
 namespace Ui {
 class IconButton;
 class DropdownMenu;
+class PopupMenu;
 class InfiniteRadialAnimation;
 class Show;
 class BoxContent;
@@ -40,7 +42,7 @@ namespace Window {
 class SessionController;
 } // namespace Window
 
-class Painter;
+class QPainter;
 
 class ProxiesBoxController {
 public:
@@ -82,7 +84,6 @@ public:
 		bool selected = false;
 		bool deleted = false;
 		bool supportsShare = false;
-		bool supportsCalls = false;
 		bool web = false;
 		bool canOpenBrowser = false;
 		ItemState state = ItemState::Checking;
@@ -91,15 +92,16 @@ public:
 
 	void deleteItem(int id);
 	void deleteItems();
+	void deleteItems(const base::flat_set<int> &ids);
 	void restoreItem(int id);
 	void shareItem(int id, bool qr);
 	void shareItems();
+	void shareItems(const base::flat_set<int> &ids);
 	void applyItem(int id);
 	void openBrowser(int id);
 	object_ptr<Ui::BoxContent> editItemBox(int id);
 	object_ptr<Ui::BoxContent> addNewItemBox();
 	bool setProxySettings(ProxyData::Settings value);
-	void setProxyForCalls(bool enabled);
 	void setProxyRotationEnabled(bool enabled);
 	void setProxyRotationTimeout(int value);
 	void setTryIPv6(bool enabled);
@@ -167,7 +169,10 @@ public:
 	~ProxyRow();
 
 	void updateFields(View &&view);
+	void setChosen(bool selecting, bool chosen, anim::type animated);
+	[[nodiscard]] bool deleted() const;
 
+	rpl::producer<> chooseClicks() const;
 	rpl::producer<> deleteClicks() const;
 	rpl::producer<> restoreClicks() const;
 	rpl::producer<> editClicks() const;
@@ -179,18 +184,29 @@ protected:
 	int resizeGetHeight(int newWidth) override;
 
 	void paintEvent(QPaintEvent *e) override;
+	void contextMenuEvent(QContextMenuEvent *e) override;
 
 private:
+	using AddAction = Fn<void(
+		const QString &text,
+		Fn<void()> callback,
+		const style::icon *icon)>;
+
 	void setupControls(View &&view);
 	int countAvailableWidth() const;
 	void radialAnimationCallback();
-	void paintCheck(Painter &p);
+	void paintCheck(QPainter &p);
+	void paintRadio(QPainter &p);
+	void paintChosen(QPainter &p);
+	void paintMenuToggle(QPainter &p);
 	void showMenu();
+	void fillMenu(const AddAction &addAction);
 
 	View _view;
 
 	Ui::Text::String _title;
 	object_ptr<Ui::IconButton> _menuToggle;
+	rpl::event_stream<> _chooseClicks;
 	rpl::event_stream<> _deleteClicks;
 	rpl::event_stream<> _restoreClicks;
 	rpl::event_stream<> _editClicks;
@@ -198,10 +214,14 @@ private:
 	rpl::event_stream<> _showQrClicks;
 	rpl::event_stream<> _openBrowserClicks;
 	base::unique_qptr<Ui::DropdownMenu> _menu;
+	base::unique_qptr<Ui::PopupMenu> _contextMenu;
 
 	bool _set = false;
 	Ui::Animations::Simple _toggled;
 	Ui::Animations::Simple _setAnimation;
+	bool _selecting = false;
+	Ui::Animations::Simple _selectingAnimation;
+	Ui::RoundCheckbox _check;
 	std::unique_ptr<Ui::InfiniteRadialAnimation> _progress;
 	std::unique_ptr<Ui::InfiniteRadialAnimation> _checking;
 

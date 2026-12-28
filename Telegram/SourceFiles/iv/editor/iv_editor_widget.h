@@ -7,19 +7,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/unique_qptr.h"
 #include "base/flat_map.h"
+#include "base/unique_qptr.h"
 #include "iv/editor/iv_editor_button_box.h"
 #include "iv/editor/iv_editor_clipboard_import.h"
 #include "iv/editor/iv_editor_insert_suggestions.h"
 #include "iv/editor/iv_editor_state.h"
 #include "iv/markdown/iv_markdown_article.h"
+#include "rpl/lifetime.h"
 #include "ui/style/style_core_types.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/dragging_scroll_manager.h"
 #include "ui/rp_widget.h"
-#include "rpl/lifetime.h"
 
 #include <rpl/event_stream.h>
 
@@ -31,7 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <optional>
 #include <vector>
 
-class Painter;
+class QPainter;
 class QEvent;
 class QContextMenuEvent;
 class QInputMethodEvent;
@@ -132,12 +132,13 @@ public:
 
 	void activateInitialNode();
 	void activateInitialNodeAtEnd();
-	void activateSegment(int segmentIndex, int cursorOffset);
 	[[nodiscard]] State::ApplyResult commitInlineField();
 	[[nodiscard]] State::ApplyResult commitInlineFieldForClose();
+	[[nodiscard]] bool inlineFieldHasPendingEdit() const;
+	[[nodiscard]] State::ApplyResult applyFieldTextToState(
+		State &target) const;
 	[[nodiscard]] bool closeSearch();
 	void refreshPreparedContent();
-	void refreshPreparedLeafAtActiveSource();
 	void applyExternalRichPageMutation(Fn<bool(RichPage&)> mutation);
 	void syncInlineFieldGeometry();
 	[[nodiscard]] bool canInsertListAtCaret() const;
@@ -158,14 +159,10 @@ public:
 		std::shared_ptr<const RichPage> page);
 	[[nodiscard]] TextWithEntities textSpanForCurrentSelection();
 	void replaceCurrentSelectionWithText(TextWithEntities text);
-	void pastePreparedBlock(
-		RichPage::Block block,
-		PreparedMediaPasteTarget target);
 	void pastePreparedBlocks(
 		std::vector<RichPage::Block> blocks,
 		PreparedMediaPasteTarget target);
 	void groupBlocksIntoGroup(State::BlockPath anchor, int insertedCount);
-	void insertHeading1();
 	void insertBlockquote();
 	void insertEmoji(EmojiPtr emoji);
 	void insertCustomEmoji(not_null<DocumentData*> document);
@@ -211,6 +208,8 @@ public:
 	enum class AutosaveEventType {
 		TextIdle,
 		StructuralMutation,
+		FieldCommit,
+		HistoryRestore,
 	};
 	struct AutosaveEvent {
 		AutosaveEventType type = AutosaveEventType::TextIdle;
@@ -254,6 +253,7 @@ public:
 	void setBottomContentPadding(int value);
 	void setContentMaxWidth(int value);
 	[[nodiscard]] rpl::producer<int> searchSlideHeightValue() const;
+	[[nodiscard]] bool isLayerShown() const;
 
 	struct ArticleColumn {
 		int left = 0;
@@ -459,6 +459,14 @@ private:
 		bool failed = false;
 	};
 
+	struct InlineFieldEditState {
+		std::optional<State::LeafPath> trimLeaf;
+		QString trimLeft;
+		QString trimRight;
+		bool pending = false;
+		bool unrecordedCommit = false;
+	};
+
 	struct RetainedLeafField {
 		int historyIndex = -1;
 		uint64 retainToken = 0;
@@ -467,6 +475,7 @@ private:
 		std::optional<InlineFieldStyleKey> styleKey;
 		base::unique_qptr<Ui::InputField> field;
 		QPointer<Ui::Emoji::SuggestionsController> suggestions;
+		InlineFieldEditState edit;
 	};
 
 	enum class ActivateReveal {
@@ -582,7 +591,6 @@ private:
 		QString source;
 		bool separateLine = false;
 	};
-	[[nodiscard]] State::ApplyResult applyFieldTextToState();
 	[[nodiscard]] State::ApplyResult applyMathEditResult(
 		const MathEditRequest &request,
 		MathEditResult result);
@@ -594,7 +602,6 @@ private:
 		Fn<void()> afterRefresh);
 	bool showLastLimitToast();
 	void hideInlineField();
-	void acceptInlineField();
 	void hideInlineFieldAndRefresh();
 	void toggleSearch();
 	void createSearchController();
@@ -602,7 +609,6 @@ private:
 	void updateSearchBarGeometry();
 	[[nodiscard]] ArticleColumn searchBarColumn(int outerWidth) const;
 	[[nodiscard]] int searchBarTop() const;
-	[[nodiscard]] bool searchBlockedByLayer() const;
 	void refreshPreparedLeafAtSource(
 		const Markdown::PreparedEditLeafSource &source);
 	void activateTextOrdinalAtEnd(int ordinal);
@@ -686,6 +692,7 @@ private:
 		const BlocksImportResult &imported,
 		not_null<const QMimeData*> data) const
 	-> std::optional<BlocksImportResult>;
+	void confirmImportedLocalMedia(BlocksImportResult &&imported);
 	void resolveImportedLocalMedia(BlocksImportResult &&imported);
 	[[nodiscard]] bool handleIvClipboardMime(
 		not_null<const QMimeData*> data,
@@ -729,9 +736,12 @@ private:
 		const HistoryEntry &before,
 		bool changed,
 		int beforeHistoryIndex,
-		uint64 beforeRetainToken);
+		uint64 beforeRetainToken,
+		AutosaveEventType autosave);
 	template <typename Callback>
-	auto recordMutationTransaction(Callback &&callback)
+	auto recordMutationTransaction(
+		Callback &&callback,
+		AutosaveEventType autosave = AutosaveEventType::StructuralMutation)
 	-> decltype(callback()) {
 		const auto before = captureHistoryEntry();
 		const auto beforeHistoryIndex = _historyIndex;
@@ -741,7 +751,8 @@ private:
 			before,
 			mutationTransactionChanged(result),
 			beforeHistoryIndex,
-			beforeRetainToken);
+			beforeRetainToken,
+			autosave);
 		return result;
 	}
 	void truncateHistoryRedo();
@@ -780,6 +791,11 @@ private:
 		const State::LeafPath &leaf,
 		State::FieldMode mode,
 		const InlineFieldStyleKey &styleKey);
+	void restoreInlineFieldAfterMutation(
+		const std::optional<State::LeafPath> &restoreLeaf,
+		const std::optional<InlineFieldStyleKey> &restoreStyleKey,
+		State::FieldMode restoreMode,
+		const std::optional<HistoryLeafSelection> &restoreSelection);
 	void pruneRetainedLeafFields();
 	void removeRetainedLeafFieldsAfter(int historyIndex);
 	void moveRetainedLeafFields(
@@ -814,6 +830,7 @@ private:
 	void clearSelection();
 	void clearTextSelection();
 	void clearStructuralSelection();
+	void updateKeyboardGrab();
 	void setStructuralSelection(
 		Markdown::PreparedEditSelection selection,
 		std::optional<BoundarySelectionOrigin> origin = std::nullopt);
@@ -825,6 +842,7 @@ private:
 	[[nodiscard]] Markdown::PreparedEditSelection
 	structuralSelectionForTextSelection() const;
 	[[nodiscard]] bool hasStructuralSelection() const;
+	[[nodiscard]] bool hasKeyboardBlockSelection() const;
 	void startArticleSelection(
 		QPoint pressPoint,
 		QPoint globalPressPoint,
@@ -955,8 +973,8 @@ private:
 		QImage source,
 		bool spoiler,
 		State::ReplaceTarget target);
-	void paintMediaControls(Painter &p, QPoint topLeft);
-	void paintButtonRowControls(Painter &p, QPoint topLeft);
+	void paintMediaControls(QPainter &p, QPoint topLeft);
+	void paintButtonRowControls(QPainter &p, QPoint topLeft);
 	struct MediaControlLayout {
 		QRect threeDots;
 		QRect plus;
@@ -1035,9 +1053,7 @@ private:
 	std::optional<style::owned_color> _inlineFieldPlaceholderColorOverride;
 	std::optional<InlineFieldStyleKey> _activeFieldStyleKey;
 	std::optional<State::LeafPath> _fieldLeaf;
-	std::optional<State::LeafPath> _fieldTrimmedLeaf;
-	QString _fieldTrimmedLeft;
-	QString _fieldTrimmedRight;
+	InlineFieldEditState _fieldEdit;
 	State::FieldMode _fieldMode = State::FieldMode::Rich;
 	QPointer<Ui::Emoji::SuggestionsController> _fieldSuggestions;
 	int _articleHeight = 0;
@@ -1086,7 +1102,7 @@ private:
 	bool _trackingPointerPress = false;
 	bool _fieldBandSelecting = false;
 	bool _inlineFieldExternalInteractionActive = false;
-	bool _keyboardStructuralSelectionActive = false;
+	bool _layerStackActive = false;
 	Markdown::MarkdownArticleEditControlHit _pressedControl;
 	std::optional<QPoint> _pressedControlPoint;
 	PressedMediaControl _pressedMediaControl;
@@ -1108,6 +1124,7 @@ private:
 	int _inlineFieldRevealSuppressionDepth = 0;
 	std::unique_ptr<SearchController> _search;
 	rpl::variable<int> _searchSlideHeight = 0;
+
 };
 
 } // namespace Iv::Editor

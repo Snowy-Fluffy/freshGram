@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_media.h"
 
 #include "api/api_common.h"
-#include "data/data_document.h"
 #include "data/stickers/data_stickers_set.h"
+#include "data/data_document.h"
 #include "history/history_item.h"
 
 namespace Api {
@@ -72,14 +72,19 @@ MTPVector<MTPDocumentAttribute> ComposeSendingDocumentAttributes(
 			MTP_string(song->performer),
 			MTPstring()));
 	} else if (const auto voice = document->voice()) {
-		const auto flags = MTPDdocumentAttributeAudio::Flag::f_voice
-			| MTPDdocumentAttributeAudio::Flag::f_waveform;
+		using Flag = MTPDdocumentAttributeAudio::Flag;
+		const auto &waveform = voice->waveform;
+		const auto hasWaveform = !waveform.isEmpty() && waveform.at(0) >= 0;
+		const auto flags = Flag::f_voice
+			| (hasWaveform ? Flag::f_waveform : Flag());
 		attributes.push_back(MTP_documentAttributeAudio(
 			MTP_flags(flags),
 			MTP_int(document->duration() / 1000),
 			MTPstring(),
 			MTPstring(),
-			MTP_bytes(documentWaveformEncode5bit(voice->waveform))));
+			(hasWaveform
+				? MTP_bytes(documentWaveformEncode5bit(waveform))
+				: MTP_bytes())));
 	}
 	return MTP_vector<MTPDocumentAttribute>(attributes);
 }

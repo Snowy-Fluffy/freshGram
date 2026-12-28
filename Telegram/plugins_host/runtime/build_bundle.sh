@@ -2,10 +2,10 @@
 # Builds the plugin runtime bundles on Rocky Linux 8 (glibc 2.28) in Docker: x86_64 natively, aarch64 with clang.
 set -euo pipefail
 
-WASMTIME_VERSION=50.0.1
+WASMTIME_VERSION=52.0.1
 declare -A WASMTIME_SHA256=(
-	[x86_64]=e2c0c26e1aef52f82f0b9918ad6f34cc30f4b557aee3e261cb127a9462be8f4d
-	[aarch64]=1a36140a016a9cc098f02a37bb0cc7be6451032861ba70049127928d2f31ef84
+	[x86_64]=a700878350b2bd6ac51396504acb7c5ef89817dd8e72f9e8a7be5888396c65e2
+	[aarch64]=5d4362d027f65428c39c2b79fd1f59c757770efdff33dacd6e419c56efad6bc3
 )
 declare -A LOADER=(
 	[x86_64]=ld-linux-x86-64.so.2

@@ -13,18 +13,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/star_gift_cover_box.h"
 #include "boxes/star_gift_craft_box.h"
 #include "chat_helpers/compose/compose_show.h"
-#include "chat_helpers/stickers_lottie.h"
 #include "data/data_credits.h"
-#include "data/data_document.h"
-#include "data/data_document_media.h"
 #include "data/data_session.h"
-#include "history/view/media/history_view_sticker_player.h"
 #include "info/peer_gifts/info_peer_gifts_common.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_tag.h"
-#include "lottie/lottie_common.h"
 #include "lottie/lottie_icon.h"
-#include "main/main_session.h"
 #include "settings/settings_credits_graphics.h"
 #include "ui/boxes/boost_box.h"
 #include "ui/boxes/confirm_box.h"
@@ -33,9 +27,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/gradient_round_button.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/vertical_layout.h"
-#include "ui/top_background_gradient.h"
 #include "ui/painter.h"
+#include "ui/top_background_gradient.h"
 #include "ui/ui_utility.h"
+
 #include "styles/style_credits.h"
 #include "styles/style_layers.h"
 
@@ -190,7 +185,7 @@ const auto kGiftAnimations = std::array<GiftAnimationConfig, 7>{{ {
 		float64 rotationY,
 		int faceIndex) {
 	struct Vec3 {
-		float64 x, y, z;
+		float64 x = 0., y = 0., z = 0.;
 
 		Vec3 operator+(const Vec3 &o) const {
 			return { x + o.x, y + o.y, z + o.z };
@@ -356,7 +351,7 @@ void PaintCubeFace(
 		return;
 	}
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.save();
 	p.setTransform(transform, true);
 	const auto delta = source.isEmpty()
@@ -372,7 +367,7 @@ void PaintCubeFace(
 		float64 rotationX,
 		float64 rotationY) {
 	struct Vec3 {
-		float64 x, y, z;
+		float64 x = 0., y = 0., z = 0.;
 
 		Vec3 operator*(float64 s) const {
 			return { x * s, y * s, z * s };
@@ -400,8 +395,8 @@ void PaintCubeFace(
 	}};
 
 	struct FaceDepth {
-		int index;
-		float64 z;
+		int index = 0;
+		float64 z = 0.;
 	};
 	auto visible = std::vector<FaceDepth>();
 	visible.reserve(3);
@@ -471,7 +466,7 @@ void FailureAnimationCheck(
 	}
 	const auto elapsed = (now - state->animationStartTime);
 	const auto left = (state->animationDuration * Slowing()) - elapsed;
-	if (left <= 0 || left > kFailureFadeDuration * Slowing()) {
+	if (left > kFailureFadeDuration * Slowing()) {
 		return;
 	}
 	animation->started = true;
@@ -490,7 +485,7 @@ void FailureAnimationCheck(
 			cover.shown = true;
 			cover.shownAnimation.start([=] {
 				canvas->update();
-			}, 0., 1., left);
+			}, 0., 1., std::max(left / Slowing(), crl::time(1)));
 			break;
 		}
 	}
@@ -685,7 +680,7 @@ void PaintCube(
 
 struct GiftFlightPosition {
 	QPointF origin;
-	float64 scale;
+	float64 scale = 0.;
 };
 
 [[nodiscard]] GiftFlightPosition ComputeGiftFlightPosition(
@@ -720,7 +715,7 @@ struct GiftFlightPosition {
 [[nodiscard]] FacePlacement GetCameraFacingFreeFace(
 		not_null<const CraftAnimationState*> state) {
 	struct Vec3 {
-		float64 x, y, z;
+		float64 x = 0., y = 0., z = 0.;
 	};
 
 	const auto rotateY = [](Vec3 v, float64 angle) {
@@ -1376,6 +1371,7 @@ void SetupCraftProgressTitle(
 		.name = u"craft_progress"_q,
 		.sizeOverride = iconSize,
 		.limitFps = true,
+		.untracked = true,
 	});
 	const auto icon = owned.get();
 	iconWidget->lifetime().add([kept = std::move(owned)] {});
@@ -1393,7 +1389,9 @@ void SetupCraftProgressTitle(
 		auto p = QPainter(iconWidget);
 		p.setOpacity(opacity->current());
 		icon->paint(p, 0, 0);
-		if (!icon->animating() && icon->frameIndex() > 0) {
+		if (!anim::Disabled()
+			&& !icon->animating()
+			&& icon->frameIndex() > 0) {
 			startAnimation();
 		}
 	}, iconWidget->lifetime());
@@ -1792,6 +1790,9 @@ void StartCraftAnimation(
 				1.,
 				0.,
 				kLoadingFadeOutDuration);
+			state->loadingShownAnimation.setFinishedCallback([=] {
+				state->loadingAnimation->stop(anim::type::instant);
+			});
 		}
 		StartGiftFlight(state, raw, 0);
 	};
@@ -1891,20 +1892,16 @@ void StartCraftAnimation(
 					const auto wasTotal = box->parentWidget()->height();
 					const auto wasButtons = wasTotal - wasContent;
 
-					container->clear();
+					container->detachRows();
 					container->add(std::move(success->owned));
 
 					box->setStyle(st::giftBox);
-
-					auto craftAnotherCallback = crl::guard(box, [=] {
-						retryWithNewGift([=] { box->closeBox(); });
-					});
 
 					const auto entry = EntryForUpgradedGift(
 						*state->craftResult,
 						0,
 						nullptr,
-						craftAnotherCallback);
+						crl::guard(box, state->retryWithNewGift));
 					Settings::GenericCreditsEntryBody(box, show, entry);
 					container->resizeToWidth(st::boxWideWidth);
 
@@ -1929,6 +1926,9 @@ void StartCraftAnimation(
 					raw->show();
 				}
 			}
+		}
+		if (state->currentPhaseFinished && state->failureShown.current()) {
+			return false;
 		}
 		if (success && success->finished) {
 			state->continuousAnimation.stop();

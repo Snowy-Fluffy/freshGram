@@ -122,7 +122,7 @@ std::vector<not_null<PeerData*>> TopPeers::list() const {
 	_session->local().readSearchSuggestions();
 
 	return _list
-		| ranges::view::transform(&TopPeer::peer)
+		| ranges::views::transform(&TopPeer::peer)
 		| ranges::to_vector;
 }
 
@@ -143,7 +143,7 @@ void TopPeers::remove(not_null<PeerData*> peer) {
 		updated();
 	}
 
-	_requestId = _session->api().request(MTPcontacts_ResetTopPeerRating(
+	_session->api().request(MTPcontacts_ResetTopPeerRating(
 		TypeToCategory(_type),
 		peer->input()
 	)).send();

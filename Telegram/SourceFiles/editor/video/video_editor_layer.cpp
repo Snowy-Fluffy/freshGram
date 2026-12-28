@@ -11,9 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/file_utilities.h"
 #include "core/mime_type.h"
 #include "data/data_session.h"
+#include "editor/video/video_editor.h"
 #include "editor/editor_layer_widget.h"
 #include "editor/photo_editor_layer_widget.h"
-#include "editor/video/video_editor.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "media/media_video_frames.h"
@@ -23,6 +23,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/image/image_prepare.h"
 #include "window/window_controller.h"
+
+#include <QtCore/QFileInfo>
 
 namespace Editor {
 namespace {
@@ -66,7 +68,10 @@ void ShowVideoEditorLayer(
 		parent,
 		std::move(descriptor));
 	const auto raw = editor.get();
-	auto layer = std::make_unique<LayerWidget>(parent, std::move(editor));
+	auto layer = std::make_unique<LayerWidget>(
+		parent,
+		std::move(editor),
+		[=] { raw->startPlayback(); });
 	InitVideoEditorLayer(layer.get(), raw, std::move(done));
 	controller->showLayer(std::move(layer), Ui::LayerOption::KeepOther);
 }
@@ -196,7 +201,8 @@ void OpenWithPreparedVideoFile(
 		int index,
 		int previewWidth,
 		Fn<void(bool ok)> &&doneCallback,
-		int sideLimit) {
+		int sideLimit,
+		bool allowGif) {
 	using VideoInfo = Ui::PreparedFileInformation::Video;
 	if (index < 0 || index >= int(list->files.size())) {
 		doneCallback(false);
@@ -229,6 +235,15 @@ void OpenWithPreparedVideoFile(
 	}
 	const auto path = file->path;
 	const auto content = file->content;
+	const auto sourceSize = path.isEmpty()
+		? qint64(content.size())
+		: (QFileInfo::exists(path) ? QFileInfo(path).size() : qint64(0));
+	if (sourceSize <= 0) {
+		show->showBox(Ui::MakeInformBox(
+			tr::lng_send_image_empty(tr::now, lt_name, path)));
+		doneCallback(false);
+		return;
+	}
 	// Anything the server would not take as a video is re-encoded anyway.
 	const auto transcodeAlways = !Core::IsMimeSentAsVideo(
 		file->information->filemime)
@@ -240,7 +255,8 @@ void OpenWithPreparedVideoFile(
 	}
 
 	const auto accepted = std::make_shared<bool>();
-	auto callback = [=](VideoModifications mods) {
+	// The editor layer outlives a closed box, which owns *list.
+	auto callback = crl::guard(parent, [=](VideoModifications mods) {
 		*accepted = true;
 		const auto video = lookup();
 		if (!video) {
@@ -248,34 +264,56 @@ void OpenWithPreparedVideoFile(
 			return;
 		}
 		const auto file = lookupFile();
-		const auto coverChanged = (video->modifications.cover != mods.cover);
+		const auto was = CutTill(video->modifications.till, video->duration);
+		const auto till = CutTill(mods.till, video->duration);
+		const auto time = video->thumbnailTime;
+		const auto widened = was && (!till || till > was);
+		const auto resample = (video->modifications.cover != mods.cover)
+			|| (till && (time < 0 || time >= till))
+			|| (widened && (time < mods.cover || time >= was))
+			|| (video->thumbnailPending && was != till);
 		video->modifications = mods;
-		if (!coverChanged) {
+		if (!resample) {
 			Storage::UpdateVideoDetails(*file, previewWidth, sideLimit);
 			doneCallback(true);
 			return;
 		}
+		video->thumbnailPending = true;
 		const auto kept = video->thumbnail;
-		crl::async([=, done = crl::guard(parent, [=](
+		const auto done = crl::guard(
+			parent,
+			[=](
 				QImage &&frame,
+				crl::time taken,
 				Storage::VideoDetails &&details) {
-			const auto video = lookup();
-			if (!video) {
-				doneCallback(false);
-				return;
-			}
-			const auto file = lookupFile();
-			if (!frame.isNull()) {
-				video->thumbnail = std::move(frame);
-			}
-			Storage::ApplyVideoDetails(*file, std::move(details));
-			doneCallback(true);
-		})] {
+				const auto video = lookup();
+				if (!video) {
+					doneCallback(false);
+					return;
+				}
+				const auto file = lookupFile();
+				if (video->modifications.cover == mods.cover
+					&& video->modifications.till == mods.till) {
+					if (!frame.isNull()) {
+						video->thumbnail = std::move(frame);
+						video->thumbnailTime = taken;
+						video->thumbnailPending = false;
+					}
+					Storage::ApplyVideoDetails(
+						*file,
+						std::move(details));
+				}
+				doneCallback(true);
+			});
+		crl::async([=, temporary = file->temporaryPath] {
+			auto taken = crl::time(0);
 			auto frame = Media::Video::ExtractFrame(
-				path,
+				temporary ? *temporary : path,
 				content,
 				mods.cover,
-				dimensions);
+				dimensions,
+				till,
+				&taken);
 			auto details = Storage::ComputeVideoDetails(
 				frame.isNull() ? kept : frame,
 				mods.geometry,
@@ -286,26 +324,31 @@ void OpenWithPreparedVideoFile(
 				frame = std::move(frame),
 				details = std::move(details)
 			]() mutable {
-				done(std::move(frame), std::move(details));
+				done(std::move(frame), taken, std::move(details));
 			});
 		});
-	};
+	});
 
 	auto editor = base::make_unique_q<VideoEditor>(
 		parent,
 		VideoEditorDescriptor{
 			.path = path,
 			.content = content,
+			.preview = video->thumbnail,
 			.dimensions = dimensions,
 			.duration = video->duration,
 			.data = VideoEditorData{
 				.allowQuality = true,
+				.allowGif = allowGif,
 				.transcodeAlways = transcodeAlways,
 			},
 			.initial = video->modifications,
 		});
 	const auto raw = editor.get();
-	auto layer = std::make_unique<LayerWidget>(parent, std::move(editor));
+	auto layer = std::make_unique<LayerWidget>(
+		parent,
+		std::move(editor),
+		[=] { raw->startPlayback(); });
 	InitVideoEditorLayer(layer.get(), raw, std::move(callback));
 	QObject::connect(layer.get(), &QObject::destroyed, [=] {
 		if (!*accepted) {

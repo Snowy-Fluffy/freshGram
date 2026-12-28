@@ -45,6 +45,7 @@ void ShowTranslateBox(
 	LanguageId bringUp,
 	Fn<void(LanguageId)> callback);
 
+[[nodiscard]] LanguageId DefaultTranslateTo(LanguageId offeredFrom);
 [[nodiscard]] LanguageId ChooseTranslateTo(not_null<History*> history);
 [[nodiscard]] LanguageId ChooseTranslateTo(LanguageId offeredFrom);
 [[nodiscard]] LanguageId ChooseTranslateTo(

@@ -66,6 +66,8 @@ public:
 	[[nodiscard]] virtual rpl::producer<int> desiredHeightValue() const;
 	[[nodiscard]] rpl::producer<bool> shownValue() const;
 	[[nodiscard]] rpl::producer<not_null<QScreen*>> screenValue() const;
+	[[nodiscard]] rpl::producer<qreal> dpiValue() const;
+	[[nodiscard]] rpl::producer<qreal> dprValue() const;
 	[[nodiscard]] rpl::producer<bool> windowActiveValue() const;
 	[[nodiscard]] rpl::producer<QRect> paintRequest() const;
 	void paintOn(Fn<void(QPainter&)> callback);
@@ -136,6 +138,7 @@ private:
 		rpl::event_stream<QRect> paint;
 		rpl::event_stream<bool> shown;
 		rpl::event_stream<not_null<QScreen*>> screen;
+		rpl::event_stream<qreal> dpr;
 		rpl::event_stream<int> naturalWidthChanges;
 		rpl::event_stream<bool> windowActive;
 		rpl::event_stream<WId> winId;
@@ -389,8 +392,19 @@ struct AccessibilityState {
 	bool readOnly : 1 = false;
 	bool selectable : 1 = false;
 	bool selected : 1 = false;
+	bool collapsed : 1 = false;
+	bool expandable : 1 = false;
+	bool expanded : 1 = false;
 
 	void writeTo(QAccessible::State &state);
+};
+
+// Numeric value of a control that picks a point on a range (e.g. a slider).
+struct AccessibilityValueRange {
+	double current = 0.;
+	double minimum = 0.;
+	double maximum = 0.;
+	double step = 1.;
 };
 
 class RpWidget : public RpWidgetBase<QWidget> {
@@ -427,7 +441,21 @@ public:
 	[[nodiscard]] virtual AccessibilityState accessibilityState() const;
 	void accessibilityStateChanged(AccessibilityState changes);
 	[[nodiscard]] virtual QString accessibilityValue() const;
+	// Announces a new value: the text, and on Windows also the number of a
+	// control that reports an accessibilityValueRange().
 	void accessibilityValueChanged();
+
+	// Numeric range value of a slider-like control. nullopt (the default)
+	// means the widget exposes no range; a widget returning one gets
+	// QAccessibleValueInterface, which the platform maps to a range value
+	// pattern so a screen reader can read and change the number.
+	[[nodiscard]] virtual std::optional<AccessibilityValueRange> accessibilityValueRange() const;
+	// The platform may deliver the new value on a background thread.
+	virtual void accessibilitySetValue(double value);
+	// A message a screen reader speaks as it is, without a focus change:
+	// the emoji just inserted while the focus stays in the panel, say.
+	// Assertive interrupts what is being spoken, polite waits for it.
+	void accessibilityAnnounce(const QString &message, bool assertive = false);
 	[[nodiscard]] virtual QStringList accessibilityActionNames();
 	virtual void accessibilityDoAction(const QString &name);
 	[[nodiscard]] virtual int accessibilityChildCount() const;
@@ -473,6 +501,8 @@ public:
 	[[nodiscard]] virtual int accessibilityChildColumnCount(int row) const;
 	[[nodiscard]] virtual QAccessible::Role accessibilityChildSubItemRole() const;
 	[[nodiscard]] virtual QString accessibilityChildSubItemName(int row, int column) const;
+	[[nodiscard]] virtual QString accessibilityChildSubItemDescription(int row, int column) const;
+	[[nodiscard]] virtual QString accessibilityChildSubItemIdentifier(int row, int column) const;
 	[[nodiscard]] virtual QString accessibilityChildSubItemValue(int row, int column) const;
 
 	// Announces a child as the one holding accessible focus. Meant for a

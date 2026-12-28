@@ -1,28 +1,20 @@
 #pragma once
 
-namespace Data {
-class Thread;
-} // namespace Data
+namespace Ui {
+class GenericBox;
+} // namespace Ui
 
 namespace Window {
 class SessionController;
 } // namespace Window
 
-namespace AyuFeatures::MessageShot::Sticker {
+namespace AyuFeatures::MessageShot {
 
-// WEBP with the longest side of 512px, empty if it doesn't fit in 512KB.
-[[nodiscard]] QByteArray Encode(QImage shot);
-
-void Send(
+// Asks for an emoji and a chat, |sent| is called when the sticker is sent.
+void SendStickerBox(
+	not_null<Ui::GenericBox*> box,
 	not_null<Window::SessionController*> controller,
-	not_null<Data::Thread*> thread,
-	const QByteArray &webp);
+	QImage image,
+	Fn<void()> sent);
 
-// |done| gets true if the sticker was added to a pack.
-void AddToPack(
-	not_null<Window::SessionController*> controller,
-	const QByteArray &webp,
-	const QString &emoji,
-	Fn<void(bool)> done);
-
-} // namespace AyuFeatures::MessageShot::Sticker
+} // namespace AyuFeatures::MessageShot

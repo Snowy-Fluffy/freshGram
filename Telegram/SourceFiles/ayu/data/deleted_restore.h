@@ -35,6 +35,8 @@ public:
 	void disable();
 	void reset();
 	void markStale();
+	void forget(MsgId originalId);
+	void forgetAll(MsgId topicId);
 	HistoryItem *materialize(TimeId from, TimeId till);
 	void dropDuplicates();
 	[[nodiscard]] HistoryItem *find(MsgId id, not_null<HistoryItem*> holder);

@@ -19,12 +19,14 @@
 #include "ayu/data/kept_dialogs.h"
 #include "ayu/data/known_users.h"
 #include "ayu/data/messages_storage.h"
+#include "ayu/data/save_exclusions.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/ui/toasts.h"
 #include "core/core_settings.h"
 #include "core/application.h"
 #include "base/unixtime.h"
 #include "core/mime_type.h"
+#include "data/components/ephemeral_messages.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_document.h"
@@ -303,14 +305,6 @@ void markReadAfterAction(not_null<History*> history, MsgId topicRootId) {
 	if (const auto last = history->lastServerMessage()) {
 		readHistory(last);
 	}
-}
-
-QString formatTTL(int time, bool isDoc) {
-	if (time == 0x7FFFFFFF) {
-		return isDoc ? tr::ayu_OnePlayTTL(tr::now) : tr::ayu_OneViewTTL(tr::now);
-	}
-
-	return QString("%1s").arg(time);
 }
 
 QString getDCName(int dc) {
@@ -604,6 +598,8 @@ bool isMessageSavable(const not_null<HistoryItem*> item) {
 
 	if (!settings.saveDeletedMessages()) {
 		return false;
+	} else if (!item->isDeleted() && FreshExclusions::Excluded(item)) {
+		return false;
 	}
 
 	if (const auto possiblyBot = item->history()->peer->asUser()) {
@@ -619,15 +615,19 @@ void processMessageDelete(not_null<HistoryItem*> item) {
 	}
 	if (!isMessageSavable(item)) {
 		item->destroy();
-	} else if (!item->isDeleted()) {
-		if (item->ttlDestroyAt() > 0) {
-			item->applyTTL(0);
-		}
-		item->setDeleted();
-		AyuMessages::addDeletedMessage(item);
-		AyuMessages::cacheDeletedMedia(item);
-		FreshKept::note(item->history());
+		return;
 	}
+	if (item->ttlDestroyAt() > 0) {
+		item->applyTTL(0);
+	}
+	if (!item->isDeleted()) {
+		item->setDeleted();
+	} else if (!item->isRegular() || FreshExclusions::Excluded(item)) {
+		return;
+	}
+	AyuMessages::addDeletedMessage(item);
+	AyuMessages::cacheDeletedMedia(item);
+	FreshKept::note(item->history());
 }
 
 void resolvePeer(
@@ -743,6 +743,10 @@ void searchPeerInner(const QString &peerId, Main::Session *session, const Userna
 					return QString();
 				},
 				[&](const MTPDbotInlineMessageRichMessage &data)
+				{
+					return QString();
+				},
+				[&](const MTPDbotInlineMessageWidget &data)
 				{
 					return QString();
 				});
@@ -1332,4 +1336,22 @@ void applyGhostScheduling(
 			: delaySeconds;
 		options.scheduled = base::unixtime::now() + delay;
 	}
+}
+
+void applyGhostScheduling(
+		Api::SendAction &action,
+		const QString &text,
+		int delaySeconds) {
+	const auto history = action.history;
+	const auto session = &history->session();
+	const auto replyTo = action.replyTo.messageId
+		? session->data().message(action.replyTo.messageId)
+		: nullptr;
+	if ((replyTo && replyTo->isEphemeral())
+		|| session->ephemeralMessages().hasEphemeralCommand(
+			history->peer,
+			text)) {
+		return;
+	}
+	applyGhostScheduling(session, action.options, delaySeconds);
 }

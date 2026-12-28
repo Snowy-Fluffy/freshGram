@@ -19,6 +19,7 @@ class ForumTopic;
 namespace FreshKept {
 
 [[nodiscard]] bool keepDeletedTopic(not_null<Data::Forum*> forum, MsgId rootId);
+void saveDeletedTopic(not_null<Data::Forum*> forum, MsgId rootId);
 [[nodiscard]] bool purgeDeletedTopic(not_null<Data::Forum*> forum, MsgId rootId);
 [[nodiscard]] bool isKeptDeletedTopic(not_null<Data::ForumTopic*> topic);
 void releaseDeletedTopics();

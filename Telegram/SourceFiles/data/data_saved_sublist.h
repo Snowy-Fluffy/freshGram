@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_thread.h"
 #include "dialogs/ui/dialogs_message_view.h"
 
+class QPainter;
 class PeerData;
 class History;
 
@@ -49,7 +50,6 @@ public:
 	[[nodiscard]] not_null<History*> owningHistory() override;
 	[[nodiscard]] ChannelData *parentChat() const;
 	[[nodiscard]] not_null<PeerData*> sublistPeer() const;
-	[[nodiscard]] bool isHiddenAuthor() const;
 	[[nodiscard]] rpl::producer<> destroyed() const;
 
 	void applyMaybeLast(not_null<HistoryItem*> item);
@@ -115,7 +115,7 @@ public:
 
 	void chatListPreloadData() override;
 	void paintUserpic(
-		Painter &p,
+		QPainter &p,
 		Ui::PeerUserpicView &view,
 		const Dialogs::Ui::PaintContext &context) const override;
 
@@ -156,9 +156,8 @@ private:
 	[[nodiscard]] bool buildFromData(not_null<Viewer*> viewer);
 	[[nodiscard]] bool applyUpdate(const MessageUpdate &update);
 	void appendClientSideMessages(MessagesSlice &slice);
-	[[nodiscard]] std::optional<int> computeUnreadCountLocally(
-		MsgId afterId) const;
 	bool processMessagesIsEmpty(const MTPmessages_Messages &result);
+	void mergeDeleted();
 	void loadAround(MsgId id);
 	void loadBefore();
 	void loadAfter();

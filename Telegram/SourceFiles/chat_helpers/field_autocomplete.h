@@ -99,6 +99,8 @@ public:
 
 	bool chooseSelected(ChooseMethod method) const;
 
+	void startPressDragSelect();
+
 	[[nodiscard]] bool stickersShown() const {
 		return !_srows.empty();
 	}
@@ -179,7 +181,7 @@ private:
 	ChatData *_chat = nullptr;
 	UserData *_user = nullptr;
 	ChannelData *_channel = nullptr;
-	EmojiPtr _emoji;
+	EmojiPtr _emoji = nullptr;
 	uint64 _stickersSeed = 0;
 	Type _type = Type::Mentions;
 	QString _filter;
@@ -211,7 +213,7 @@ struct FieldAutocompleteDescriptor {
 	Fn<void()> stickerChoosing;
 	Fn<void(FileChosen&&)> stickerChosen;
 	Fn<void(TextWithTags)> setText;
-	Fn<void(QString)> sendBotCommand;
+	Fn<bool(QString)> sendBotCommand;
 	Fn<void(QString)> processShortcut;
 	Fn<bool(int)> moderateKeyActivateCallback;
 };

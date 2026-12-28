@@ -52,6 +52,7 @@ enum class CardSegment : unsigned char {
 
 [[nodiscard]] QImage CardSegmentMask(
 	const QSize &size,
+	const QRectF &card,
 	CardSegment position);
 
 // Is the widget inside a layout that shows its rows as the Fagram cards.

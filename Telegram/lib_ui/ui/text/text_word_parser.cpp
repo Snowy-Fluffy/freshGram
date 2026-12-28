@@ -10,6 +10,37 @@
 
 // COPIED FROM qtextlayout.cpp AND MODIFIED
 namespace Ui::Text {
+namespace {
+
+// Qt breaks before any Burmese consonant, also one that ends a syllable.
+[[nodiscard]] bool NoBreakInMyanmarRun(const QString &text, int index) {
+	const auto at = [&](int i) {
+		return (i >= 0 && i < text.size()) ? text[i].unicode() : ushort();
+	};
+	const auto myanmar = [](ushort ch) {
+		return (ch >= 0x1000) && (ch <= 0x109F);
+	};
+	const auto ch = at(index);
+	const auto before = at(index - 1);
+	if (QChar::isDigit(ch)) {
+		return QChar::isDigit(before)
+			|| ((before == '.' || before == ',' || before == ':')
+				&& QChar::isDigit(at(index - 2)));
+	} else if (ch == '.' || ch == ',' || ch == ':' || ch == '%' || ch == ')') {
+		return QChar::isDigit(before) || myanmar(before);
+	} else if (!myanmar(ch)) {
+		return false;
+	} else if (ch >= 0x104A && ch <= 0x104F && ch != 0x104E) {
+		return true; // Punctuation and particles stay with the word.
+	} else if (before == 0x1039) {
+		return true;
+	}
+	const auto next = at(index + 1);
+	const auto mark = (next == 0x1037) ? at(index + 2) : next;
+	return (mark == 0x103A) || (mark == 0x1039);
+}
+
+} // namespace
 
 void WordParser::LineBreakHelper::saveCurrentGlyph() {
 	// Needed to calculate the right bearing later.
@@ -43,16 +74,17 @@ void WordParser::addNextCluster(int &pos, int end, ScriptLine &line) {
 	pos = till + _lbh.itemPosition;
 }
 
-Paragraph WordParser::ResolveParagraph(not_null<const String*> t) {
-	auto result = Paragraph();
-	result.resolve(
+Paragraph &WordParser::ResolveParagraph(
+		not_null<const String*> t,
+		Paragraph &paragraph) {
+	paragraph.resolve(
 		t,
 		0,
 		int(t->_text.size()),
 		false, // baseRtl
 		0, // blockIndexHint
 		-1); // blockIndexLimit
-	return result;
+	return paragraph;
 }
 
 WordParser::WordParser(not_null<String*> string)
@@ -60,8 +92,7 @@ WordParser::WordParser(not_null<String*> string)
 , _tText(_t->_text)
 , _tBlocks(_t->_blocks)
 , _tWords(_t->_words)
-, _paragraph(ResolveParagraph(_t))
-, _shaper(_t, _paragraph, 0, _tText) {
+, _shaper(_t, ResolveParagraph(_t, _paragraph), 0, _tText) {
 	parse();
 }
 
@@ -74,25 +105,21 @@ void WordParser::parse() {
 	if (lastItem < 0) {
 		return;
 	}
-	_shaper.shapeRange(0, lastItem);
-	_attributes = _shaper.attributes();
-	if (_attributes.empty()) {
-		return;
-	}
-	const auto &items = _shaper.items();
+	const auto withAttributes = true;
+	_shaper.shapeRange(0, lastItem, withAttributes);
 
 	_newItem = 0;
-	while (_newItem < int(items.size())) {
+	while (_newItem < _shaper.itemCount()) {
 		if (_newItem != _item) {
 			moveToNewItem();
 		}
-		const auto &current = items[_item];
+		const auto &current = _current;
 		const auto atSpaceBreak = [&] {
 			if (!clusterIsWhitespace(_lbh.currentPosition)) {
 				return false;
 			}
 			for (auto index = _lbh.currentPosition; index < _itemEnd; ++index) {
-				if (!_attributes[index].whiteSpace) {
+				if (!_shaper.attribute(index).whiteSpace) {
 					return false;
 				} else if (isSpaceBreak(index)) {
 					return true;
@@ -139,7 +166,8 @@ void WordParser::parse() {
 						-_lbh.negativeRightBearing());
 					wordProcessed(_lbh.currentPosition);
 					break;
-				} else if (_attributes[_lbh.currentPosition].graphemeBoundary) {
+				} else if (_shaper.attribute(
+						_lbh.currentPosition).graphemeBoundary) {
 					maybeStartUnfinishedWord();
 					if (_addingEachGrapheme) {
 						_lbh.calculateRightBearing();
@@ -166,11 +194,11 @@ void WordParser::parse() {
 
 void WordParser::moveToNewItem() {
 	_item = _newItem;
-	const auto &item = _shaper.items()[_item];
+	_current = _shaper.item(_item);
 	_lbh.shaped = _shaper.shape(_item);
-	_lbh.itemPosition = item.position;
-	_lbh.currentPosition = item.position;
-	_itemEnd = item.position + item.length;
+	_lbh.itemPosition = _current.position;
+	_lbh.currentPosition = _current.position;
+	_itemEnd = _current.position + _current.length;
 }
 
 void WordParser::pushAccumulatedWord() {
@@ -213,7 +241,7 @@ void WordParser::wordContinued(int nextPartStart, bool spaces) {
 void WordParser::accumulateWhitespaces() {
 	_lbh.whiteSpaceOrObject = true;
 	while (_lbh.currentPosition < _itemEnd
-		&& _attributes[_lbh.currentPosition].whiteSpace
+		&& _shaper.attribute(_lbh.currentPosition).whiteSpace
 		&& clusterIsWhitespace(_lbh.currentPosition))
 		addNextCluster(_lbh.currentPosition, _itemEnd, _lbh.spaceData);
 }
@@ -267,14 +295,16 @@ void WordParser::pushNewline(uint16 position, int newlineBlockIndex) {
 bool WordParser::isLineBreak(int index) const {
 	// Don't break by '/' or '.' in the middle of the word.
 	// In case of a line break or white space it'll allow break anyway.
-	return _attributes[index].lineBreak
+	return _shaper.attribute(index).lineBreak
 		&& (index <= 0
-			|| (_tText[index - 1] != '/' && _tText[index - 1] != '.'));
+			|| (_tText[index - 1] != '/' && _tText[index - 1] != '.'))
+		&& !NoBreakInMyanmarRun(_tText, index);
 }
 
 bool WordParser::isSpaceBreak(int index) const {
 	// Don't break on &nbsp;
-	return _attributes[index].whiteSpace && (_tText[index] != QChar::Nbsp);
+	return _shaper.attribute(index).whiteSpace
+		&& (_tText[index] != QChar::Nbsp);
 }
 
 bool WordParser::clusterIsWhitespace(int index) const {
@@ -286,7 +316,7 @@ bool WordParser::clusterIsWhitespace(int index) const {
 	const auto from = index - _lbh.itemPosition;
 	const auto till = _lbh.shaped.clusterEnd(from, _itemEnd - _lbh.itemPosition);
 	for (auto i = from; i != till; ++i) {
-		if (!_attributes[i + _lbh.itemPosition].whiteSpace) {
+		if (!_shaper.attribute(i + _lbh.itemPosition).whiteSpace) {
 			return false;
 		}
 	}

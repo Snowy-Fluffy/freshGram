@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_inner_widget_accessibility.h"
 
 #include "data/notify/data_notify_settings.h"
-#include "data/data_channel.h"
 #include "data/data_chat_filters.h"
 #include "data/data_drafts.h"
 #include "data/data_folder.h"
@@ -28,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/text/format_values.h"
+#include "ui/unread_badge.h"
 
 namespace Dialogs {
 namespace {
@@ -51,6 +51,20 @@ namespace {
 	return QString();
 }
 
+[[nodiscard]] QString ChatWarningString(not_null<PeerData*> peer) {
+	const auto type = Ui::WarningBadgeType(peer, peer->isSpamMarked());
+	if (!type) {
+		return QString();
+	}
+	switch (*type) {
+	case Ui::TextBadgeType::Spam: return tr::lng_sr_chat_spam(tr::now);
+	case Ui::TextBadgeType::Scam: return tr::lng_sr_chat_scam(tr::now);
+	case Ui::TextBadgeType::Fake: return tr::lng_sr_chat_fake(tr::now);
+	case Ui::TextBadgeType::Direct: break;
+	}
+	return QString();
+}
+
 [[nodiscard]] QStringList MessageTailParts(
 		not_null<const HistoryItem*> item,
 		not_null<History*> history,
@@ -70,7 +84,7 @@ namespace {
 		} else if (item->hasFailed()) {
 			status = tr::lng_sr_chat_failed(tr::now);
 			statusBeforeMessage = true;
-		} else if (item->unread(history)) {
+		} else if (history->chatListPreviewMessageUnread(item)) {
 			status = tr::lng_sr_message_not_seen(tr::now);
 			statusBeforeMessage = true;
 		} else {
@@ -199,10 +213,9 @@ QString RowAccessibilityName(
 
 	parts << peer->name();
 
-	if (peer->isScam()) {
-		parts << tr::lng_sr_chat_scam(tr::now);
-	} else if (peer->isFake()) {
-		parts << tr::lng_sr_chat_fake(tr::now);
+	const auto warning = ChatWarningString(peer);
+	if (!warning.isEmpty()) {
+		parts << warning;
 	}
 
 	if (const auto user = peer->asUser()) {
@@ -253,7 +266,7 @@ QString RowAccessibilityName(
 		parts << tr::lng_sr_chat_mention(tr::now);
 	}
 
-	if (const auto item = history->chatListMessage()) {
+	if (const auto item = history->chatListPreviewMessage()) {
 		parts += MessageTailParts(item, history, peer);
 	}
 
@@ -285,6 +298,36 @@ QString SubItemLabel(SubItem item) {
 	case SubItem::Closed: return tr::lng_sr_chat_column_closed(tr::now);
 	case SubItem::Forward: return tr::lng_sr_chat_column_forward(tr::now);
 	case SubItem::Folders: return tr::lng_sr_chat_column_folders(tr::now);
+	case SubItem::Count: break;
+	}
+	return {};
+}
+
+QString SubItemIdentifier(SubItem item) {
+	switch (item) {
+	case SubItem::Type: return u"type"_q;
+	case SubItem::Name: return u"name"_q;
+	case SubItem::Warning: return u"warning"_q;
+	case SubItem::Premium: return u"premium"_q;
+	case SubItem::Verified: return u"verified"_q;
+	case SubItem::Activity: return u"activity"_q;
+	case SubItem::Muted: return u"muted"_q;
+	case SubItem::Pinned: return u"pinned"_q;
+	case SubItem::Draft: return u"draft"_q;
+	case SubItem::Unread: return u"unread"_q;
+	case SubItem::Mention: return u"mention"_q;
+	case SubItem::Sender: return u"sender"_q;
+	case SubItem::Message: return u"message"_q;
+	case SubItem::Delivery: return u"delivery"_q;
+	case SubItem::Reactions: return u"reactions"_q;
+	case SubItem::Time: return u"time"_q;
+	case SubItem::Sponsored: return u"sponsored"_q;
+	case SubItem::Stories: return u"stories"_q;
+	case SubItem::Autodelete: return u"autodelete"_q;
+	case SubItem::Subscription: return u"subscription"_q;
+	case SubItem::Closed: return u"closed"_q;
+	case SubItem::Forward: return u"forward"_q;
+	case SubItem::Folders: return u"folders"_q;
 	case SubItem::Count: break;
 	}
 	return {};
@@ -350,12 +393,7 @@ QString SubItemValue(
 	case SubItem::Name:
 		return peer->name();
 	case SubItem::Warning:
-		if (peer->isScam()) {
-			return tr::lng_sr_chat_scam(tr::now);
-		} else if (peer->isFake()) {
-			return tr::lng_sr_chat_fake(tr::now);
-		}
-		return {};
+		return ChatWarningString(peer);
 	case SubItem::Premium:
 		if (const auto user = peer->asUser()) {
 			if (user->isPremium()) {
@@ -416,7 +454,7 @@ QString SubItemValue(
 		return {};
 	}
 	case SubItem::Sender: {
-		const auto chatItem = history->chatListMessage();
+		const auto chatItem = history->chatListPreviewMessage();
 		if (!chatItem || chatItem->isService() || chatItem->out()) {
 			return {};
 		}
@@ -428,7 +466,7 @@ QString SubItemValue(
 		return {};
 	}
 	case SubItem::Message: {
-		const auto chatItem = history->chatListMessage();
+		const auto chatItem = history->chatListPreviewMessage();
 		if (!chatItem || chatItem->isService()) {
 			return {};
 		}
@@ -444,7 +482,7 @@ QString SubItemValue(
 		return messageText;
 	}
 	case SubItem::Delivery: {
-		const auto chatItem = history->chatListMessage();
+		const auto chatItem = history->chatListPreviewMessage();
 		if (!chatItem || chatItem->isService()) {
 			return {};
 		}
@@ -453,7 +491,7 @@ QString SubItemValue(
 				return tr::lng_sr_chat_sending(tr::now);
 			} else if (chatItem->hasFailed()) {
 				return tr::lng_sr_chat_failed(tr::now);
-			} else if (chatItem->unread(history)) {
+			} else if (history->chatListPreviewMessageUnread(chatItem)) {
 				return tr::lng_sr_message_not_seen(tr::now);
 			} else {
 				return tr::lng_sr_message_seen(tr::now);
@@ -462,7 +500,7 @@ QString SubItemValue(
 		return tr::lng_sr_chat_received(tr::now);
 	}
 	case SubItem::Reactions: {
-		const auto chatItem = history->chatListMessage();
+		const auto chatItem = history->chatListPreviewMessage();
 		if (!chatItem || chatItem->isService()) {
 			return {};
 		}
@@ -488,7 +526,7 @@ QString SubItemValue(
 		return reactionParts.join(u", "_q);
 	}
 	case SubItem::Time: {
-		const auto chatItem = history->chatListMessage();
+		const auto chatItem = history->chatListPreviewMessage();
 		if (!chatItem || chatItem->isService()) {
 			return {};
 		}
@@ -548,7 +586,7 @@ QString SubItemValue(
 	case SubItem::Closed:
 		return {};
 	case SubItem::Forward: {
-		const auto chatItem = history->chatListMessage();
+		const auto chatItem = history->chatListPreviewMessage();
 		if (!chatItem || chatItem->isService()) {
 			return {};
 		}

@@ -7,13 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "media/streaming/media_streaming_common.h"
-#include "media/streaming/media_streaming_utility.h"
-#include "media/streaming/media_streaming_reader.h"
-#include "ffmpeg/ffmpeg_utility.h"
 #include "base/bytes.h"
 #include "base/weak_ptr.h"
+#include "ffmpeg/ffmpeg_utility.h"
+#include "media/streaming/media_streaming_common.h"
+#include "media/streaming/media_streaming_reader.h"
+#include "media/streaming/media_streaming_utility.h"
 
+#include <future>
+#include <mutex>
 #include <thread>
 
 namespace Media {
@@ -26,6 +28,7 @@ struct StartOptions {
 	crl::time durationOverride = 0;
 	bool seekable = true;
 	bool hwAllow = false;
+	std::optional<int64> videoSeekPts;
 };
 
 class File final {
@@ -53,10 +56,10 @@ private:
 		Context(not_null<FileDelegate*> delegate, not_null<Reader*> reader);
 		~Context();
 
-		void start(StartOptions options);
-		void readNextPacket();
+		void run(StartOptions options);
 
 		void interrupt();
+		[[nodiscard]] bool abandon();
 		void wake();
 		[[nodiscard]] bool interrupted() const;
 		[[nodiscard]] bool failed() const;
@@ -72,8 +75,14 @@ private:
 		static int Read(void *opaque, uint8_t *buffer, int bufferSize);
 		static int64_t Seek(void *opaque, int64_t offset, int whence);
 
+		void start(StartOptions options);
+		void readNextPacket();
+
 		[[nodiscard]] int read(bytes::span buffer);
 		[[nodiscard]] int64_t seek(int64_t offset, int whence);
+
+		template <typename Callback>
+		auto unlocked(Callback &&callback);
 
 		[[nodiscard]] bool unroll() const;
 		void logError(QLatin1String method);
@@ -90,7 +99,8 @@ private:
 		void seekToPosition(
 			not_null<AVFormatContext *> format,
 			const Stream &stream,
-			crl::time position);
+			crl::time position,
+			std::optional<int64> seekPts);
 
 		// TODO base::expected.
 		[[nodiscard]] auto readPacket()
@@ -109,16 +119,24 @@ private:
 		bool _failed = false;
 		bool _readTillEnd = false;
 		std::optional<bool> _fullInCache;
+		bool _seekable = true;
 		crl::semaphore _semaphore;
 		std::atomic<bool> _interrupted = false;
+
+		// Held by the file thread except inside FFmpeg and while waiting.
+		std::mutex _mutex;
+		std::unique_lock<std::mutex> _lock;
+		bool _abandoned = false;
+		bool _done = false;
 
 		FFmpeg::FormatPointer _format;
 
 	};
 
-	std::optional<Context> _context;
+	std::shared_ptr<Context> _context;
 	std::shared_ptr<Reader> _reader;
 	std::thread _thread;
+	std::future<void> _finished;
 
 };
 

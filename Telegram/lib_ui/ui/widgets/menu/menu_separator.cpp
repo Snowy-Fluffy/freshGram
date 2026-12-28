@@ -6,28 +6,27 @@
 //
 #include "ui/widgets/menu/menu_separator.h"
 
-#include "ui/painter.h"
 #include "styles/style_widgets.h"
+
+#include <QtGui/QPainter>
 
 namespace Ui::Menu {
 
 Separator::Separator(
 	not_null<Menu*> parent,
 	const style::Menu &st,
-	const style::MenuSeparator &separator,
-	not_null<QAction*> action)
+	const style::MenuSeparator &separator)
 : ItemBase(parent, st)
 , _lineWidth(separator.width)
 , _padding(separator.padding)
 , _fg(separator.fg)
 , _bg(st.itemBg)
-, _height(_padding.top() + _lineWidth + _padding.bottom())
-, _action(action) {
+, _height(_padding.top() + _lineWidth + _padding.bottom()) {
 	setEnabled(false);
 	fitToMenuWidth();
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 
 		p.fillRect(0, 0, width(), _height, _bg);
 		p.fillRect(
@@ -39,8 +38,8 @@ Separator::Separator(
 	}, lifetime());
 }
 
-not_null<QAction*> Separator::action() const {
-	return _action;
+bool Separator::isSeparator() const {
+	return true;
 }
 
 bool Separator::isEnabled() const {

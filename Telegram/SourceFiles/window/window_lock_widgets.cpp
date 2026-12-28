@@ -17,26 +17,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_passcode_kdf.h"
 #include "ui/effects/shake_animation.h"
 #include "ui/painter.h"
+#include "api/api_text_entities.h"
 #include "base/platform/base_platform_info.h"
 #include "base/call_delayed.h"
+#include "base/openssl_help.h"
 #include "base/system_unlock.h"
-#include "lang/lang_keys.h"
-#include "storage/storage_domain.h"
-#include "mainwindow.h"
 #include "core/application.h"
-#include "api/api_text_entities.h"
-#include "ui/text/text.h"
+#include "lang/lang_keys.h"
+#include "main/main_domain.h"
+#include "mainwindow.h"
+#include "storage/storage_domain.h"
+#include "ui/widgets/fields/password_input.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
-#include "ui/widgets/fields/password_input.h"
 #include "ui/widgets/labels.h"
-#include "ui/wrap/vertical_layout.h"
-#include "ui/toast/toast.h"
 #include "ui/ui_utility.h"
 #include "window/window_controller.h"
-#include "window/window_slide_animation.h"
 #include "window/window_session_controller.h"
-#include "main/main_domain.h"
+#include "window/window_slide_animation.h"
+
 #include "styles/style_layers.h"
 #include "styles/style_passcode_box.h"
 #include "styles/style_window_lock_widgets.h"
@@ -103,17 +102,41 @@ constexpr auto kAttemptsWarning = 3;
 		: st::passcodeCardRadiusMaterial;
 }
 
-} // namespace
-
-namespace {
-
-struct PrecomputedKeys {
-	Storage::PrecomputedPasscodeKey real;
+// The real passcode, the fake ones and the real one a fake one opens.
+struct PasscodeJob {
+	Storage::PasscodeDerivation real;
+	QByteArray passcode;
+	FreshFakePasscode::KdfInput fakeInput;
 	std::optional<FreshFakePasscode::Match> fake;
-	Storage::PrecomputedPasscodeKey fakeReal;
+	std::optional<Storage::PasscodeDerivation> fakeReal;
+
+	void run();
 };
 
-[[nodiscard]] Storage::PasscodeCheck CheckOf(Storage::StartResult result) {
+void PasscodeJob::run() {
+	real.run();
+	fake = FreshFakePasscode::MatchWithKey(
+		fakeInput,
+		Storage::DerivePasscodeKey(
+			passcode,
+			fakeInput.salt,
+			fakeInput.kdf));
+
+	// WHY: the same work is done whatever passcode was entered,
+	// so the time of the answer does not tell a fake one.
+	const auto unlocks = fake && fake->unlocks();
+	fakeReal = real.withPasscode(unlocks ? fake->realPasscode : passcode);
+	fakeReal->run();
+	OPENSSL_cleanse(passcode.data(), passcode.size());
+}
+
+[[nodiscard]] Storage::PasscodeCheck CheckPasscode(
+		Storage::PasscodeDerivation &&derived) {
+	auto &domain = Core::App().domain();
+	if (domain.started()) {
+		return domain.local().checkPasscodeResult(std::move(derived));
+	}
+	const auto result = domain.startWith(std::move(derived));
 	return (result == Storage::StartResult::Success)
 		? Storage::PasscodeCheck::Correct
 		: (result == Storage::StartResult::KeyUnavailable)
@@ -121,48 +144,22 @@ struct PrecomputedKeys {
 		: Storage::PasscodeCheck::Wrong;
 }
 
-[[nodiscard]] PasscodeAttempt TryPasscodeWith(
-		const QString &passcode,
-		const PrecomputedKeys *keys) {
-	FreshPasscodeGuard::EnsureLoaded();
-	if (passcode.isEmpty()) {
-		return PasscodeAttempt::Empty;
-	} else if (!passcodeCanTry()) {
-		return PasscodeAttempt::Flood;
-	}
-	const auto utf8 = passcode.toUtf8();
-	auto &domain = Core::App().domain();
-	auto check = Storage::PasscodeCheck::Wrong;
-	if (domain.started()) {
-		const auto &local = domain.local();
-		const auto input = local.passcodeKdfInput();
-		check = (keys && input && keys->real.matches(input->salt, input->kdf))
-			? local.checkPasscodeKey(keys->real)
-			: local.checkPasscodeResult(utf8);
-	} else {
-		check = CheckOf(keys
-			? domain.start(utf8, keys->real)
-			: domain.start(utf8));
-	}
+[[nodiscard]] PasscodeAttempt FinishAttempt(PasscodeJob &&job) {
+	const auto check = CheckPasscode(std::move(job.real));
 	if (check == Storage::PasscodeCheck::Failed) {
 		// WHY: a key that could not be derived says nothing about the passcode.
 		return PasscodeAttempt::Unavailable;
 	}
 	auto correct = (check == Storage::PasscodeCheck::Correct);
-	if (!correct) {
-		const auto fake = keys ? keys->fake : FreshFakePasscode::TryMatch(utf8);
-		if (fake) {
-			if (!fake->unlocks()) {
-				FreshFakePasscode::RunSilent(fake->actions);
-			} else {
-				correct = domain.started()
-					|| (CheckOf(keys
-						? domain.start(fake->realPasscode, keys->fakeReal)
-						: domain.start(fake->realPasscode))
-						== Storage::PasscodeCheck::Correct);
-				if (correct) {
-					FreshFakePasscode::SetPending(fake->id);
-				}
+	if (!correct && job.fake) {
+		if (!job.fake->unlocks()) {
+			FreshFakePasscode::RunSilent(job.fake->actions);
+		} else {
+			correct = Core::App().domain().started()
+				|| (CheckPasscode(std::move(*job.fakeReal))
+					== Storage::PasscodeCheck::Correct);
+			if (correct) {
+				FreshFakePasscode::SetPending(job.fake->id);
 			}
 		}
 	}
@@ -176,49 +173,44 @@ struct PrecomputedKeys {
 
 } // namespace
 
-PasscodeAttempt TryPasscode(const QString &passcode) {
-	return TryPasscodeWith(passcode, nullptr);
-}
-
 void TryPasscodeAsync(
 		const QString &passcode,
 		Fn<void(PasscodeAttempt)> done) {
+	static auto Deriving = false;
+
 	FreshPasscodeGuard::EnsureLoaded();
-	if (passcode.isEmpty() || !passcodeCanTry()) {
-		done(TryPasscode(passcode));
+	if (passcode.isEmpty()) {
+		done(PasscodeAttempt::Empty);
+		return;
+	} else if (!passcodeCanTry()) {
+		done(PasscodeAttempt::Flood);
+		return;
+	} else if (Deriving) {
+		done(PasscodeAttempt::Busy);
 		return;
 	}
-	const auto utf8 = passcode.toUtf8();
-	const auto real = Core::App().domain().local().passcodeKdfInput();
-	const auto fakeInput = FreshFakePasscode::MatchKdfInput();
-	crl::async([=] {
-		const auto derive = [&](const QByteArray &value) {
-			return Storage::PrecomputedPasscodeKey{
-				.salt = real->salt,
-				.kdf = real->kdf,
-				.key = Storage::DerivePasscodeKey(
-					value,
-					real->salt,
-					real->kdf),
-			};
-		};
-		auto keys = std::make_shared<PrecomputedKeys>();
-		if (real) {
-			keys->real = derive(utf8);
-		}
-		keys->fake = FreshFakePasscode::MatchWithKey(
-			fakeInput,
-			Storage::DerivePasscodeKey(utf8, fakeInput.salt, fakeInput.kdf));
-		// WHY: the same work is done whatever passcode was entered,
-		// so the time of the answer does not tell a fake one.
-		const auto unlocks = keys->fake && keys->fake->unlocks();
-		if (real) {
-			keys->fakeReal = derive(unlocks ? keys->fake->realPasscode : utf8);
-		}
-		crl::on_main([=] {
-			done(TryPasscodeWith(passcode, keys.get()));
-		});
-	});
+	Deriving = true;
+	auto &domain = Core::App().domain();
+	const auto cold = !domain.started();
+	auto utf8 = passcode.toUtf8();
+	auto real = domain.local().prepareOpen(utf8);
+	Storage::DeriveOnWorker(
+		PasscodeJob{
+			.real = std::move(real),
+			.passcode = std::move(utf8),
+			.fakeInput = FreshFakePasscode::MatchKdfInput(),
+		},
+		crl::guard(&domain, [=](PasscodeJob &&job) {
+			Deriving = false;
+			if (Core::Quitting()) {
+				return;
+			}
+			const auto stale = (cold == Core::App().domain().started())
+				|| !Core::App().passcodeLocked();
+			done(stale
+				? PasscodeAttempt::Unavailable
+				: FinishAttempt(std::move(job)));
+		}));
 }
 
 LockWidget::LockWidget(QWidget *parent, not_null<Controller*> window)
@@ -917,6 +909,8 @@ void PasscodeLockWidget::submit() {
 			_passcode->showError();
 			updateStatus();
 			return;
+		case PasscodeAttempt::Busy:
+			return;
 		case PasscodeAttempt::Correct:
 			break;
 		}
@@ -1226,7 +1220,9 @@ void TermsBox::prepare() {
 
 void TermsBox::keyPressEvent(QKeyEvent *e) {
 	if (e->key() == Qt::Key_Enter || e->key() == Qt::Key_Return) {
-		_agreeClicks.fire({});
+		if (!e->isAutoRepeat()) {
+			triggerButton(0);
+		}
 	} else {
 		BoxContent::keyPressEvent(e);
 	}

@@ -8,12 +8,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/settings/info_settings_widget.h"
 
 #include "info/info_memento.h"
-#include "settings/sections/settings_main.h"
-#include "settings/sections/settings_information.h"
-#include "settings/settings_common_session.h"
 #include "menu/menu_send.h"
+#include "settings/sections/settings_information.h"
+#include "settings/sections/settings_main.h"
+#include "settings/settings_common_session.h"
 #include "ui/ui_utility.h"
 
+#include <QtCore/QCoreApplication>
 #include "ayu/ui/settings/settings_main.h"
 
 
@@ -158,6 +159,9 @@ Widget::Widget(
 		setViewport(_pinnedToTop->events(
 		) | rpl::filter([](not_null<QEvent*> e) {
 			return e->type() == QEvent::Wheel;
+		}) | rpl::before_next([=](not_null<QEvent*> e) {
+			// These sections handle the swipe back on themselves.
+			QCoreApplication::sendEvent(_inner, e);
 		}));
 	}
 }
@@ -238,6 +242,10 @@ void Widget::checkBeforeCloseByEscape(Fn<void()> close) {
 
 rpl::producer<QString> Widget::title() {
 	return _inner->title();
+}
+
+rpl::producer<QString> Widget::titleBadge() {
+	return _inner->titleBadge();
 }
 
 void Widget::paintEvent(QPaintEvent *e) {

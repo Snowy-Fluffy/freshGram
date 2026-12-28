@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "media/media_video_canvas.h"
+
+struct AVCodecContext;
+
 namespace Media::Encode {
 
 struct AnimatedEntity {
@@ -14,25 +18,61 @@ struct AnimatedEntity {
 		Lottie,
 		Webm,
 	};
+
+	// Frames show through the hole cut by mask in the picture at geometry.
+	struct Cutout {
+		QImage picture;
+		QImage mask;
+		QRect hole;
+		QRect frames;
+	};
+
 	Kind kind = Kind::Lottie;
+	QString path;
 	QByteArray bytes;
 	QRectF geometry;
 	float64 rotation = 0.;
 	bool flipped = false;
+	bool round = false;
+	std::optional<Cutout> cutout;
+
+	crl::time from = 0;
+	crl::time till = 0;
 };
 
 using Layer = std::variant<QImage, AnimatedEntity>;
+
+// The part [from, till) of the file plays from the result position.
+struct MusicTrack {
+	QString path;
+	QByteArray bytes;
+	crl::time position = 0;
+	crl::time from = 0;
+	// Zero means the end of the music.
+	crl::time till = 0;
+	float64 volume = 1.;
+	// Repeats the part till the result ends, a shorter music
+	// is padded with silence to keep the part length.
+	bool loop = false;
+
+	[[nodiscard]] bool empty() const {
+		return path.isEmpty() && bytes.isEmpty();
+	}
+};
 
 struct StillSource {
 	QImage base;
 	crl::time duration = 0;
 	float64 fps = 30.;
+	std::vector<MusicTrack> music;
 };
 
 struct VideoSource {
 	enum class Mode {
 		Mp4,
 		WebmSticker,
+		RoundVideoPrefix,
+		RoundVideoSend,
 	};
 
 	QString path;
@@ -60,6 +100,12 @@ struct VideoSource {
 	float64 fpsLimit = 0.;
 
 	crl::time coverPosition = -1;
+
+	std::optional<CanvasBackground> canvas;
+
+	QRect canvasMediaRect;
+
+	std::vector<MusicTrack> music;
 };
 
 struct Job {
@@ -91,6 +137,8 @@ struct SourceInfo {
 	int64 audioBitrate = 0;
 	int audioChannels = 0;
 	bool videoRemuxable = false;
+	bool videoH264 = false;
+	bool videoYuv420 = false;
 	bool audioRemuxable = false;
 	bool hasAudio = false;
 
@@ -124,7 +172,13 @@ struct TranscodeResult {
 	const VideoSource &source,
 	Fn<bool(float64)> progress = nullptr);
 
+void SetupRoundVideoEncoder(not_null<AVCodecContext*> encoder);
+
 [[nodiscard]] SourceInfo ProbeSource(const QString &path);
+
+[[nodiscard]] bool IsFaststartMp4(const QString &path);
+
+[[nodiscard]] bool CanSkipTranscode(const VideoSource &source);
 
 // Zero when nothing can be guessed.
 [[nodiscard]] int64 EstimateTranscodedSize(
@@ -144,5 +198,12 @@ struct TranscodeResult {
 	crl::time duration);
 
 void ClearStaleTempFiles();
+
+[[nodiscard]] QString TempFileTemplate(const QString &extension);
+
+[[nodiscard]] const QImage &ComposeCutout(
+	const AnimatedEntity::Cutout &cutout,
+	const QImage &frame,
+	QImage &composite);
 
 } // namespace Media::Encode

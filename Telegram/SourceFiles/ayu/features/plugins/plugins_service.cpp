@@ -4,6 +4,7 @@
 #include "ayu/ayu_settings.h"
 #include "ayu/data/fresh_vault.h"
 #include "ayu/features/filters/filters_controller.h"
+#include "ayu/features/plugins/plugins_action_log.h"
 #include "ayu/features/plugins/plugins_control.h"
 #include "ayu/features/plugins/plugins_data.h"
 #include "ayu/features/plugins/plugins_runtime.h"
@@ -12,6 +13,7 @@
 #include "ayu/secret/secret_peer.h"
 #include "api/api_common.h"
 #include "apiwrap.h"
+#include "crl/crl_async.h"
 #include "crl/crl_on_main.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -71,6 +73,7 @@ constexpr auto kRememberedMessages = size_t(20000);
 constexpr auto kFreshEditSeconds = TimeId(300);
 constexpr auto kTypingEachMs = crl::time(3000);
 constexpr auto kMaxRememberedActivity = size_t(512);
+constexpr auto kSaveLogsEach = crl::time(5000);
 
 #ifdef FRESHGRAM_PLUGINS
 
@@ -129,6 +132,7 @@ struct Service {
 	fgpl::os::Handle hostFd = fgpl::os::kNoHandle;
 	int revision = 0;
 	bool started = false;
+	std::unique_ptr<base::Timer> logsTimer;
 };
 
 [[nodiscard]] Service &GetService() {
@@ -187,6 +191,14 @@ struct Service {
 		crl::on_main([=] {
 			StoreBadges(id, account, user, copy ? &*copy : nullptr);
 		});
+	};
+	config.services.actionSink = [](
+			const std::string &id,
+			const std::string &account,
+			std::string_view op,
+			std::string_view details,
+			std::string_view outcome) {
+		AddAction(id, account, op, details, outcome);
 	};
 	config.services.dialog = [](
 			const std::string &id,
@@ -307,6 +319,7 @@ void ResumeOutgoing(Service &service, uint64 generation) {
 
 void Refresh() {
 	auto &service = GetService();
+	LoadLogs();
 	const auto generation = service.generation;
 	const auto wanted = Compute();
 	if (wanted != State::Ready) {
@@ -982,6 +995,11 @@ void Start() {
 		Refresh();
 	}, service.lifetime);
 
+	service.logsTimer = std::make_unique<base::Timer>([] {
+		crl::async(SaveLogs);
+	});
+	service.logsTimer->callEach(kSaveLogsEach);
+
 	SyncAccounts();
 	Refresh();
 	StartRuntimeUpdates();
@@ -1009,6 +1027,8 @@ void Stop() {
 		}
 	}
 	DropManager(service);
+	service.logsTimer = nullptr;
+	SaveLogs();
 	service.state = State::Disabled;
 	service.started = false;
 #endif
@@ -1052,7 +1072,7 @@ namespace {
 	result.replyTo = (action.replyTo.messageId.msg == action.replyTo.topicRootId)
 		? 0
 		: action.replyTo.messageId.msg.bare;
-	result.silent = action.options.silent;
+	result.silent = action.options.sendSilent();
 	result.scheduled = action.options.scheduled;
 	result.text = message.textWithTags.text.toStdString();
 	result.entities = EntitiesOf(message.textWithTags);

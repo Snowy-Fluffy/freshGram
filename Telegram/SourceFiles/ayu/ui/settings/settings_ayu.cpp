@@ -11,6 +11,7 @@
 #include "ayu/data/messages_storage.h"
 #include "ayu/secret/secret_policy.h"
 #include "ayu/ui/ayu_userpic.h"
+#include "ayu/ui/boxes/save_exclusions_box.h"
 #include "ayu/ui/settings/ayu_builder.h"
 #include "ayu/ui/settings/settings_ayu_utils.h"
 #include "ayu/ui/settings/settings_main.h"
@@ -83,7 +84,7 @@ struct AccountUserpicGeometry {
 	};
 }
 
-void PaintAccountOutline(Painter &p, QRect outer) {
+void PaintAccountOutline(QPainter &p, QRect outer) {
 	const auto line = st::mainMenuAccountLine;
 	const auto shift = st::lineWidth + (line * 0.5);
 	const auto rect = QRectF(outer).marginsRemoved(QMarginsF(
@@ -108,7 +109,6 @@ public:
 		bool active,
 		Fn<void()> callback)
 	: ItemBase(parent, st)
-	, _dummyAction(Ui::CreateChild<QAction>(parent.get()))
 	, _user(user)
 	, _active(active)
 	, _st(st)
@@ -126,20 +126,19 @@ public:
 
 		paintRequest(
 		) | rpl::on_next([=] {
-			paint(Painter(this));
+			paint(QPainter(this));
 		}, lifetime());
 
 		enableMouseSelecting();
 	}
 
-	not_null<QAction*> action() const override { return _dummyAction; }
 	bool isEnabled() const override { return true; }
 
 protected:
 	int contentHeight() const override { return _height; }
 
 private:
-	void paint(Painter &&p) {
+	void paint(QPainter &&p) {
 		const auto selected = isSelected();
 		if (selected && _st.itemBgOver->c.alpha() < 255) {
 			p.fillRect(0, 0, width(), _height, _st.itemBg);
@@ -171,7 +170,6 @@ private:
 			width());
 	}
 
-	const not_null<QAction*> _dummyAction;
 	UserData *_user = nullptr;
 	mutable Ui::PeerUserpicView _userpicView;
 	const bool _active = false;
@@ -189,7 +187,6 @@ public:
 		bool active,
 		Fn<void()> callback)
 	: ItemBase(parent, st)
-	, _dummyAction(Ui::CreateChild<QAction>(parent.get()))
 	, _active(active)
 	, _st(st)
 	, _height(st::defaultWhoRead.photoSkip * 2 + st::defaultWhoRead.photoSize) {
@@ -206,20 +203,19 @@ public:
 
 		paintRequest(
 		) | rpl::on_next([=] {
-			paint(Painter(this));
+			paint(QPainter(this));
 		}, lifetime());
 
 		enableMouseSelecting();
 	}
 
-	not_null<QAction*> action() const override { return _dummyAction; }
 	bool isEnabled() const override { return true; }
 
 protected:
 	int contentHeight() const override { return _height; }
 
 private:
-	void paint(Painter &&p) {
+	void paint(QPainter &&p) {
 		const auto selected = isSelected();
 		if (selected && _st.itemBgOver->c.alpha() < 255) {
 			p.fillRect(0, 0, width(), _height, _st.itemBg);
@@ -262,7 +258,6 @@ private:
 			width());
 	}
 
-	const not_null<QAction*> _dummyAction;
 	const bool _active = false;
 	const style::Menu &_st;
 	Ui::Text::String _text;
@@ -383,7 +378,7 @@ void BuildGhostEssentials(SectionBuilder &builder) {
 			) | rpl::on_next([=](QRect r, int width, int natural) {
 				pickerButton->resizeToNaturalWidth(width / 2);
 				pickerButton->moveToRight(
-					st::defaultSubsectionTitlePadding.right() + arrow->width() + st::normalFont->spacew / 2,
+					container->rowInset() + st::defaultSubsectionTitlePadding.right() + arrow->width() + st::normalFont->spacew / 2,
 					r.y() + (r.height() - pickerButton->height()) / 2,
 					width);
 				arrow->moveToLeft(
@@ -690,6 +685,36 @@ void BuildSpyEssentials(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.getter = &AyuSettings::saveForBots,
 		.setter = &AyuSettings::setSaveForBots,
 	});
+
+	const auto controller = builder.controller();
+	const auto addExclusions = [&](
+			QString id,
+			rpl::producer<QString> title,
+			FreshExclusions::Kind kind) {
+		builder.addButton({
+			.id = id,
+			.title = std::move(title),
+			.st = &st::settingsButtonNoIcon,
+			.label = FreshExclusions::CountValue(
+				kind
+			) | rpl::map([](int count) {
+				return count ? QString::number(count) : QString();
+			}),
+			.onClick = [=] {
+				AyuUi::ShowSaveExclusionsBox(controller, kind);
+			},
+		});
+	};
+	addExclusions(
+		u"ayu/saveExcludedChats"_q,
+		tr::fresh_SaveExcludedChats(),
+		FreshExclusions::Kind::Chats);
+	addExclusions(
+		u"ayu/saveExcludedPeople"_q,
+		tr::fresh_SaveExcludedPeople(),
+		FreshExclusions::Kind::People);
+	builder.addSkip();
+	builder.addDividerText(tr::fresh_SaveExcludedAbout());
 }
 
 void BuildDeletedChats(SectionBuilder &builder, AyuSectionBuilder &ayu) {
@@ -981,7 +1006,7 @@ const auto kMeta = BuildHelper({
 	builder.addSkip();
 	BuildSpyEssentials(builder, ayu);
 
-	ayu.addSectionDivider();
+	builder.addSkip();
 	BuildDeletedChats(builder, ayu);
 
 	ayu.addSectionDivider();

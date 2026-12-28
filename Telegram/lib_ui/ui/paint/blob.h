@@ -6,7 +6,7 @@
 //
 #pragma once
 
-class Painter;
+class QPainter;
 
 namespace Ui::Paint {
 
@@ -61,6 +61,13 @@ public:
 	void paint(QPainter &p, const QBrush &brush, float outerScale = 1.);
 	void update(float level, float speedScale, float64 rate);
 
+	struct Point {
+		float64 radius;
+		float64 angle;
+	};
+	[[nodiscard]] Point point(int index) const;
+	[[nodiscard]] float64 scale() const;
+
 private:
 	struct Segment : Blob::Segment {
 		Blob::TwoValues radius;
@@ -95,6 +102,7 @@ public:
 		float maxSpeed = 0);
 
 	void paint(QPainter &p, const QBrush &brush, int width);
+	[[nodiscard]] float64 radiusAt(int index) const;
 
 private:
 	struct Segment : Blob::Segment {

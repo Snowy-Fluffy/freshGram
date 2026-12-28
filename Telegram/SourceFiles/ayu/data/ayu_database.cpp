@@ -475,14 +475,18 @@ void drainQueuedLocked() {
 	try {
 		inTransaction([&] {
 			for (const auto &message : batch.deleted) {
-				const auto exists = storage.count<DeletedMessageRow>(
-					where(
-						column<DeletedMessageRow>(&DeletedMessageRow::userId) == message.userId and
-						column<DeletedMessageRow>(&DeletedMessageRow::dialogId) == message.dialogId and
-						column<DeletedMessageRow>(&DeletedMessageRow::messageId) == message.messageId
-					)
-				) > 0;
-				if (!exists) {
+				const auto same = where(
+					column<DeletedMessageRow>(&DeletedMessageRow::userId) == message.userId and
+					column<DeletedMessageRow>(&DeletedMessageRow::dialogId) == message.dialogId and
+					column<DeletedMessageRow>(&DeletedMessageRow::messageId) == message.messageId
+				);
+				const auto rows = storage.get_all<DeletedMessageRow>(same);
+				const auto changed = !rows.empty()
+					&& (FreshMessageRows::FromRow(rows.front()).text != message.text);
+				if (changed) {
+					storage.remove_all<DeletedMessageRow>(same);
+				}
+				if (rows.empty() || changed) {
 					auto row = FreshMessageRows::ToRow(message);
 					row.fakeId = 0;
 					storage.insert(row);
@@ -821,14 +825,7 @@ void backupCurrentDatabase() {
 
 namespace {
 
-constexpr auto kCacheMinimum = qint64(16) * 1024 * 1024;
-constexpr auto kCacheMaximum = qint64(128) * 1024 * 1024;
-
-// The cache follows the size of the file, a small database stays in memory.
-[[nodiscard]] int cacheKilobytes() {
-	const auto size = QFileInfo(sqlitePath()).size();
-	return int(std::clamp(size / 4, kCacheMinimum, kCacheMaximum) / 1024);
-}
+constexpr auto kCacheKilobytes = 16 * 1024;
 
 void setupConnection(sqlite3 *db) {
 	MemoryHandle = db;
@@ -846,7 +843,7 @@ void setupConnection(sqlite3 *db) {
 	exec("PRAGMA mmap_size = 0");
 	exec("PRAGMA secure_delete = ON");
 	exec("PRAGMA temp_store = MEMORY");
-	const auto cache = QString("PRAGMA cache_size = -%1").arg(cacheKilobytes()).toUtf8();
+	const auto cache = QString("PRAGMA cache_size = -%1").arg(kCacheKilobytes).toUtf8();
 	exec(cache.constData());
 }
 

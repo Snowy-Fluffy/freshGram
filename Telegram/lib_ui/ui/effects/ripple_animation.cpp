@@ -134,8 +134,7 @@ void RippleAnimation::Ripple::paint(
 		const auto mult = diff * shown;
 		Assert(!std::isnan(mult));
 		if (_frame.isNull()) {
-			// WHY: _frame is moved into _cache once the ripple is fully shown,
-			// but a repaint with a color override regenerates it.
+			// WHY: _frame was moved into _cache, a color override needs it again.
 			_frame = QImage(mask.size(), QImage::Format_ARGB32_Premultiplied);
 			_frame.setDevicePixelRatio(mask.devicePixelRatio());
 		}
@@ -370,7 +369,7 @@ QImage RippleAnimation::MaskByDrawer(
 	result.setDevicePixelRatio(style::DevicePixelRatio());
 	result.fill(filled ? QColor(255, 255, 255) : Qt::transparent);
 	if (drawer) {
-		Painter p(&result);
+		auto p = QPainter(&result);
 		PainterHighQualityEnabler hq(p);
 
 		p.setPen(Qt::NoPen);

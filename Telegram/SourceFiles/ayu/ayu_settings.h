@@ -356,6 +356,13 @@ public:
 	[[nodiscard]] bool isShadowBanned(const int64 id) const { return _shadowBanIds.contains(id); }
 	[[nodiscard]] const std::unordered_set<int64> &shadowBanIds() const { return _shadowBanIds; }
 
+	[[nodiscard]] const std::vector<int64> &saveExcludedChats() const { return _saveExcludedChats.current(); }
+	[[nodiscard]] rpl::producer<std::vector<int64>> saveExcludedChatsValue() const { return _saveExcludedChats.value(); }
+	void setSaveExcludedChats(std::vector<int64> val);
+	[[nodiscard]] const std::vector<int64> &saveExcludedPeople() const { return _saveExcludedPeople.current(); }
+	[[nodiscard]] rpl::producer<std::vector<int64>> saveExcludedPeopleValue() const { return _saveExcludedPeople.value(); }
+	void setSaveExcludedPeople(std::vector<int64> val);
+
 	void validate();
 
 	[[nodiscard]] bool saveDeletedMessages() const { return _saveDeletedMessages.current(); }
@@ -376,6 +383,8 @@ public:
 	[[nodiscard]] bool hideFromBlocked() const { return _hideFromBlocked.current(); }
 	[[nodiscard]] bool semiTransparentDeletedMessages() const { return _semiTransparentDeletedMessages.current(); }
 	[[nodiscard]] bool disableAds() const { return _disableAds.current(); }
+	[[nodiscard]] bool smoothScroll() const { return _smoothScroll.current(); }
+	[[nodiscard]] int smoothScrollDuration() const { return _smoothScrollDuration.current(); }
 	[[nodiscard]] bool invertSwipeGestures() const { return _invertSwipeGestures.current(); }
 	[[nodiscard]] bool disableStories() const { return _disableStories.current(); }
 	[[nodiscard]] bool disableCustomBackgrounds() const { return _disableCustomBackgrounds.current(); }
@@ -413,6 +422,17 @@ public:
 	[[nodiscard]] const QString &appIcon() const { return _appIcon.current(); }
 	[[nodiscard]] bool simpleQuotesAndReplies() const { return _simpleQuotesAndReplies.current(); }
 	[[nodiscard]] bool hideFastShare() const { return _hideFastShare.current(); }
+	[[nodiscard]] bool hideMedia() const { return _hideMedia.current(); }
+	[[nodiscard]] bool hideStickers() const { return _hideStickers.current(); }
+	[[nodiscard]] bool hideHtmlWidgets() const { return _hideHtmlWidgets.current(); }
+	[[nodiscard]] bool hideCustomEmoji() const { return _hideCustomEmoji.current(); }
+	[[nodiscard]] bool hideAvatars() const { return _hideAvatars.current(); }
+	[[nodiscard]] bool hideChatWallpapers() const { return _hideChatWallpapers.current(); }
+	[[nodiscard]] bool hideAudio() const { return _hideAudio.current(); }
+	[[nodiscard]] bool hideMarkdownContent() const { return _hideMarkdownContent.current(); }
+	[[nodiscard]] bool hideMiniApps() const { return _hideMiniApps.current(); }
+	[[nodiscard]] bool hideInstantView() const { return _hideInstantView.current(); }
+	[[nodiscard]] bool hideCodeHighlighting() const { return _hideCodeHighlighting.current(); }
 	[[nodiscard]] bool replaceBottomInfoWithIcons() const { return _replaceBottomInfoWithIcons.current(); }
 	[[nodiscard]] const QString &deletedMark() const { return _deletedMark.current(); }
 	[[nodiscard]] const QString &editedMark() const { return _editedMark.current(); }
@@ -560,6 +580,8 @@ public:
 	void setHideFromBlocked(bool val);
 	void setSemiTransparentDeletedMessages(bool val);
 	void setDisableAds(bool val);
+	void setSmoothScroll(bool val);
+	void setSmoothScrollDuration(int val);
 	void setInvertSwipeGestures(bool val);
 	void setDisableStories(bool val);
 	void setDisableCustomBackgrounds(bool val);
@@ -597,6 +619,17 @@ public:
 	void setAppIcon(const QString &val);
 	void setSimpleQuotesAndReplies(bool val);
 	void setHideFastShare(bool val);
+	void setHideMedia(bool val);
+	void setHideStickers(bool val);
+	void setHideHtmlWidgets(bool val);
+	void setHideCustomEmoji(bool val);
+	void setHideAvatars(bool val);
+	void setHideChatWallpapers(bool val);
+	void setHideAudio(bool val);
+	void setHideMarkdownContent(bool val);
+	void setHideMiniApps(bool val);
+	void setHideInstantView(bool val);
+	void setHideCodeHighlighting(bool val);
 	void setReplaceBottomInfoWithIcons(bool val);
 	void setDeletedMark(const QString &val);
 	void setEditedMark(const QString &val);
@@ -770,6 +803,7 @@ public:
 	[[nodiscard]] rpl::producer<bool> materialSwitchesChanges() const { return _materialSwitches.changes(); }
 	[[nodiscard]] rpl::producer<bool> materialBubblesValue() const { return _materialBubbles.value(); }
 	[[nodiscard]] rpl::producer<bool> materialBubblesChanges() const { return _materialBubbles.changes(); }
+	[[nodiscard]] rpl::producer<bool> smoothScrollValue() const { return _smoothScroll.value(); }
 	[[nodiscard]] rpl::producer<int> replyBackgroundOpacityValue() const { return _replyBackgroundOpacity.value(); }
 	[[nodiscard]] rpl::producer<int> replyBackgroundOpacityChanges() const { return _replyBackgroundOpacity.changes(); }
 	[[nodiscard]] rpl::producer<int> reactionBackgroundOpacityValue() const { return _reactionBackgroundOpacity.value(); }
@@ -789,7 +823,17 @@ public:
 	[[nodiscard]] rpl::producer<bool> simpleQuotesAndRepliesValue() const { return _simpleQuotesAndReplies.value(); }
 	[[nodiscard]] rpl::producer<bool> simpleQuotesAndRepliesChanges() const { return _simpleQuotesAndReplies.changes(); }
 	[[nodiscard]] rpl::producer<bool> hideFastShareValue() const { return _hideFastShare.value(); }
+	[[nodiscard]] rpl::producer<bool> hideMediaValue() const { return _hideMedia.value(); }
+	[[nodiscard]] rpl::producer<bool> hideStickersValue() const { return _hideStickers.value(); }
+	[[nodiscard]] rpl::producer<bool> hideHtmlWidgetsValue() const { return _hideHtmlWidgets.value(); }
+	[[nodiscard]] rpl::producer<bool> hideCustomEmojiValue() const { return _hideCustomEmoji.value(); }
 	[[nodiscard]] rpl::producer<bool> hideFastShareChanges() const { return _hideFastShare.changes(); }
+	[[nodiscard]] rpl::producer<bool> hideMediaChanges() const { return _hideMedia.changes(); }
+	[[nodiscard]] rpl::producer<bool> hideStickersChanges() const { return _hideStickers.changes(); }
+	[[nodiscard]] rpl::producer<bool> hideHtmlWidgetsChanges() const { return _hideHtmlWidgets.changes(); }
+	[[nodiscard]] rpl::producer<bool> hideCustomEmojiChanges() const { return _hideCustomEmoji.changes(); }
+	[[nodiscard]] rpl::producer<bool> hideMarkdownContentChanges() const { return _hideMarkdownContent.changes(); }
+	[[nodiscard]] rpl::producer<bool> hideCodeHighlightingValue() const { return _hideCodeHighlighting.value(); }
 	[[nodiscard]] rpl::producer<bool> replaceBottomInfoWithIconsValue() const { return _replaceBottomInfoWithIcons.value(); }
 	[[nodiscard]] rpl::producer<bool> replaceBottomInfoWithIconsChanges() const { return _replaceBottomInfoWithIcons.changes(); }
 	[[nodiscard]] rpl::producer<QString> deletedMarkValue() const { return _deletedMark.value(); }
@@ -994,12 +1038,16 @@ private:
 	rpl::variable<bool> _saveEditedOwn = true;
 	rpl::variable<bool> _saveForBots = false;
 	std::unordered_set<int64> _shadowBanIds;
+	rpl::variable<std::vector<int64>> _saveExcludedChats;
+	rpl::variable<std::vector<int64>> _saveExcludedPeople;
 	bool _accountsVaulted = false;
 	rpl::variable<bool> _filtersEnabled = false;
 	rpl::variable<bool> _filtersEnabledInChats = false;
 	rpl::variable<bool> _hideFromBlocked = false;
 	rpl::variable<bool> _semiTransparentDeletedMessages = false;
 	rpl::variable<bool> _disableAds = true;
+	rpl::variable<bool> _smoothScroll = true;
+	rpl::variable<int> _smoothScrollDuration = 300;
 	rpl::variable<bool> _invertSwipeGestures = false;
 	rpl::variable<bool> _disableStories = false;
 	rpl::variable<bool> _disableCustomBackgrounds = false;
@@ -1036,6 +1084,17 @@ private:
 	rpl::variable<QString> _appIcon;
 	rpl::variable<bool> _simpleQuotesAndReplies = false;
 	rpl::variable<bool> _hideFastShare = false;
+	rpl::variable<bool> _hideMedia = false;
+	rpl::variable<bool> _hideStickers = false;
+	rpl::variable<bool> _hideHtmlWidgets = false;
+	rpl::variable<bool> _hideCustomEmoji = false;
+	rpl::variable<bool> _hideAvatars = false;
+	rpl::variable<bool> _hideChatWallpapers = false;
+	rpl::variable<bool> _hideAudio = false;
+	rpl::variable<bool> _hideMarkdownContent = false;
+	rpl::variable<bool> _hideMiniApps = false;
+	rpl::variable<bool> _hideInstantView = false;
+	rpl::variable<bool> _hideCodeHighlighting = false;
 	rpl::variable<bool> _replaceBottomInfoWithIcons = true;
 	rpl::variable<QString> _deletedMark = QString::fromUtf8("🧹");
 	rpl::variable<QString> _editedMark;

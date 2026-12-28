@@ -16,7 +16,7 @@
 #include <cstddef>
 #include <memory>
 
-class Painter;
+class QPainter;
 
 namespace st {
 extern const style::SettingsButton &defaultSettingsButton;
@@ -90,15 +90,14 @@ public:
 
 	// A row of a Fagram card: the card paints the background and
 	// the ripple is clipped by the shape of the segment.
-	void setCardSegment(AyuUiSettings::CardSegment segment) {
-		if (_cardSegment != segment) {
-			_cardSegment = segment;
-			update();
-		}
-	}
+	void setCardSegment(
+		AyuUiSettings::CardSegment segment,
+		const QRectF &card = QRectF(),
+		bool opaque = false);
 	[[nodiscard]] AyuUiSettings::CardSegment cardSegment() const {
 		return _cardSegment;
 	}
+	bool paintCardOver(QPainter &p, bool over, const QColor &color) const;
 
 	~RippleButton();
 
@@ -109,11 +108,14 @@ protected:
 	virtual QPoint prepareRippleStartPosition() const;
 
 private:
+	[[nodiscard]] QRectF cardRect() const;
 	void ensureRipple();
 
 	const style::RippleAnimation &_st;
 	std::unique_ptr<RippleAnimation> _ripple;
 	AyuUiSettings::CardSegment _cardSegment = AyuUiSettings::CardSegment::None;
+	QRectF _card;
+	bool _cardOpaque = false;
 	bool _forceRippled = false;
 	rpl::lifetime _forceRippledSubscription;
 
@@ -246,6 +248,7 @@ public:
 	void setIconOverride(const style::icon *iconOverride, const style::icon *iconOverOverride = nullptr);
 	void setIconColorOverride(std::optional<QColor> colorOverride);
 	void setRippleColorOverride(const style::color *colorOverride);
+	void setRippleAreaOverride(QRect area);
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
@@ -258,7 +261,10 @@ protected:
 	[[nodiscard]] float64 iconOverOpacity() const;
 
 private:
+	[[nodiscard]] QRect rippleArea() const;
+
 	const style::IconButton &_st;
+	QRect _rippleAreaOverride;
 	const style::icon *_iconOverride = nullptr;
 	const style::icon *_iconOverrideOver = nullptr;
 	const style::color *_rippleColorOverride = nullptr;
@@ -349,6 +355,7 @@ public:
 	void setToggleLocked(bool locked);
 	void setColorOverride(std::optional<QColor> textColorOverride);
 	void setPaddingOverride(style::margins padding);
+	void setAllowTextLines(int lines = 0);
 
 	[[nodiscard]] const style::SettingsButton &st() const;
 	[[nodiscard]] int fullTextWidth() const;
@@ -363,19 +370,22 @@ protected:
 
 	void paintEvent(QPaintEvent *e) override;
 
-	void paintBg(Painter &p, const QRect &rect, bool over) const;
-	void paintText(Painter &p, bool over, int outerw) const;
-	void paintToggle(Painter &p, int outerw) const;
+	void paintBg(QPainter &p, const QRect &rect, bool over) const;
+	void paintText(QPainter &p, bool over, int outerw) const;
+	void paintToggle(QPainter &p, int outerw) const;
 
 	[[nodiscard]] QRect maybeToggleRect() const;
 
 private:
 	void setText(TextWithEntities &&text);
 	[[nodiscard]] QRect toggleRect() const;
+	[[nodiscard]] int textAvailableWidth(int outerw) const;
 
 	const style::SettingsButton &_st;
 	style::margins _padding;
 	Ui::Text::String _text;
+	TextWithEntities _textSource;
+	int _allowTextLines = 1;
 	std::unique_ptr<Ui::ToggleView> _toggle;
 	std::optional<QColor> _textColorOverride;
 	Text::MarkedContext _context;

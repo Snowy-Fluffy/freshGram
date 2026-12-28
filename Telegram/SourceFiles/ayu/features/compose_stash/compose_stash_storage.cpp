@@ -9,9 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ayu/data/ayu_database.h"
 #include "ayu/data/messages_storage.h"
-#include "ayu/features/compose_stash/compose_stash.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/unixtime.h"
+#include "data/data_compose_stash.h"
 #include "data/data_peer.h"
 #include "history/history.h"
 

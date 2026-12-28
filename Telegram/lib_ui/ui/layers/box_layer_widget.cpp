@@ -69,7 +69,16 @@ void BoxLayerWidget::setLayerType(bool layerType) {
 }
 
 int BoxLayerWidget::titleHeight() const {
-	return st::boxTitleHeight;
+	return st::boxTitleHeight + _titleExtra;
+}
+
+int BoxLayerWidget::titleExtraHeight() const {
+	if (!_title) {
+		return 0;
+	}
+	const auto &style = st().title.style;
+	const auto line = style.lineHeight ? style.lineHeight : style.font->height;
+	return std::max(_title->height() - line, 0);
 }
 
 const style::Box &BoxLayerWidget::st() const {
@@ -89,6 +98,18 @@ void BoxLayerWidget::setStyle(const style::Box &st) {
 	_st = &st;
 	_roundRect.setColor(st.bg);
 	updateMaxRealHeight();
+}
+
+void BoxLayerWidget::setMinimalTopSkip(int skip) {
+	if (_minimalTopSkip == skip) {
+		return;
+	}
+	_minimalTopSkip = skip;
+	const auto was = geometry();
+	parentResized();
+	if (geometry() != was) {
+		resizeEvent(nullptr);
+	}
 }
 
 const style::Box &BoxLayerWidget::style() {
@@ -118,7 +139,7 @@ QRect BoxLayerWidget::loadingRect() const {
 }
 
 void BoxLayerWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	const auto paintTopRounded = !(_customCornersFilling & RectPart::FullTop)
@@ -153,12 +174,17 @@ void BoxLayerWidget::paintEvent(QPaintEvent *e) {
 	}
 }
 
-void BoxLayerWidget::paintAdditionalTitle(Painter &p) {
+void BoxLayerWidget::paintAdditionalTitle(QPainter &p) {
 	p.setFont(st::boxTitleAdditionalFont);
 	p.setPen(st().titleAdditionalFg);
-	p.drawTextLeft(
-		_titleLeft + (_title ? _title->width() : 0) + st::boxTitleAdditionalSkip,
-		_titleTop + st::boxTitleFont->ascent - st::boxTitleAdditionalFont->ascent,
+	Ui::DrawTextLeft(
+		p,
+		_titleLeft
+			+ (_title ? _title->width() : 0)
+			+ st::boxTitleAdditionalSkip,
+		_titleTop
+			+ st::boxTitleFont->ascent
+			- st::boxTitleAdditionalFont->ascent,
 		width(),
 		_additionalTitle.current());
 }
@@ -173,7 +199,7 @@ void BoxLayerWidget::parentResized() {
 	auto parentSize = parent->size();
 	setGeometry(
 		(parentSize.width() - width()) / 2,
-		(parentSize.height() - newHeight) / 2,
+		withMinimalTopSkip((parentSize.height() - newHeight) / 2),
 		width(),
 		newHeight);
 	update();
@@ -188,7 +214,9 @@ void BoxLayerWidget::updateMaxRealHeight() {
 		: parent
 		? parent->height()
 		: std::numeric_limits<int>::max() / 2;
-	const auto max = containerHeight - margin.top() - margin.bottom();
+	const auto max = containerHeight
+		- withMinimalTopSkip(margin.top())
+		- margin.bottom();
 	_realHeightMax = max;
 	_contentHeightMax = max - contentTop() - buttonsHeight();
 }
@@ -212,6 +240,7 @@ void BoxLayerWidget::setTitle(
 		}, _title->lifetime());
 	} else {
 		_title.destroy();
+		updateTitlePosition();
 	}
 	if (wasTitle != hasTitle()) {
 		updateSize();
@@ -309,6 +338,20 @@ void BoxLayerWidget::updateTitlePosition() {
 			width() - _titleLeft * 2 - topButtonsSkip);
 		_title->moveToLeft(_titleLeft, _titleTop);
 	}
+	const auto extra = titleExtraHeight();
+	if (_titleExtra != extra) {
+		_titleExtra = extra;
+		updateMaxRealHeight();
+		updateSize();
+		updateContentGeometry();
+		update();
+	}
+}
+
+void BoxLayerWidget::updateContentGeometry() {
+	const auto top = contentTop();
+	_content->resize(width(), height() - top - buttonsHeight());
+	_content->moveToLeft(0, top);
 }
 
 void BoxLayerWidget::setCustomCornersFilling(RectParts corners) {
@@ -423,9 +466,9 @@ void BoxLayerWidget::setDimensions(
 				|| forceCenterPosition) {
 				const auto top1 = parentHeight - bottomMargin - newGeometry.height();
 				const auto top2 = (parentHeight - newGeometry.height()) / 2;
-				const auto newTop = forceCenterPosition
+				const auto newTop = withMinimalTopSkip(forceCenterPosition
 					? std::min(top1, top2)
-					: std::max(top1, top2);
+					: std::max(top1, top2));
 				if (newTop != newGeometry.top()) {
 					move(newGeometry.left(), newTop);
 					resizeEvent(0);
@@ -440,6 +483,12 @@ void BoxLayerWidget::setDimensions(
 
 int BoxLayerWidget::countRealHeight() const {
 	return std::min(_fullHeight, _realHeightMax.current());
+}
+
+int BoxLayerWidget::withMinimalTopSkip(int top) const {
+	return (_minimalTopSkip > 0 && _layer->centerWithinOuter())
+		? std::max(top, _minimalTopSkip)
+		: top;
 }
 
 int BoxLayerWidget::countFullHeight() const {
@@ -457,10 +506,7 @@ int BoxLayerWidget::contentTop() const {
 void BoxLayerWidget::resizeEvent(QResizeEvent *e) {
 	updateButtonsPositions();
 	updateTitlePosition();
-
-	const auto top = contentTop();
-	_content->resize(width(), height() - top - buttonsHeight());
-	_content->moveToLeft(0, top);
+	updateContentGeometry();
 
 	LayerWidget::resizeEvent(e);
 }

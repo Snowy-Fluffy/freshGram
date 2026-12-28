@@ -9,100 +9,117 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_inner_widget.h"
 
 #include "ayu/features/plugins/plugins_ui.h"
-
-#include "dialogs/dialogs_three_state_icon.h"
+#include "api/api_chat_filters.h"
+#include "api/api_feed_events.h"
+#include "api/api_read_metrics.h"
+#include "apiwrap.h"
+#include "base/platform/base_platform_info.h"
+#include "base/call_delayed.h"
+#include "boxes/filters/edit_filter_box.h"
+#include "boxes/peers/edit_forum_topic_box.h"
+#include "boxes/contacts_box.h"
+#include "boxes/delete_messages_box.h"
+#include "boxes/peer_list_box.h"
+#include "core/application.h"
+#include "core/click_handler_types.h"
+#include "core/file_utilities.h"
+#include "core/shortcuts.h"
+#include "core/ui_integration.h"
+#include "data/components/sponsored_messages.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/stickers/data_stickers.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_chat_filters.h"
+#include "data/data_community.h"
+#include "data/data_document.h"
+#include "data/data_drafts.h"
+#include "data/data_folder.h"
+#include "data/data_forum.h"
+#include "data/data_forum_icons.h"
+#include "data/data_forum_topic.h"
+#include "data/data_groups.h"
+#include "data/data_histories.h"
+#include "data/data_media_types.h"
+#include "data/data_message_reactions.h"
+#include "data/data_peer_values.h"
+#include "data/data_premium_limits.h"
+#include "data/data_saved_messages.h"
+#include "data/data_saved_sublist.h"
+#include "data/data_send_action.h"
+#include "data/data_session.h"
+#include "data/data_stories.h"
+#include "data/data_user.h"
 #include "dialogs/ui/chat_search_empty.h"
 #include "dialogs/ui/chat_search_in.h"
 #include "dialogs/ui/dialogs_layout.h"
 #include "dialogs/ui/dialogs_message_view.h"
 #include "dialogs/ui/dialogs_video_userpic.h"
-#include "dialogs/dialogs_indexed_list.h"
-#include "dialogs/dialogs_row.h"
 #include "dialogs/dialogs_community_requestable_list.h"
-#include "dialogs/dialogs_widget.h"
-#include "dialogs/dialogs_search_from_controllers.h"
-#include "dialogs/dialogs_search_tags.h"
+#include "dialogs/dialogs_indexed_list.h"
+#include "dialogs/dialogs_list_views.h"
 #include "dialogs/dialogs_quick_action.h"
+#include "dialogs/dialogs_row.h"
+#include "dialogs/dialogs_search_tags.h"
+#include "dialogs/dialogs_selection.h"
+#include "dialogs/dialogs_three_state_icon.h"
+#include "dialogs/dialogs_widget.h"
+#include "history/view/media/history_view_save_document_action.h"
 #include "history/view/history_view_context_menu.h"
+#include "history/view/media/history_view_save_document_action.h"
 #include "history/view/history_view_subsection_tabs.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "core/application.h"
-#include "core/click_handler_types.h"
-#include "core/shortcuts.h"
-#include "core/ui_integration.h"
+#include "history/history_item_helpers.h"
+#include "lottie/lottie_icon.h"
+#include "main/main_session.h"
+#include "main/main_session_settings.h"
+#include "mainwindow.h"
+#include "menu/menu_mark_as_read.h"
+#include "menu/menu_sponsored.h"
+#include "settings/settings_common.h"
+#include "storage/storage_account.h"
+#include "ui/chat/chats_filter_tag.h"
+#include "ui/controls/delete_message_context_action.h"
+#include "ui/effects/ripple_animation.h"
+#include "ui/effects/skeleton_rows.h"
+#include "ui/effects/thanos_effect_session.h"
+#include "ui/text/text_options.h"
+#include "ui/text/text_utilities.h"
+#include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
-#include "ui/text/text_utilities.h"
-#include "ui/text/text_options.h"
+#include "ui/widgets/selecting_scroll.h"
+#include "ui/delayed_activation.h"
 #include "ui/dynamic_thumbnails.h"
-#include "ui/vertical_list.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
-#include "data/components/sponsored_messages.h"
-#include "data/data_drafts.h"
-#include "data/data_folder.h"
-#include "data/data_forum.h"
-#include "data/data_forum_icons.h"
-#include "data/data_session.h"
-#include "data/data_channel.h"
-#include "data/data_community.h"
-#include "data/data_forum_topic.h"
-#include "data/data_chat.h"
-#include "data/data_user.h"
-#include "data/data_peer_values.h"
-#include "data/data_histories.h"
-#include "data/data_chat_filters.h"
-#include "data/data_changes.h"
-#include "data/data_message_reactions.h"
-#include "data/data_saved_messages.h"
-#include "data/data_saved_sublist.h"
-#include "data/data_stories.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "data/stickers/data_stickers.h"
-#include "data/data_send_action.h"
-#include "base/unixtime.h"
-#include "base/options.h"
-#include "lang/lang_keys.h"
-#include "lottie/lottie_icon.h"
-#include "settings/settings_common.h"
-#include "storage/storage_account.h"
-#include "apiwrap.h"
-#include "main/main_session.h"
-#include "main/main_session_settings.h"
-#include "menu/menu_mark_as_read.h"
-#include "menu/menu_sponsored.h"
+#include "ui/unread_badge.h"
+#include "ui/unread_badge_paint.h"
+#include "ui/vertical_list.h"
 #include "window/notifications_manager.h"
 #include "window/window_controller.h"
-#include "window/window_session_controller.h"
 #include "window/window_peer_menu.h"
-#include "ui/chat/chats_filter_tag.h"
-#include "ui/effects/ripple_animation.h"
-#include "ui/effects/loading_element.h"
-#include "ui/effects/thanos_effect_session.h"
-#include "ui/widgets/multi_select.h"
-#include "ui/widgets/menu/menu_add_action_callback_factory.h"
-#include "ui/unread_badge.h"
-#include "boxes/filters/edit_filter_box.h"
-#include "boxes/peers/edit_forum_topic_box.h"
-#include "boxes/peer_list_box.h"
-#include "api/api_chat_filters.h"
-#include "base/qt/qt_common_adapters.h"
-#include "styles/style_dialogs.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h" // popupMenuExpandedSeparator
 #include "styles/style_chat_helpers.h"
+#include "styles/style_widgets.h"
 #include "styles/style_color_indices.h"
+#include "styles/style_dialogs.h"
 #include "styles/style_layers.h"
-#include "styles/style_window.h"
 #include "styles/style_media_player.h"
 #include "styles/style_menu_icons.h"
+#include "styles/style_widgets.h"
+#include "styles/style_window.h"
 
-#include <QtWidgets/QApplication>
 #include <QtCore/QMimeData>
+#include <QtWidgets/QApplication>
 #include <limits>
 #include <unordered_map>
 
@@ -261,6 +278,48 @@ constexpr auto kPreviewPostsLimit = 3;
 	Unexpected("Chat type filter in search results.");
 }
 
+[[nodiscard]] int FindSearchResult(
+		const std::vector<std::unique_ptr<FakeRow>> &results,
+		FakeRow *row) {
+	const auto i = ranges::find(
+		results,
+		row,
+		&std::unique_ptr<FakeRow>::get);
+	return (i != end(results)) ? int(i - begin(results)) : -1;
+}
+
+template <typename Predicate>
+int RemoveSearchResults(
+		std::vector<std::unique_ptr<FakeRow>> &results,
+		Predicate removing,
+		int &selected,
+		int &pressed) {
+	const auto survivorAt = [&](int index) {
+		return (base::in_range(index, 0, results.size())
+			&& !removing(results[index]))
+			? results[index].get()
+			: nullptr;
+	};
+	const auto selectedRow = survivorAt(selected);
+	const auto pressedRow = survivorAt(pressed);
+	const auto wasCount = int(results.size());
+	results.erase(ranges::remove_if(results, removing), end(results));
+	const auto removed = wasCount - int(results.size());
+	if (removed > 0) {
+		selected = FindSearchResult(results, selectedRow);
+
+		// Don't let a press on a shifted row open a different result.
+		const auto index = FindSearchResult(results, pressedRow);
+		if (index != pressed) {
+			if (index >= 0) {
+				results[index]->stopLastRipple();
+			}
+			pressed = -1;
+		}
+	}
+	return removed;
+}
+
 } // namespace
 
 struct InnerWidget::CollapsedRow {
@@ -322,7 +381,24 @@ InnerWidget::InnerWidget(
 	+ st::defaultDialogRow.photoSize
 	+ st::defaultDialogRow.padding.left())
 , _childListShown(std::move(childListShown))
-, _freezeTimer([=] { _shownList->unfreeze(); update(); }) {
+, _freezeTimer([=] {
+	if (canDragSelect() && (QApplication::mouseButtons() & Qt::LeftButton)) {
+		_freezeTimer.callOnce(kFreezeTimeout);
+	} else {
+		_shownList->unfreeze();
+		update();
+	}
+})
+, _listViews(std::make_unique<ListViews>(
+	[=] { return listViewRows(); },
+	[=](FullMsgId id, TimeId start, crl::time duration) {
+		session().api().feedEvents().add({
+			.peer = session().data().peer(id.peer),
+			.msgId = id.msg,
+			.action = Api::FeedAction::ListView,
+			.tag = { .surface = Api::EventSurface::ChatList },
+		}, start, duration);
+	})) {
 	setAttribute(Qt::WA_OpaquePaintEvent, true);
 	setAccessibleName(tr::lng_recent_chats(tr::now));
 
@@ -345,6 +421,17 @@ InnerWidget::InnerWidget(
 	) | rpl::on_next([=] {
 		_cachedRows.clear();
 		update();
+	}, lifetime());
+	Ui::SubscribeToVideoUserpicsPowerSaving(this, &_videoUserpics);
+
+	session().api().readMetrics().flushRequests(
+	) | rpl::on_next([=] {
+		_listViews->setShown(false);
+	}, lifetime());
+
+	_controller->activeChatChanges(
+	) | rpl::on_next([=] {
+		refreshListViews();
 	}, lifetime());
 
 	FreshPlugins::BadgesAnimated(
@@ -380,6 +467,19 @@ InnerWidget::InnerWidget(
 	session().data().dialogsRowReplacements(
 	) | rpl::on_next([=](Data::Session::DialogsRowReplacement r) {
 		dialogRowReplaced(r.old, r.now);
+	}, lifetime());
+
+	session().changes().realtimeHistoryUpdates(
+		Data::HistoryUpdate::Flag::IsPinned
+	) | rpl::on_next([=](const Data::HistoryUpdate &update) {
+		_removedRowSlide.block(update.history);
+		Ui::PostponeCall(this, [=] { _removedRowSlide.clearPending(); });
+	}, lifetime());
+
+	session().changes().realtimeHistoryUpdates(
+		Data::HistoryUpdate::Flag::Folder
+	) | rpl::on_next([=](const Data::HistoryUpdate &update) {
+		_removedRowSlide.start(update.history);
 	}, lifetime());
 
 	session().data().sendActionManager().animationUpdated(
@@ -420,14 +520,19 @@ InnerWidget::InnerWidget(
 
 	Ui::ScheduleThanosEffectWarmUp(&session(), lifetime());
 
+	session().settings().archiveCollapsedChanges(
+	) | rpl::on_next([=] {
+		refreshWithArchiveSlide();
+	}, lifetime());
+
+	const auto newsWindow = (_controller->windowId().type
+		== Window::SeparateType::News);
 	rpl::merge(
-		session().settings().archiveCollapsedChanges() | rpl::map_to(false),
-		session().data().chatsFilters().changed() | rpl::map_to(true),
-		session().data().chatsFilters().tagsEnabledChanges(
-		) | rpl::map_to(true)
-	) | rpl::on_next([=](bool refreshHeight) {
-		if (refreshHeight) {
-			_chatsFilterTags.clear();
+		session().data().chatsFilters().changed(),
+		session().data().chatsFilters().tagsEnabledChanges() | rpl::to_empty
+	) | rpl::on_next([=] {
+		_chatsFilterTags.clear();
+		if (!newsWindow) {
 			_shownList->updateHeights(_narrowRatio);
 		}
 		refreshWithCollapsedRows();
@@ -442,7 +547,7 @@ InnerWidget::InnerWidget(
 		using Event = Data::Session::ChatListEntryRefresh;
 		session().data().chatListEntryRefreshes(
 		) | rpl::filter([=](const Event &event) {
-			if (_waitingAllChatListEntryRefreshesForTags) {
+			if (newsWindow || _waitingAllChatListEntryRefreshesForTags) {
 				return false;
 			}
 			if (event.existenceChanged) {
@@ -487,7 +592,7 @@ InnerWidget::InnerWidget(
 						row->entry()->setColorIndexForFilterId(filterId, c);
 					}
 				}
-				if (_shownList->updateHeights(_narrowRatio)) {
+				if (!newsWindow && _shownList->updateHeights(_narrowRatio)) {
 					refresh();
 				}
 			} else {
@@ -498,7 +603,7 @@ InnerWidget::InnerWidget(
 
 	session().settings().archiveInMainMenuChanges(
 	) | rpl::on_next([=] {
-		refresh();
+		refreshWithArchiveSlide();
 	}, lifetime());
 
 	session().changes().historyUpdates(
@@ -521,17 +626,30 @@ InnerWidget::InnerWidget(
 		| UpdateFlag::IsContact
 		| UpdateFlag::FullInfo
 		| UpdateFlag::EmojiStatus
+		| UpdateFlag::BarSettings
 	) | rpl::on_next([=](const Data::PeerUpdate &update) {
 		if (update.flags
 			& (UpdateFlag::Name
 				| UpdateFlag::Photo
 				| UpdateFlag::FullInfo
-				| UpdateFlag::EmojiStatus)) {
+				| UpdateFlag::EmojiStatus
+				| UpdateFlag::BarSettings)) {
 			if (update.flags & UpdateFlag::Photo) {
 				invalidateLoadedUserpics();
 			}
 			const auto peer = update.peer;
 			const auto history = peer->owner().historyLoaded(peer);
+			if (update.flags & UpdateFlag::BarSettings) {
+				if (history) {
+					invalidateCachedRow(RowsCacheKey(history));
+				}
+				const auto sublist = _savedSublists
+					? _savedSublists->sublistLoaded(peer)
+					: nullptr;
+				if (sublist) {
+					refreshDialogRow({ sublist, FullMsgId() });
+				}
+			}
 			if (_state == WidgetState::Default) {
 				if (history) {
 					updateDialogRow({ history, FullMsgId() });
@@ -544,6 +662,20 @@ InnerWidget::InnerWidget(
 		if (update.flags & UpdateFlag::IsContact) {
 			// contactsNoChatsList could've changed.
 			Ui::PostponeCall(this, [=] { refresh(); });
+		}
+	}, lifetime());
+
+	session().changes().peerUpdates(
+		UpdateFlag::SpamMark
+	) | rpl::on_next([=](const Data::PeerUpdate &update) {
+		const auto peer = update.peer;
+		if (const auto history = peer->owner().historyLoaded(peer)) {
+			_activeSubItemsRow = nullptr;
+			invalidateCachedRow(RowsCacheKey(history));
+			updateDialogRow(
+				RowDescriptor(history, FullMsgId()),
+				QRect(),
+				UpdateRowSection::Default | UpdateRowSection::Filtered);
 		}
 	}, lifetime());
 
@@ -656,6 +788,7 @@ void InnerWidget::setNarrowRatio(float64 narrowRatio) {
 	}
 	_geometryInited = true;
 	_narrowRatio = narrowRatio;
+	refreshListViews(); // Userpics only: no post shown.
 	auto changed = _shownList->updateHeights(_narrowRatio);
 	if (communityModeShown()) {
 		const auto recount = [&](CommunityRowsView &view) {
@@ -721,6 +854,50 @@ int InnerWidget::skipTopHeight() const {
 		: 0;
 }
 
+int InnerWidget::archiveBandHeight() const {
+	if (_shownList->empty() || !_shownList->begin()->get()->folder()) {
+		return 0;
+	}
+	return int(_collapsedRows.size()) * st::dialogsImportantBarHeight
+		+ (_skipTopDialog ? 0 : _shownList->begin()->get()->height());
+}
+
+void InnerWidget::refreshWithArchiveSlide() {
+	_archiveSlide.stop();
+	const auto slideAllowed = [&](int band) {
+		return (_state == WidgetState::Default)
+			&& !communityModeShown()
+			&& isVisible()
+			&& (_visibleTop < band);
+	};
+	const auto archive = _shownList->empty()
+		? nullptr
+		: _shownList->begin()->get()->folder();
+	const auto grab = [&](int height) {
+		return GrabArchiveBand(
+			this,
+			height,
+			!_collapsedRows.empty(),
+			*_st,
+			archive ? archive->chatListName() : QString());
+	};
+	const auto from = archiveBandHeight();
+	auto was = slideAllowed(from) ? grab(from) : ArchiveBand();
+	refreshWithCollapsedRows();
+	const auto to = archiveBandHeight();
+	if (from != to && (!was.image.isNull() || slideAllowed(to))) {
+		auto now = (from && to && !was.image.isNull())
+			? grab(to)
+			: ArchiveBand();
+		_archiveSlide.start(
+			from,
+			to,
+			std::move(was),
+			std::move(now),
+			_controller->window().layerShownValue());
+	}
+}
+
 int InnerWidget::collapsedRowsOffset() const {
 	return 0;
 }
@@ -754,6 +931,27 @@ int InnerWidget::shownHeight(int till) const {
 		: _shownList->height();
 }
 
+bool InnerWidget::hasCustomHeightRows(int top, int bottom) const {
+	const auto offset = dialogsOffset();
+	const auto &list = _shownList->all();
+	for (auto i = list.findByY(top - offset); i != list.cend(); ++i) {
+		const auto row = (*i).get();
+		if (row->top() >= bottom - offset) {
+			break;
+		} else if (row->height() != st::defaultDialogRow.height) {
+			return true;
+		}
+	}
+	return false;
+}
+
+int InnerWidget::pinnedRowsBottom() const {
+	const auto count = PinnedDialogsCount(_filterId, _shownList);
+	return count
+		? dialogsOffset() + shownHeight(fixedOnTopCount() + count)
+		: 0;
+}
+
 int InnerWidget::pinnedOffset() const {
 	return dialogsOffset() + shownHeight(fixedOnTopCount());
 }
@@ -767,7 +965,7 @@ int InnerWidget::filteredOffset() const {
 }
 
 int InnerWidget::filteredIndex(int y) const {
-	return ranges::lower_bound(
+	return ranges::upper_bound(
 		_filterResults,
 		y,
 		ranges::less(),
@@ -818,7 +1016,7 @@ int InnerWidget::previewOffset() const {
 int InnerWidget::searchedOffset() const {
 	auto result = previewOffset();
 	if (!_previewResults.empty()) {
-		result += (_previewResults.size() * st::dialogsRowHeight)
+		result += (_previewResults.size() * _st->height)
 			+ st::searchedBarHeight;
 	}
 	return result;
@@ -1052,10 +1250,8 @@ void InnerWidget::showSavedSublists() {
 }
 
 void InnerWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
-	p.setInactive(
-		_controller->isGifPausedAtLeastFor(Window::GifPauseReason::Any));
 	if (!_savedSublists && _controller->contentOverlapped(this, e)) {
 		return;
 	}
@@ -1249,8 +1445,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					if (view) {
 						view->resetLastPaintGeometry();
 					}
-					auto q = Painter(&image);
-					q.setInactive(p.inactive());
+					auto q = QPainter(&image);
 					Ui::RowPainter::Paint(q, row, nullptr, context);
 					auto cached = CachedRow();
 					cached.badge = badge.emojiStatusRect();
@@ -1279,9 +1474,15 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		if (communityModeShown()) {
 			p.save();
 		}
+		const auto archiveShift = _archiveSlide.shift();
+		const auto archiveBandTransform = p.transform();
+		if (archiveShift) {
+			p.translate(0, archiveShift);
+			dialogsClip.translate(0, -archiveShift);
+		}
 		const auto collapsedSkip = collapsedRowsOffset();
 		p.translate(0, collapsedSkip);
-		paintCollapsedRows(p, r.translated(0, -collapsedSkip));
+		paintCollapsedRows(p, dialogsClip.translated(0, -collapsedSkip));
 
 		if (communityModeShown() && !_shownList->empty()) {
 			p.translate(0, st::searchedBarHeight);
@@ -1313,6 +1514,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 				});
 			}
 			const auto skippedTop = skipTopHeight();
+			const auto checks = _selection && _selection->visible();
 			const auto paintDialog = [&](not_null<Row*> row) {
 				const auto pinned = row->index() - promoted;
 				const auto count = _pinnedRows.size();
@@ -1324,12 +1526,25 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					p.translate(xadd, yadd);
 				}
 				paintRow(row, (row->key() == selected), true);
+				if (checks) {
+					_selection->paint(p, row->history(), fullWidth);
+				}
 				if (xadd || yadd) {
 					p.translate(-xadd, -yadd);
 				}
 			};
 
-			auto i = list.findByY(dialogsClip.top() - skip);
+			const auto removedHeight = reorderingPinned
+				? 0
+				: _removedRowSlide.height(_shownList);
+			const auto removedTop = _removedRowSlide.top();
+			auto removedPainted = !removedHeight;
+			const auto paintRemoved = [&] {
+				_removedRowSlide.paint(p, fullWidth);
+				p.translate(0, removedHeight);
+				removedPainted = true;
+			};
+			auto i = list.findByY(dialogsClip.top() - skip - removedHeight);
 			if (_skipTopDialog && i != list.cend() && !(*i)->index()) {
 				++i;
 			}
@@ -1348,6 +1563,8 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					auto row = (*i);
 					if (top >= dialogsClip.top() - skip + dialogsClip.height()) {
 						break;
+					} else if (!removedPainted && top >= removedTop) {
+						paintRemoved();
 					}
 
 					// Skip currently dragged chat to paint it above others after.
@@ -1357,6 +1574,12 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 
 					p.translate(0, row->height());
 					top += row->height();
+				}
+
+				if (!removedPainted
+					&& i == list.cend()
+					&& top == removedTop) {
+					paintRemoved();
 				}
 
 				// Paint the dragged chat above all others.
@@ -1369,19 +1592,34 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		} else {
 			p.fillRect(dialogsClip, currentBg());
 		}
+		if (archiveShift) {
+			const auto transform = p.transform();
+			p.setTransform(archiveBandTransform);
+			_archiveSlide.paintBand(p);
+			p.setTransform(transform);
+		}
 		if (communityModeShown()) {
 			p.restore();
-			const auto paintBar = [&](const QString &text) {
+			const auto paintBar = [&](
+					const QString &text,
+					const style::icon &icon) {
 				p.fillRect(
 					0,
 					0,
 					fullWidth,
 					st::searchedBarHeight,
 					currentBg());
+				if (context.narrow) {
+					icon.paintInCenter(
+						p,
+						QRect(0, 0, fullWidth, st::searchedBarHeight));
+					return;
+				}
 				const auto &font = st::defaultSubsectionTitle.style.font;
 				p.setFont(font);
 				p.setPen(st::windowActiveTextFg);
-				p.drawTextLeft(
+				Ui::DrawTextLeft(
+					p,
 					st::searchedBarPosition.x(),
 					st::searchedBarPosition.y(),
 					fullWidth,
@@ -1393,13 +1631,14 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					int sectionTop,
 					const CommunityRowsView &view,
 					const QString &text,
+					const style::icon &icon,
 					int flatBase) {
 				if (view.empty()) {
 					return;
 				}
 				p.save();
 				p.translate(0, sectionTop);
-				paintBar(text);
+				paintBar(text, icon);
 				const auto rowsTop = st::searchedBarHeight;
 				p.translate(0, rowsTop);
 				const auto localClip = r.translated(
@@ -1421,19 +1660,24 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			if (!_shownList->empty()) {
 				p.save();
 				p.translate(0, dialogsOffset() - st::searchedBarHeight);
-				paintBar(tr::lng_community_chats_joined(tr::now));
+				paintBar(
+					tr::lng_community_chats_joined(tr::now),
+					st::dialogsCommunityJoinedIcon);
 				p.restore();
 			}
 			paintSection(
 				communityViewableTop(),
 				_communityViewable,
 				tr::lng_community_chats_viewable(tr::now),
+				st::dialogsCommunityViewableIcon,
 				0);
 			if (_communityRequestableList
 				&& (_communityRequestableCount > 0)) {
 				p.save();
 				p.translate(0, communityRequestableTop());
-				paintBar(tr::lng_community_chats_requestable(tr::now));
+				paintBar(
+					tr::lng_community_chats_requestable(tr::now),
+					st::dialogsCommunityRequestableIcon);
 				p.restore();
 			}
 			p.translate(0, communitySectionsBottom());
@@ -1513,7 +1757,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			auto skip = filteredOffset();
 			auto from = filteredIndex(r.y() - skip);
 			auto to = std::min(
-				filteredIndex(r.y() + r.height() - skip) + 1,
+				filteredIndex(r.bottom() - skip) + 1,
 				int(_filterResults.size()));
 			const auto height = filteredHeight(from);
 			p.translate(0, height);
@@ -1531,7 +1775,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, st::searchedBarBg);
 			p.setFont(st::searchedBarFont);
 			p.setPen(st::searchedBarFg);
-			p.drawTextLeft(st::searchedBarPosition.x(), st::searchedBarPosition.y(), width(), tr::ayu_SearchByIDResults(tr::now));
+			Ui::DrawTextLeft(p, st::searchedBarPosition.x(), st::searchedBarPosition.y(), width(), tr::ayu_SearchByIDResults(tr::now));
 			p.translate(0, st::searchedBarHeight);
 
 			auto skip = idSearchOffset();
@@ -1575,7 +1819,12 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, st::searchedBarBg);
 			p.setFont(st::searchedBarFont);
 			p.setPen(st::searchedBarFg);
-			p.drawTextLeft(st::searchedBarPosition.x(), st::searchedBarPosition.y(), width(), tr::lng_search_global_results(tr::now));
+			Ui::DrawTextLeft(
+				p,
+				st::searchedBarPosition.x(),
+				st::searchedBarPosition.y(),
+				width(),
+				tr::lng_search_global_results(tr::now));
 			p.translate(0, st::searchedBarHeight);
 
 			auto skip = peerSearchOffset();
@@ -1642,7 +1891,12 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 				p.fillRect(0, 0, fullWidth, st::searchedBarHeight, st::searchedBarBg);
 				p.setFont(st::searchedBarFont);
 				p.setPen(st::searchedBarFg);
-				p.drawTextLeft(st::searchedBarPosition.x(), st::searchedBarPosition.y(), width(), text);
+				Ui::DrawTextLeft(
+					p,
+					st::searchedBarPosition.x(),
+					st::searchedBarPosition.y(),
+					width(),
+					text);
 				p.translate(0, st::searchedBarHeight);
 			}
 			return;
@@ -1652,7 +1906,12 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, st::searchedBarBg);
 			p.setFont(st::searchedBarFont);
 			p.setPen(st::searchedBarFg);
-			p.drawTextLeft(st::searchedBarPosition.x(), st::searchedBarPosition.y(), width(), text);
+			Ui::DrawTextLeft(
+				p,
+				st::searchedBarPosition.x(),
+				st::searchedBarPosition.y(),
+				width(),
+				text);
 			const auto moreFont = (_selectedMorePosts || _pressedMorePosts)
 				? st::searchedBarFont->underline()
 				: st::searchedBarFont;
@@ -1662,7 +1921,8 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					_morePostsWidth = moreFont->width(text);
 				}
 				p.setFont(moreFont);
-				p.drawTextLeft(
+				Ui::DrawTextLeft(
+					p,
 					width() - st::searchedBarPosition.x() - _morePostsWidth,
 					st::searchedBarPosition.y(),
 					width(),
@@ -1717,6 +1977,9 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		if (!_searchResults.empty()) {
 			const auto text = showUnreadInSearchResults
 				? u"Search results"_q
+				: _searchResultsOnlyTitle
+				? _searchResultsOnlyTitle(
+					_searchedMigratedCount + _searchedCount)
 				: (_searchState.tab == ChatSearchTab::PublicPosts && !_searchIn)
 				? (_searchState.query.isEmpty()
 					? tr::lng_posts_subtitle_empty(tr::now)
@@ -1731,7 +1994,12 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, st::searchedBarBg);
 			p.setFont(st::searchedBarFont);
 			p.setPen(st::searchedBarFg);
-			p.drawTextLeft(st::searchedBarPosition.x(), st::searchedBarPosition.y(), width(), text);
+			Ui::DrawTextLeft(
+				p,
+				st::searchedBarPosition.x(),
+				st::searchedBarPosition.y(),
+				width(),
+				text);
 			const auto filterOver = _selectedChatTypeFilter
 				|| _pressedChatTypeFilter;
 			const auto filterFont = filterOver
@@ -1746,7 +2014,8 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					_chatTypeFilterWidth = filterFont->width(text);
 				}
 				p.setFont(filterFont);
-				p.drawTextLeft(
+				Ui::DrawTextLeft(
+					p,
 					(width()
 						- st::searchedBarPosition.x()
 						- _chatTypeFilterWidth),
@@ -1827,7 +2096,7 @@ void InnerWidget::fillRightButton(
 	button.activeBg = generateBg(st.button.textFg);
 }
 
-[[nodiscard]] RightButton *InnerWidget::maybeCacheRightButton(Row *row) {
+RightButton *InnerWidget::maybeCacheRightButton(Row *row) {
 	if (const auto user = MaybeBotWithApp(row)) {
 		const auto it = _rightButtons.find(user->id);
 		if (it == _rightButtons.end()) {
@@ -1878,7 +2147,7 @@ Ui::VideoUserpic *InnerWidget::validateVideoUserpic(
 	)).first->second.get();
 }
 
-void InnerWidget::paintCollapsedRows(Painter &p, QRect clip) const {
+void InnerWidget::paintCollapsedRows(QPainter &p, QRect clip) const {
 	auto index = 0;
 	const auto rowHeight = st::dialogsImportantBarHeight;
 	for (const auto &row : _collapsedRows) {
@@ -1898,7 +2167,7 @@ void InnerWidget::paintCollapsedRows(Painter &p, QRect clip) const {
 }
 
 void InnerWidget::paintCollapsedRow(
-		Painter &p,
+		QPainter &p,
 		not_null<const CollapsedRow*> row,
 		bool selected) const {
 	Expects(row->folder != nullptr);
@@ -1946,7 +2215,7 @@ bool InnerWidget::isSearchResultActive(
 }
 
 void InnerWidget::paintPeerSearchResult(
-		Painter &p,
+		QPainter &p,
 		not_null<const PeerSearchResult*> result,
 		const Ui::PaintContext &context) {
 	QRect fullRect(0, 0, context.width, st::dialogsRowHeight);
@@ -2076,7 +2345,14 @@ void InnerWidget::paintPeerSearchResult(
 	}
 
 	p.setPen(context.active ? st::dialogsTextFgActive : st::dialogsNameFg);
-	result->name.drawElided(p, rectForName.left(), rectForName.top(), rectForName.width());
+	result->name.draw(
+		p,
+		{
+			.position = rectForName.topLeft(),
+			.availableWidth = rectForName.width(),
+			.paused = context.paused,
+			.elisionLines = 1,
+		});
 }
 
 QBrush InnerWidget::currentBg() const {
@@ -2087,7 +2363,7 @@ QBrush InnerWidget::currentBg() const {
 }
 
 void InnerWidget::paintSearchTags(
-		Painter &p,
+		QPainter &p,
 		const Ui::PaintContext &context) const {
 	Expects(_searchTags != nullptr);
 
@@ -2099,7 +2375,10 @@ void InnerWidget::paintSearchTags(
 }
 
 void InnerWidget::showPeerMenu() {
-	if (!_selected) {
+	if (selecting()) {
+		_selection->showMenu();
+		return;
+	} else if (!_selected) {
 		return;
 	}
 	const auto &padding = st::defaultDialogRow.padding;
@@ -2138,30 +2417,44 @@ void InnerWidget::mouseMoveEvent(QMouseEvent *e) {
 	}
 
 	if (_pressed && (e->buttons() & Qt::LeftButton)) {
-		const auto local = e->pos();
-		const auto outside = _dragging ? false : true;
-		const auto delta = local - _dragStart;
+		if (_qdragging) {
+			return;
+		}
+		const auto delta = e->pos() - _dragStart;
+		const auto dx = std::abs(delta.x());
+		const auto dy = std::abs(delta.y());
+		const auto horizontal = dx
+			>= style::ConvertScale(kStartDragToFilterThresholdX);
 		const auto thresholdY = _pressed->entry()->isPinnedDialog(_filterId)
 			? kStartDragToFilterThresholdY
 			: kStartDragToFilterThresholdX;
-		const auto distanceExceeded = std::abs(delta.x())
-				>= style::ConvertScale(kStartDragToFilterThresholdX)
-			|| std::abs(delta.y()) >= style::ConvertScale(thresholdY);
-
-		if (!_qdragging && outside && distanceExceeded) {
-			if (_pressed->history()) {
-				unfreezeShownList(true);
-				_dragging = _pressed;
-				_qdragging = _pressed;
-				InvokeQueued(this, [=] { performDrag(); });
+		const auto start = _selectionPress
+			? (horizontal
+				&& dx > dy
+				&& canDragSelect()
+				&& !_selection->dragging()
+				&& _selection->contains(_pressed->history())
+				&& (session().data().chatsFilters().has()
+					|| _selection->canDragToField()))
+			: (horizontal || dy >= style::ConvertScale(thresholdY));
+		if (start && !_dragging && _pressed->history()) {
+			unfreezeShownList(true);
+			if (!_pressed) {
 				return;
 			}
-		} else if (!outside && _qdragging) {
-			_qdragging = nullptr;
+			if (!_selectionPress) {
+				_dragging = _pressed;
+			}
+			_qdragging = true;
+			InvokeQueued(this, [=] { performDrag(); });
+			return;
 		}
 	}
 
 	selectByMouse(globalPosition);
+	if (canDragSelect() && (e->buttons() & Qt::LeftButton)) {
+		updateDragSelection(globalPosition);
+	}
 	if (_chatPreviewScheduled && !isUserpicPress()) {
 		cancelChatPreview();
 	}
@@ -2181,31 +2474,42 @@ void InnerWidget::unfreezeShownList(bool updateIfWasFrozen) {
 }
 
 void InnerWidget::performDrag() {
-	if (!_qdragging || !session().data().chatsFilters().has()) {
+	if (!_qdragging || !_pressed) {
 		return;
 	}
-	const auto history = _qdragging->history();
-	if (!history) {
+	const auto history = _pressed->history();
+	if (!history
+		|| (!_selectionPress && !session().data().chatsFilters().has())
+		|| (_selectionPress && !_selection->contains(history))) {
+		_qdragging = false;
 		return;
 	}
 
 	auto mimeData = std::make_unique<QMimeData>();
-	auto byteArray = [&] {
-		auto data = QByteArray();
-		auto stream = QDataStream(&data, QIODevice::WriteOnly);
-		stream << history->peer->id.value;
-		stream << history->session().isTestMode();
-		return data;
-	}();
-	mimeData->setData(
-		u"application/x-telegram-dialog"_q,
-		std::move(byteArray));
-
-	if (const auto u = history->peer->username(); !u.isEmpty()) {
-		mimeData->setText(history->peer->session().createInternalLinkFull(u));
+	if (_selectionPress) {
+		_selection->prepareDrag(_shownList, mimeData.get());
+		if (mimeData->formats().isEmpty()) {
+			_qdragging = false;
+			return;
+		}
+	} else {
+		auto byteArray = [&] {
+			auto data = QByteArray();
+			auto stream = QDataStream(&data, QIODevice::WriteOnly);
+			stream << history->peer->id.value;
+			stream << history->session().isTestMode();
+			return data;
+		}();
 		mimeData->setData(
-			u"application/x-telegram-input-field"_q,
-			('@' + u).toUtf8());
+			u"application/x-telegram-dialog"_q,
+			std::move(byteArray));
+
+		if (const auto u = history->peer->username(); !u.isEmpty()) {
+			mimeData->setText(session().createInternalLinkFull(u));
+			mimeData->setData(
+				u"application/x-telegram-input-field"_q,
+				('@' + u).toUtf8());
+		}
 	}
 
 	const auto &st = st::defaultDialogRow;
@@ -2213,10 +2517,20 @@ void InnerWidget::performDrag() {
 	pixmap.setDevicePixelRatio(style::DevicePixelRatio());
 	pixmap.fill(Qt::transparent);
 	if (const auto draw = PaintUserpicCallback(history->peer, true)) {
-		auto p = Painter(&pixmap);
+		auto p = QPainter(&pixmap);
 		p.setOpacity(0.7);
 		const auto pos = (st.height - st.photoSize) / 2;
 		draw(p, pos, pos, st.height, st.photoSize);
+		if (_selectionPress) {
+			const auto badge = Ui::UnreadBadgeStyle();
+			p.setOpacity(1.);
+			Ui::PaintUnreadBadge(
+				p,
+				QString::number(_selection->count()),
+				st.height - pos,
+				st.height - pos - badge.size,
+				badge);
+		}
 	}
 
 	Ui::Animations::Manager::SetScheduleWithInvokeQueued(true);
@@ -2228,7 +2542,7 @@ void InnerWidget::performDrag() {
 		[=, weak = base::make_weak(this)] {
 			Ui::Animations::Manager::SetScheduleWithInvokeQueued(false);
 			if (weak) {
-				_qdragging = nullptr;
+				_selectionPress = false;
 				clearPressed();
 				finishReorderOnRelease();
 				selectByMouse(QCursor::pos());
@@ -2556,10 +2870,86 @@ void InnerWidget::processGlobalForceClick(QPoint globalPosition) {
 	}
 }
 
+void InnerWidget::setupSelection(
+		not_null<Ui::RpWidget*> parent,
+		not_null<Ui::RpWidget*> header,
+		Fn<void()> modeChanged) {
+	_selection = std::make_unique<Selection>(
+		this,
+		_controller,
+		parent,
+		header,
+		[=](History *history) {
+			if (!history) {
+				update(0, _visibleTop, width(), _visibleBottom - _visibleTop);
+				return true;
+			}
+			if (const auto row = _shownList->getRow(history)) {
+				const auto top = defaultRowTop(row);
+				if (top < _visibleBottom
+					&& top + row->height() > _visibleTop) {
+					if (_archiveSlide.shift()
+						|| _removedRowSlide.height(_shownList)
+						|| _pinnedShiftAnimation.animating()) {
+						const auto height = _visibleBottom - _visibleTop;
+						update(0, _visibleTop, width(), height);
+					} else {
+						update(Selection::CheckRect().translated(0, top));
+					}
+					return true;
+				}
+			}
+			return false;
+		},
+		std::move(modeChanged));
+	const auto scrollBy = [=](int delta) {
+		if (canDragSelect()) {
+			_mustScrollTo.fire({ std::max(_visibleTop + delta, 0), -1 });
+		}
+	};
+	const auto scrollDelta = [=](QPoint global) {
+		return canDragSelect()
+			? Ui::SelectingScrollDelta(
+				QRect(0, _visibleTop, width(), _visibleBottom - _visibleTop),
+				mapFromGlobal(global).y())
+			: 0;
+	};
+	Ui::SetupSelectingScroll(this, scrollBy, scrollDelta);
+}
+
+bool InnerWidget::selecting() const {
+	return _selection && _selection->active();
+}
+
+bool InnerWidget::canSelectChat(History *history) const {
+	return _selection
+		&& !_openedCommunity
+		&& _state == WidgetState::Default
+		&& Selection::CanSelect(history);
+}
+
+void InnerWidget::clearChatSelection() {
+	if (selecting()) {
+		_selection->clear();
+		clearPressed();
+	}
+}
+
 void InnerWidget::mousePressEvent(QMouseEvent *e) {
+	if (activeMiddleQuickAction()) {
+		clearPressed();
+	}
 	selectByMouse(e->globalPos());
 
-	if (e->button() == Qt::LeftButton && _selected && !_selectedTopicJump) {
+	_selectionPress = selecting()
+		|| ((e->modifiers() & Qt::ShiftModifier)
+			&& e->button() == Qt::LeftButton
+			&& _selected
+			&& canSelectChat(_selected->history()));
+	if (_selectionPress && e->button() != Qt::LeftButton) {
+		return;
+	}
+	if (!_selectionPress && e->button() == Qt::LeftButton && _selected && !_selectedTopicJump) {
 		const auto entry = _selected->entry();
 		const auto peer = entry->asHistory()
 			? entry->asHistory()->peer.get()
@@ -2600,9 +2990,9 @@ void InnerWidget::mousePressEvent(QMouseEvent *e) {
 	_pressedChatTypeFilter = _selectedChatTypeFilter;
 
 	const auto alt = (e->modifiers() & Qt::AltModifier);
-	if (alt && showChatPreview()) {
+	if (!_selectionPress && alt && showChatPreview()) {
 		return;
-	} else if (!alt && isUserpicPress()) {
+	} else if (!_selectionPress && !alt && isUserpicPress()) {
 		scheduleChatPreview(e->globalPos());
 	}
 
@@ -2724,6 +3114,8 @@ void InnerWidget::mousePressEvent(QMouseEvent *e) {
 	}
 	ClickHandler::pressed();
 	if (anim::Disabled()
+		&& !canDragSelect()
+		&& !activeMiddleQuickAction()
 		&& !_chatPreviewScheduled
 		&& (!_pressed || !_pressed->entry()->isPinnedDialog(_filterId))) {
 		mousePressReleased(e->globalPos(), e->button(), e->modifiers());
@@ -2783,10 +3175,9 @@ bool InnerWidget::addQuickActionRipple(
 		return false;
 	}
 	const auto key = history->peer->id.value;
-	const auto context = ensureQuickAction(key);
-	if (context->data) {
-		return false;
-	}
+	const auto context = ensureQuickAction(
+		key,
+		Ui::QuickActionTrigger::MiddleButton);
 
 	auto name = ResolveQuickDialogLottieIconName(type);
 	const auto rowHeight = row->height();
@@ -2795,7 +3186,18 @@ bool InnerWidget::addQuickActionRipple(
 		.sizeOverride = Size(st::dialogsQuickActionSize),
 	});
 	context->action = action;
-	context->icon->jumpTo(context->icon->framesCount() - 1, [=] {
+	context->label = type;
+	const auto frame = context->icon->framesCount() - 1;
+	if (anim::Disabled()) {
+		context->staticFeedback = true;
+		context->icon->jumpTo(frame, std::move(updateCallback));
+		updateQuickActionRow(key);
+		return true;
+	}
+	auto ready = [=] {
+		if (_activeQuickAction.get() != context) {
+			return;
+		}
 		const auto size = QSize(
 			st::dialogsQuickActionRippleSize,
 			rowHeight);
@@ -2819,16 +3221,16 @@ bool InnerWidget::addQuickActionRipple(
 							p,
 							Rect(size),
 							context->icon.get(),
-							ResolveQuickDialogLabel(
-								history,
-								action,
-								_filterId));
+							type);
 					}),
 				std::move(updateCallback));
 		}
 		context->ripple->add(QPoint(size.width() / 2, size.height() / 2));
 		context->rippleFg->add(QPoint(size.width() / 2, size.height() / 2));
-	});
+	};
+	context->icon->jumpTo(
+		frame,
+		crl::guard(this, std::move(ready)));
 
 	return true;
 }
@@ -2846,6 +3248,7 @@ const std::vector<Key> &InnerWidget::pinnedChatsOrder() const {
 
 void InnerWidget::checkReorderPinnedStart(QPoint localPosition) {
 	if (!_pressed
+		|| _selectionPress
 		|| _dragging
 		|| (_state != WidgetState::Default)
 		|| _pressedRightButtonData) {
@@ -2930,7 +3333,7 @@ void InnerWidget::finishReorderPinned() {
 		savePinnedOrder();
 		_dragging = nullptr;
 		_touchDragStartGlobal = {};
-		_qdragging = nullptr;
+		_qdragging = false;
 	}
 
 	_draggingIndex = -1;
@@ -3140,7 +3543,13 @@ void InnerWidget::mousePressReleased(
 	if (_chatPreviewScheduled) {
 		_controller->cancelScheduledPreview();
 	}
+	if (button == Qt::LeftButton && canDragSelect()) {
+		updateDragSelection(globalPosition);
+	}
+	const auto draggedSelection = _qdragging
+		|| (_selection && _selection->dragging());
 	const auto pressButton = base::take(_pressButton);
+	const auto selectionPress = base::take(_selectionPress);
 
 	const auto wasDragging = finishReorderOnRelease();
 
@@ -3151,6 +3560,17 @@ void InnerWidget::mousePressReleased(
 	const auto pressedTopicJump = _pressedTopicJump;
 	const auto pressedRightButton = _pressedRightButton;
 	auto pressed = _pressed;
+	const auto quick = activeMiddleQuickAction();
+	const auto quickHistory = (quick
+		&& pressButton == Qt::MiddleButton
+		&& button == Qt::MiddleButton
+		&& pressed
+		&& pressed == _selected)
+		? pressed->history()
+		: nullptr;
+	const auto quickAction = quickHistory
+		? quick->action
+		: Ui::QuickDialogAction::Disabled;
 	clearPressed();
 	auto hashtagPressed = _hashtagPressed;
 	setHashtagPressed(-1);
@@ -3178,31 +3598,22 @@ void InnerWidget::mousePressReleased(
 	if (_pressedRightButtonData && _pressedRightButtonData->ripple) {
 		_pressedRightButtonData->ripple->lastStop();
 	}
-	if ((pressButton == Qt::MiddleButton)
-		&& _activeQuickAction
-		&& pressed
-		&& !_activeQuickAction->data) {
-		if (const auto history = pressed->history()) {
-			const auto raw = _activeQuickAction.get();
-			if (raw->ripple) {
-				raw->ripple->lastStop();
-			}
-			if (raw->rippleFg) {
-				raw->rippleFg->lastStop();
-			}
-
-			if (pressed == _selected) {
-				PerformQuickDialogAction(
-					_controller,
-					history->peer,
-					raw->action,
-					_filterId);
-			}
-			deactivateQuickAction();
-		}
+	if (quickHistory) {
+		PerformQuickDialogAction(
+			_controller,
+			quickHistory->peer,
+			quickAction,
+			_filterId);
 	}
 	updateSelectedRow();
-	if (!wasDragging && button == Qt::LeftButton) {
+	if (selectionPress) {
+		if (!draggedSelection
+			&& button == Qt::LeftButton
+			&& pressed
+			&& pressed == _selected) {
+			_selection->toggle(_shownList, pressed->history(), modifiers);
+		}
+	} else if (!wasDragging && button == Qt::LeftButton) {
 		if ((collapsedPressed >= 0 && collapsedPressed == _collapsedSelected)
 			|| (pressed
 				&& pressed == _selected
@@ -3289,7 +3700,7 @@ void InnerWidget::setPressed(
 					}
 				}
 			}
-			const auto history = pressedTopicJump
+			const auto history = (pressed && pressedTopicJump)
 				? pressed->history()
 				: nullptr;
 			const auto item = history ? history->chatListMessage() : nullptr;
@@ -3302,6 +3713,13 @@ void InnerWidget::setPressed(
 }
 
 void InnerWidget::clearPressed() {
+	_qdragging = false;
+	if (_selection) {
+		_selection->finishDrag();
+	}
+	if (activeMiddleQuickAction()) {
+		deactivateQuickAction();
+	}
 	setPressed(nullptr, false, false);
 }
 
@@ -3422,9 +3840,41 @@ void InnerWidget::moveSearchIn() {
 	_searchIn->moveToLeft(0, searchInChatOffset());
 }
 
+void InnerWidget::prepareRemovedRowSlide(not_null<Row*> row) {
+	const auto top = dialogsOffset() + row->top();
+	if (_state != WidgetState::Default
+		|| communityModeShown()
+		|| _dragging
+		|| _aboveIndex >= 0
+		|| !isVisible()
+		|| _shownList->getRow(row->key()) != row
+		|| (_skipTopDialog && !row->index())
+		|| top >= _visibleBottom
+		|| top + row->height() <= _visibleTop) {
+		return;
+	}
+	_removedRowSlide.prepare(
+		row->entry(),
+		_shownList,
+		row->top(),
+		Ui::GrabWidgetToImage(
+			this,
+			QRect(0, top, width(), row->height()),
+			st::dialogsBg->c));
+	Ui::PostponeCall(this, [=] { _removedRowSlide.clearPending(); });
+}
+
 void InnerWidget::dialogRowReplaced(
 		Row *oldRow,
 		Row *newRow) {
+	if (oldRow && !newRow) {
+		prepareRemovedRowSlide(oldRow);
+		if (_selection
+			&& _selection->visible()
+			&& _shownList->getRow(oldRow->key()) == oldRow) {
+			_selection->remove(oldRow->history());
+		}
+	}
 	if (oldRow) {
 		invalidateCachedRow(RowsCacheKey(oldRow->entry()));
 	}
@@ -3436,22 +3886,13 @@ void InnerWidget::dialogRowReplaced(
 	}
 	auto found = false;
 	if (_state == WidgetState::Filtered) {
-		auto top = 0;
-		for (auto i = _filterResults.begin(); i != _filterResults.end();) {
-			if (i->row == oldRow) { // this row is shown in filtered and maybe is in contacts!
-				found = true;
-				top = i->top;
-				if (!newRow) {
-					i = _filterResults.erase(i);
-					continue;
-				}
-				i->row = newRow;
-			}
-			if (found) {
-				i->top = top;
-				top += i->row->height();
-			}
-			++i;
+		const auto i = ranges::find(
+			_filterResults,
+			oldRow,
+			[](const FilterResult &result) { return result.row.get(); });
+		if (i != end(_filterResults)) {
+			found = true;
+			replaceFilterResult(i, newRow);
 		}
 	}
 	if (_selected == oldRow) {
@@ -3473,6 +3914,31 @@ void InnerWidget::dialogRowReplaced(
 	}
 	if (found) {
 		refresh();
+	}
+}
+
+void InnerWidget::replaceFilterResult(
+		std::vector<FilterResult>::iterator first,
+		Row *newRow) {
+	const auto oldRow = first->row;
+	auto top = first->top;
+	for (auto i = first; i != end(_filterResults);) {
+		if (i->row == oldRow) { // this row is shown in filtered and maybe is in contacts!
+			if (!newRow) {
+				if (i - begin(_filterResults) <= _filteredPressed) {
+					setFilteredPressed(-1, false, false);
+				}
+				i = _filterResults.erase(i);
+				continue;
+			}
+			i->row = newRow;
+		}
+		i->top = top;
+		top += i->row->height();
+		++i;
+	}
+	if (_filteredSelected >= int(_filterResults.size())) {
+		_filteredSelected = -1;
 	}
 }
 
@@ -3500,6 +3966,9 @@ void InnerWidget::handleChatListEntryRefreshes() {
 			return !info || !info->collapsedInDialogs();
 		}
 	}) | rpl::on_next([=](const Event &event) {
+		if (event.moved.from != event.moved.to) {
+			_listViews->moved();
+		}
 		const auto offset = dialogsOffset();
 		const auto from = offset + event.moved.from;
 		const auto to = offset + event.moved.to;
@@ -3530,8 +3999,8 @@ void InnerWidget::handleChatListEntryRefreshes() {
 
 		if (event.existenceChanged) {
 			if (!entry->inChatList()) {
-				if (key == _menuRow.key && _menu) {
-					InvokeQueued(this, [=] { _menu = nullptr; });
+				if (key == _menuRow.key) {
+					closeMenuForRemovedRow();
 				}
 				if (_selected && _selected->key() == key) {
 					_selected = nullptr;
@@ -3544,11 +4013,7 @@ void InnerWidget::handleChatListEntryRefreshes() {
 					key,
 					&FilterResult::key);
 				if (i != _filterResults.end()) {
-					if (_filteredSelected == (i - _filterResults.begin())
-						&& (i + 1) == _filterResults.end()) {
-						_filteredSelected = -1;
-					}
-					_filterResults.erase(i);
+					replaceFilterResult(i, nullptr);
 				}
 				_updated.fire({});
 			}
@@ -3852,7 +4317,7 @@ void InnerWidget::invalidateLoadedUserpics() {
 }
 
 void InnerWidget::paintCachedRowOverlays(
-		Painter &p,
+		QPainter &p,
 		not_null<Row*> row,
 		uint64 rowId,
 		const Ui::PaintContext &context) {
@@ -3897,7 +4362,7 @@ void InnerWidget::paintCachedRowOverlays(
 }
 
 void InnerWidget::paintAnimatedPreview(
-		Painter &p,
+		QPainter &p,
 		not_null<Ui::MessageView*> view,
 		CachedRow &cached,
 		const Ui::PaintContext &context) {
@@ -3915,8 +4380,7 @@ void InnerWidget::paintAnimatedPreview(
 	if (cached.bandDirty) {
 		cached.bandDirty = false;
 		cached.band.fill(st::dialogsBg->c);
-		auto q = Painter(&cached.band);
-		q.setInactive(p.inactive());
+		auto q = QPainter(&cached.band);
 		q.translate(-geometry.topLeft());
 		view->paint(q, geometry, context);
 	}
@@ -3994,14 +4458,22 @@ void InnerWidget::refreshShownList() {
 		? session().data().chatsFilters().chatsList(_filterId)->indexed()
 		: session().data().chatsList(_openedFolder)->indexed();
 	if (_shownList != list) {
+		if (_selection) {
+			_selection->clear(anim::type::instant);
+		}
+		clearPressed();
 		_shownList->unfreeze();
 		_shownList = list;
 		_shownList->updateHeights(_narrowRatio);
 		_activeSubItemsRow = nullptr;
+		_listViews->moved();
 	}
 }
 
 void InnerWidget::leaveEventHook(QEvent *e) {
+	if (canDragSelect()) {
+		return;
+	}
 	setMouseTracking(false);
 	unfreezeShownList(false);
 	clearSelection();
@@ -4017,6 +4489,10 @@ void InnerWidget::dragLeft() {
 
 FilterId InnerWidget::filterId() const {
 	return _filterId;
+}
+
+bool InnerWidget::hasSelection() const {
+	return isSelected();
 }
 
 void InnerWidget::clearSelection() {
@@ -4060,6 +4536,116 @@ void InnerWidget::fillSupportSearchMenu(not_null<Ui::PopupMenu*> menu) {
 		session().settings().setSupportAllSearchResults(!all);
 		session().saveSettingsDelayed();
 	});
+}
+
+void InnerWidget::fillSearchResultMenu(
+		not_null<Ui::PopupMenu*> menu,
+		FullMsgId itemId) {
+	const auto owner = &session().data();
+	const auto item = owner->message(itemId);
+	if (!item) {
+		return;
+	}
+	const auto controller = _controller;
+	if (item->isHistoryEntry()) {
+		menu->addAction(tr::lng_context_to_msg(tr::now), [=] {
+			if (const auto item = owner->message(itemId)) {
+				JumpToMessageClickHandler(item)->onClick({});
+			}
+		}, &st::menuIconShowInChat);
+	}
+	const auto media = item->media();
+	if (const auto document = media ? media->document() : nullptr) {
+		if (document->loading()) {
+			menu->addAction(tr::lng_context_cancel_download(tr::now), [=] {
+				document->cancel();
+			}, &st::menuIconCancel);
+		} else {
+			const auto filepath = document->filepath(true);
+			if (!filepath.isEmpty()) {
+				menu->addAction((Platform::IsMac()
+					? tr::lng_context_show_in_finder(tr::now)
+					: tr::lng_context_show_in_folder(tr::now)),
+					base::fn_delayed(
+						st::defaultDropdownMenu.menu.ripple.hideDuration,
+						this,
+						[=] { File::ShowInFolder(filepath); }),
+					&st::menuIconShowInFolder);
+			}
+			if (item->allowsForward()) {
+				HistoryView::AddSaveDocumentAction(
+					Ui::Menu::CreateAddActionCallback(menu),
+					item,
+					document,
+					controller);
+			}
+		}
+	}
+	HistoryView::AddPostLinkAction(
+		menu,
+		controller,
+		item,
+		HistoryView::Context::History);
+	if (item->allowsForward()) {
+		menu->addAction(tr::lng_context_forward_msg(tr::now), [=] {
+			Window::ShowForwardMessagesBox(controller, { 1, itemId });
+		}, &st::menuIconForward);
+	}
+	if (item->canDelete()) {
+		menu->addAction(Ui::DeleteMessageContextAction(
+			menu->menu(),
+			[=] {
+				if (const auto item = owner->message(itemId)) {
+					controller->show(Box<DeleteMessagesBox>(item));
+				}
+			},
+			item->ttlDestroyAt(),
+			[=] { _menu = nullptr; }));
+	}
+}
+
+void InnerWidget::fillFoundMessageMenu(
+		not_null<Ui::PopupMenu*> menu,
+		FullMsgId itemId) {
+	const auto owner = &session().data();
+	const auto item = owner->message(itemId);
+	if (!item || _savedSublists) {
+		return;
+	}
+	const auto addAction = Ui::Menu::CreateAddActionCallback(menu);
+	const auto openInNewWindow = [=] {
+		const auto item = owner->message(itemId);
+		if (!item) {
+			return;
+		}
+		Ui::PreventDelayedActivation();
+		const auto topic = item->topic();
+		const auto key = topic ? Key(topic) : Key(item->history());
+		_chosenRow.fire({
+			.key = key,
+			.message = item->position(),
+			.newWindow = true,
+		});
+	};
+	addAction(
+		tr::lng_context_new_window(tr::now),
+		openInNewWindow,
+		&st::menuIconNewWindow);
+	const auto separated = std::make_shared<bool>(false);
+	const auto addChatAction = [=](Ui::Menu::MenuCallback::Args &&args) {
+		if (!*separated) {
+			*separated = true;
+			Window::AddSeparatorAndShiftUp(addAction);
+		}
+		return addAction(std::move(args));
+	};
+	Window::FillDialogsEntryMenu(
+		_controller,
+		EntryState{
+			.key = item->history()->migrateToOrMe(),
+			.section = EntryState::Section::SearchResultMenu,
+		},
+		Ui::Menu::MenuCallback(addChatAction));
 }
 
 bool InnerWidget::showChatPreview() {
@@ -4108,6 +4694,14 @@ bool InnerWidget::scheduleChatPreview(QPoint positionOverride) {
 }
 
 void InnerWidget::contextMenuEvent(QContextMenuEvent *e) {
+	if (selecting()) {
+		const auto position = (e->reason() == QContextMenuEvent::Keyboard)
+			? std::nullopt
+			: std::optional(e->globalPos());
+		_selection->showMenu(position);
+		e->accept();
+		return;
+	}
 	_menu = nullptr;
 
 	const auto fromMouse = e->reason() == QContextMenuEvent::Mouse;
@@ -4153,18 +4747,39 @@ void InnerWidget::contextMenuEvent(QContextMenuEvent *e) {
 
 	_menuRow = row;
 	if (_pressButton != Qt::LeftButton) {
-		mousePressReleased(e->globalPos(), _pressButton, e->modifiers());
+		const auto button = (_pressButton == Qt::MiddleButton)
+			? Qt::NoButton
+			: _pressButton;
+		mousePressReleased(e->globalPos(), button, e->modifiers());
 	}
 
+	const auto supportMenu = row.fullId && session().supportMode();
+	const auto resultMenu = row.fullId
+		&& !supportMenu
+		&& _searchResultsOnlyTitle;
 	_menu = base::make_unique_q<Ui::PopupMenu>(
 		this,
-		row.fullId ? st::defaultPopupMenu : st::popupMenuExpandedSeparator);
-	if (row.fullId) {
-		if (session().supportMode()) {
-			fillSupportSearchMenu(_menu.get());
-		}
+		(supportMenu
+			? st::defaultPopupMenu
+			: resultMenu
+			? st::popupMenuWithIcons
+			: st::popupMenuExpandedSeparator));
+	if (supportMenu) {
+		fillSupportSearchMenu(_menu.get());
+	} else if (resultMenu) {
+		fillSearchResultMenu(_menu.get(), row.fullId);
+	} else if (row.fullId) {
+		fillFoundMessageMenu(_menu.get(), row.fullId);
 	} else {
-		const auto addAction = Ui::Menu::CreateAddActionCallback(_menu);
+		const auto history = row.key.history();
+		auto select = Fn<void()>();
+		if (canSelectChat(history)) {
+			select = [=] {
+				if (canSelectChat(history)) {
+					_selection->toggle(_shownList, history);
+				}
+			};
+		}
 		Window::FillDialogsEntryMenu(
 			_controller,
 			Dialogs::EntryState{
@@ -4172,7 +4787,9 @@ void InnerWidget::contextMenuEvent(QContextMenuEvent *e) {
 				.section = Dialogs::EntryState::Section::ContextMenu,
 				.filterId = _filterId,
 			},
-			addAction);
+			Ui::Menu::CreateAddActionCallback(_menu),
+			nullptr,
+			std::move(select));
 	}
 	QObject::connect(_menu.get(), &QObject::destroyed, [=] {
 		if (_menuRow.key) {
@@ -4187,6 +4804,12 @@ void InnerWidget::contextMenuEvent(QContextMenuEvent *e) {
 			selectByMouse(globalPosition);
 		}
 	});
+	const auto close = [=] { closeMenuForRemovedRow(); };
+	if (const auto topic = row.key.topic()) {
+		topic->destroyed() | rpl::on_next(close, _menu->lifetime());
+	} else if (const auto sublist = row.key.sublist()) {
+		sublist->destroyed() | rpl::on_next(close, _menu->lifetime());
+	}
 	if (_menu->empty()) {
 		_menu = nullptr;
 	} else {
@@ -4260,6 +4883,27 @@ void InnerWidget::showSponsoredMenu(int peerSearchIndex, QPoint globalPos) {
 	}
 }
 
+void InnerWidget::closeMenuForRemovedRow() {
+	if (base::take(_menuRow).key && _menu) {
+		InvokeQueued(_menu.get(), [=] { _menu = nullptr; });
+	}
+}
+
+void InnerWidget::showEvent(QShowEvent *e) {
+	refreshListViews();
+}
+
+void InnerWidget::hideEvent(QHideEvent *e) {
+	if (canDragSelect()) {
+		clearPressed();
+	}
+	_listViews->setShown(false);
+}
+
+void InnerWidget::checkActivation() {
+	refreshListViews();
+}
+
 void InnerWidget::parentGeometryChanged() {
 	const auto globalPosition = QCursor::pos();
 	if (rect().contains(mapFromGlobal(globalPosition))) {
@@ -4276,7 +4920,7 @@ bool InnerWidget::processTouchEvent(not_null<QTouchEvent*> e) {
 		: e->touchPoints().front().screenPos().toPoint();
 	switch (e->type()) {
 	case QEvent::TouchBegin: {
-		if (!point) {
+		if (!point || selecting()) {
 			return false;
 		}
 		selectByMouse(*point);
@@ -4616,6 +5260,7 @@ void InnerWidget::appendToFiltered(Key key) {
 }
 
 InnerWidget::~InnerWidget() {
+	_listViews->setShown(false);
 	unfreezeShownList(false);
 	session().data().stories().decrementPreloadingMainSources();
 	clearSearchResults();
@@ -4627,6 +5272,7 @@ void InnerWidget::clearSearchResults(bool alsoPeerSearchResults) {
 		_idSearchResults.clear();
 	}
 	_searchResults.clear();
+	_searchedSelected = _searchedPressed = -1;
 	_searchedCount = _searchedMigratedCount = 0;
 }
 
@@ -4642,10 +5288,12 @@ void InnerWidget::clearPeerSearchResults() {
 		}
 	}
 	_peerSearchResults.clear();
+	_peerSearchSelected = _peerSearchPressed = -1;
 }
 
 void InnerWidget::clearPreviewResults() {
 	_previewResults.clear();
+	_previewSelected = _previewPressed = -1;
 	_previewCount = 0;
 }
 
@@ -4702,21 +5350,20 @@ void InnerWidget::trackResultsHistory(not_null<History*> history) {
 	if (const auto forum = peer->forum()) {
 		forum->topicDestroyed(
 		) | rpl::on_next([=](not_null<Data::ForumTopic*> topic) {
-			auto removed = false;
-			const auto sfrom = ranges::remove(
+			const auto searchedRemoved = RemoveSearchResults(
 				_searchResults,
-				topic.get(),
-				&FakeRow::topic);
-			if (sfrom != end(_searchResults)) {
-				_searchResults.erase(sfrom, end(_searchResults));
-				removed = true;
-			}
-			const auto ffrom = ranges::remove(
+				[&](const std::unique_ptr<FakeRow> &row) {
+					return row->topic() == topic;
+				},
+				_searchedSelected,
+				_searchedPressed);
+			auto removed = (searchedRemoved > 0);
+			const auto i = ranges::find(
 				_filterResults,
 				Key(topic),
 				&FilterResult::key);
-			if (ffrom != end(_filterResults)) {
-				_filterResults.erase(ffrom, end(_filterResults));
+			if (i != end(_filterResults)) {
+				replaceFilterResult(i, nullptr);
 				removed = true;
 			}
 			_filterResultsGlobal.erase(Key(topic));
@@ -4774,6 +5421,17 @@ void InnerWidget::setLoadMoreCallback(Fn<void()> callback) {
 
 void InnerWidget::setLoadMoreFilteredCallback(Fn<void()> callback) {
 	_loadMoreFilteredCallback = std::move(callback);
+}
+
+void InnerWidget::setSearchResultsOnly(Fn<QString(int count)> title) {
+	_searchResultsOnlyTitle = std::move(title);
+	_deselectOnTopUp = true;
+	updateSearchIn();
+	refresh();
+}
+
+void InnerWidget::setDeselectOnTopUp(bool value) {
+	_deselectOnTopUp = value;
 }
 
 auto InnerWidget::chosenRow() const -> rpl::producer<ChosenRow> {
@@ -4848,12 +5506,17 @@ rpl::producer<> InnerWidget::refreshHashtagsRequests() const {
 void InnerWidget::visibleTopBottomUpdated(
 		int visibleTop,
 		int visibleBottom) {
-	if ((_visibleTop != visibleTop || _visibleBottom != visibleBottom)
-		&& (_state == WidgetState::Default)) {
-		_rowsScrollCache.markScrolling();
+	if (_visibleTop != visibleTop || _visibleBottom != visibleBottom) {
+		if (_state == WidgetState::Default) {
+			_rowsScrollCache.markScrolling();
+		}
+		_listViews->moved();
 	}
 	_visibleTop = visibleTop;
 	_visibleBottom = visibleBottom;
+	if (canDragSelect() && _lastMousePosition) {
+		updateDragSelection(*_lastMousePosition);
+	}
 	preloadRowsData();
 	const auto loadTill = _visibleTop
 		+ PreloadHeightsCount * (_visibleBottom - _visibleTop);
@@ -4870,55 +5533,26 @@ void InnerWidget::visibleTopBottomUpdated(
 }
 
 void InnerWidget::itemRemoved(not_null<const HistoryItem*> item) {
-	const auto previewRow = [&](int index) {
-		return base::in_range(index, 0, _previewResults.size())
-			? _previewResults[index].get()
-			: nullptr;
+	const auto removing = [&](const std::unique_ptr<FakeRow> &row) {
+		return row->item() == item;
 	};
-	const auto previewSelected = previewRow(_previewSelected);
-	const auto previewPressed = previewRow(_previewPressed);
-	const auto wasPreviewCount = _previewResults.size();
-	_previewResults.erase(
-		ranges::remove(_previewResults, item, [](const auto &row) {
-			return row->item().get();
-		}),
-		end(_previewResults));
-	if (wasPreviewCount != _previewResults.size()) {
-		const auto previewIndex = [&](FakeRow *row) {
-			const auto i = ranges::find(
-				_previewResults,
-				row,
-				&std::unique_ptr<FakeRow>::get);
-			return (row && i != end(_previewResults))
-				? int(i - begin(_previewResults))
-				: -1;
-		};
-		_previewSelected = previewIndex(previewSelected);
-
-		// Don't let a press on a shifted row open a different post.
-		const auto pressed = previewIndex(previewPressed);
-		if (pressed != _previewPressed) {
-			if (pressed >= 0) {
-				_previewResults[pressed]->stopLastRipple();
-			}
-			_previewPressed = -1;
-		}
+	const auto previewRemoved = RemoveSearchResults(
+		_previewResults,
+		removing,
+		_previewSelected,
+		_previewPressed);
+	const auto searchedRemoved = RemoveSearchResults(
+		_searchResults,
+		removing,
+		_searchedSelected,
+		_searchedPressed);
+	if (searchedRemoved > 0) {
+		auto &count = (item->history() == _searchInMigrated)
+			? _searchedMigratedCount
+			: _searchedCount;
+		count = std::max(count - searchedRemoved, 0);
 	}
-	int wasCount = _searchResults.size();
-	for (auto i = _searchResults.begin(); i != _searchResults.end();) {
-		if ((*i)->item() == item) {
-			i = _searchResults.erase(i);
-			if (item->history() == _searchInMigrated) {
-				if (_searchedMigratedCount > 0) --_searchedMigratedCount;
-			} else {
-				if (_searchedCount > 0) --_searchedCount;
-			}
-		} else {
-			++i;
-		}
-	}
-	if (wasCount != _searchResults.size()
-		|| wasPreviewCount != _previewResults.size()) {
+	if (previewRemoved > 0 || searchedRemoved > 0) {
 		refresh();
 	}
 }
@@ -4983,35 +5617,34 @@ void InnerWidget::searchReceived(
 		: (!_openedForum || _searchState.inChat.topic())
 		? _searchState.inChat
 		: Key(_openedForum->history());
+	const auto append = [&](not_null<HistoryItem*> item, bool preview) {
+		auto &results = preview ? _previewResults : _searchResults;
+		const auto shared = std::make_shared<FakeRow*>(nullptr);
+		auto row = std::make_unique<FakeRow>(key, item, [=] {
+			repaintSearchResult(*shared, preview);
+		});
+		*shared = row.get();
+		results.push_back(std::move(row));
+	};
 	if (inject
 		&& (globalSearch
 			|| !_searchState.inChat
 			|| inject->history() == _searchState.inChat.history())) {
 		Assert(_searchResults.empty());
 		Assert(!toPreview);
-		const auto index = int(_searchResults.size());
-		_searchResults.push_back(
-			std::make_unique<FakeRow>(
-				key,
-				inject,
-				[=] { repaintSearchResult(index); }));
+		append(inject, false);
 		trackResultsHistory(inject->history());
 		++fullCount;
 	}
-	auto &results = toPreview ? _previewResults : _searchResults;
 	for (const auto &item : messages) {
 		const auto history = item->history();
 		if (toPreview || !uniquePeers || !hasHistoryInResults(history)) {
-			const auto index = int(results.size());
-			const auto repaint = toPreview
-				? Fn<void()>([=] { repaintSearchResult(index); })
-				: [=] { repaintPreviewResult(index); };
-			results.push_back(
-				std::make_unique<FakeRow>(key, item, repaint));
+			append(item, toPreview);
 			trackResultsHistory(history);
 			if (!toPreview && uniquePeers && !history->unreadCountKnown()) {
 				history->owner().histories().requestDialogEntry(history);
-			} else if (toPreview && results.size() >= kPreviewPostsLimit) {
+			} else if (toPreview
+				&& _previewResults.size() >= kPreviewPostsLimit) {
 				break;
 			}
 		}
@@ -5144,10 +5777,6 @@ Data::Forum *InnerWidget::shownForum() const {
 	return _openedForum;
 }
 
-Data::CommunityInfo *InnerWidget::shownCommunity() const {
-	return _openedCommunity;
-}
-
 bool InnerWidget::needCollapsedRowsRefresh() const {
 	const auto archive = !_shownList->empty()
 		? _shownList->begin()->get()->folder()
@@ -5205,9 +5834,9 @@ void InnerWidget::refresh(bool toTop) {
 		}
 	} else if (_state == WidgetState::Filtered) {
 		if (_searchEmpty && !_searchEmpty->isHidden()) {
-			h = searchedOffset() + st::recentPeersEmptyHeightMin;
 			_searchEmpty->setMinimalHeight(st::recentPeersEmptyHeightMin);
-			_searchEmpty->move(0, h - st::recentPeersEmptyHeightMin);
+			_searchEmpty->move(0, searchedOffset());
+			h = searchedOffset() + _searchEmpty->height();
 		} else if (_loadingAnimation) {
 			h = searchedOffset() + _loadingAnimation->height();
 		} else {
@@ -5250,7 +5879,7 @@ void InnerWidget::refreshEmpty() {
 		if ((!_searchLoading && !_searchWaiting) || !empty) {
 			_loadingAnimation.destroy();
 		} else if (!_loadingAnimation) {
-			_loadingAnimation = Ui::CreateLoadingDialogRowWidget(
+			_loadingAnimation = Ui::Skeleton::CreateDialogRowWidget(
 				this,
 				*_st,
 				2);
@@ -5418,6 +6047,14 @@ void InnerWidget::resizeEmpty() {
 	if (_searchEmpty) {
 		_searchEmpty->resizeToWidth(width());
 		_searchEmpty->move(0, searchedOffset());
+		if (_geometryInited
+			&& _state == WidgetState::Filtered
+			&& !_searchEmpty->isHidden()) {
+			const auto full = searchedOffset() + _searchEmpty->height();
+			if (height() != full) {
+				resize(width(), full);
+			}
+		}
 	}
 	if (_loadingAnimation) {
 		_loadingAnimation->resizeToWidth(width());
@@ -5489,10 +6126,11 @@ bool InnerWidget::communitySearchActive() const {
 }
 
 void InnerWidget::updateSearchIn() {
-	if (!_searchState.inChat
-		&& _searchHashOrCashtag == HashOrCashtag::None
-		&& !archiveSearchActive()
-		&& !communitySearchActive()) {
+	if (_searchResultsOnlyTitle
+		|| (!_searchState.inChat
+			&& _searchHashOrCashtag == HashOrCashtag::None
+			&& !archiveSearchActive()
+			&& !communitySearchActive())) {
 		_searchIn = nullptr;
 		return;
 	} else if (!_searchIn) {
@@ -5610,20 +6248,15 @@ void InnerWidget::updateSearchIn() {
 	}, _searchState.tab, peerTabType, fromImage, fromName, _searchState.media, mediaIcons);
 }
 
-void InnerWidget::repaintSearchResult(int index) {
-	rtlupdate(
-		0,
-		searchedOffset() + index * _st->height,
-		width(),
-		_st->height);
-}
-
-void InnerWidget::repaintPreviewResult(int index) {
-	rtlupdate(
-		0,
-		previewOffset() + index * _st->height,
-		width(),
-		_st->height);
+void InnerWidget::repaintSearchResult(FakeRow *row, bool preview) {
+	const auto index = FindSearchResult(
+		preview ? _previewResults : _searchResults,
+		row);
+	if (index < 0) {
+		return;
+	}
+	const auto top = preview ? previewOffset() : searchedOffset();
+	rtlupdate(0, top + index * _st->height, width(), _st->height);
 }
 
 bool InnerWidget::computeSearchWithPostsPreview() const {
@@ -5658,8 +6291,12 @@ void InnerWidget::clearFilter() {
 }
 
 void InnerWidget::setState(WidgetState state) {
+	if (state != WidgetState::Default) {
+		clearChatSelection();
+	}
 	_state = state;
 	updateCommunityRequestableGeometry();
+	refreshListViews();
 }
 
 void InnerWidget::selectSkip(int32 direction) {
@@ -5738,6 +6375,10 @@ void InnerWidget::selectSkip(int32 direction) {
 				: base::in_range(_previewSelected, 0, _previewResults.size())
 				? (_previewSelected + _peerSearchResults.size() + _idSearchResults.size() + _filterResults.size() + _hashtagResults.size())
 				: (_searchedSelected + _previewResults.size() + _peerSearchResults.size() + _idSearchResults.size() + _filterResults.size() + _hashtagResults.size());
+			if (_deselectOnTopUp && !cur && direction < 0) {
+				deselectAllRows();
+				return;
+			}
 			cur = std::clamp(
 				cur + direction,
 				0,
@@ -5965,17 +6606,40 @@ void InnerWidget::preloadRowsData() {
 	}
 }
 
-bool InnerWidget::chooseCollapsedRow(Qt::KeyboardModifiers modifiers) {
-	if (_state != WidgetState::Default) {
-		return false;
-	} else if ((_collapsedSelected < 0)
-		|| (_collapsedSelected >= _collapsedRows.size())) {
-		return false;
+std::vector<FullMsgId> InnerWidget::listViewRows() const {
+	auto result = std::vector<FullMsgId>();
+	const auto skip = dialogsOffset();
+	const auto top = _visibleTop - skip;
+	const auto bottom = _visibleBottom - skip;
+	const auto &list = _shownList->all();
+	for (auto i = list.findByY(top), e = list.cend(); i != e; ++i) {
+		const auto row = (*i).get();
+		if (row->top() + row->height() > bottom) {
+			break;
+		}
+		const auto history = row->history();
+		const auto item = history ? history->chatListMessage() : nullptr;
+		if (row->top() >= top
+			&& item
+			&& item->isRegular()
+			&& !item->isService()
+			&& history->peer->isBroadcast()
+			&& history->unreadCount() > 0) {
+			const auto group = history->owner().groups().find(item);
+			result.push_back(group
+				? group->items.front()->fullId()
+				: item->fullId());
+		}
 	}
-	const auto &row = _collapsedRows[_collapsedSelected];
-	Assert(row->folder != nullptr);
-	_controller->openFolder(row->folder);
-	return true;
+	return result;
+}
+
+void InnerWidget::refreshListViews() {
+	_listViews->setShown(isVisible()
+		&& (_state == WidgetState::Default)
+		&& !_narrowRatio
+		&& !_controller->activeChatCurrent()
+		&& _controller->widget()->countingReads());
 }
 
 void InnerWidget::switchToFilter(FilterId filterId) {
@@ -6056,7 +6720,7 @@ QImage *InnerWidget::cacheChatsFilterTag(
 	auto colorIndex = -1;
 	if (filter.id()) {
 		roundedText = filter.title().text;
-		roundedText.text = roundedText.text.toUpper();
+		roundedText.text = Ui::Text::Upper(roundedText.text);
 		if (filter.colorIndex()) {
 			colorIndex = *(filter.colorIndex());
 		}
@@ -6195,6 +6859,12 @@ bool InnerWidget::chooseRow(
 		Qt::KeyboardModifiers modifiers,
 		MsgId pressedTopicRootId,
 		PeerId pressedSublistPeerId) {
+	if (selecting()) {
+		if (_selected) {
+			_selection->toggle(_shownList, _selected->history(), modifiers);
+		}
+		return true;
+	}
 	if (chooseHashtag()) {
 		return true;
 	} else if (_selectedMorePosts) {
@@ -6558,6 +7228,9 @@ RowDescriptor InnerWidget::resolveChatPrevious(RowDescriptor from) const {
 }
 
 void InnerWidget::setupShortcuts() {
+	if (_controller->windowId().type == Window::SeparateType::News) {
+		return;
+	}
 	Shortcuts::Requests(
 	) | rpl::filter([=] {
 		return isActiveWindow()
@@ -6642,9 +7315,16 @@ void InnerWidget::setupShortcuts() {
 					? (filtersCount - 1)
 					: std::clamp(index, 0, filtersCount - 1);
 				request->check(command) && request->handle([=] {
-					if (select <= filtersCount) {
-						_controller->setActiveChatsFilter(
-							filters->lookupId(select));
+					const auto id = filters->lookupId(select);
+					const auto &list = filters->list();
+					const auto position = int(ranges::find(
+						list,
+						id,
+						&Data::ChatFilter::id
+					) - begin(list));
+					const auto limits = Data::PremiumLimits(&session());
+					if (!id || position <= limits.dialogFiltersCurrent()) {
+						_controller->setActiveChatsFilter(id);
 					}
 					return true;
 				});
@@ -6788,10 +7468,17 @@ void InnerWidget::setSwipeContextData(
 		return;
 	}
 	if (!data) {
-		_activeQuickAction = nullptr;
+		if (const auto active = _activeQuickAction.get()) {
+			if ((active->trigger == Ui::QuickActionTrigger::Swipe)
+				&& (active->data.msgBareId == key)) {
+				_activeQuickAction = nullptr;
+			}
+		}
 		return;
 	}
-	const auto context = ensureQuickAction(key);
+	const auto context = ensureQuickAction(
+		key,
+		Ui::QuickActionTrigger::Swipe);
 	if (!context->icon) {
 		prepareQuickAction(key, Core::App().settings().quickDialogAction());
 	}
@@ -6821,11 +7508,14 @@ void InnerWidget::setSwipeContextData(
 	}
 }
 
-not_null<Ui::QuickActionContext*> InnerWidget::ensureQuickAction(int64 key) {
+not_null<Ui::QuickActionContext*> InnerWidget::ensureQuickAction(
+		int64 key,
+		Ui::QuickActionTrigger trigger) {
 	Expects(key != 0);
 
 	if (_activeQuickAction) {
-		if (_activeQuickAction->data.msgBareId == key) {
+		if (_activeQuickAction->data.msgBareId == key
+			&& _activeQuickAction->trigger == trigger) {
 			return _activeQuickAction.get();
 		} else {
 			deactivateQuickAction();
@@ -6833,6 +7523,7 @@ not_null<Ui::QuickActionContext*> InnerWidget::ensureQuickAction(int64 key) {
 	}
 	_activeQuickAction = std::make_unique<Ui::QuickActionContext>();
 	_activeQuickAction->data.msgBareId = key;
+	_activeQuickAction->trigger = trigger;
 	return _activeQuickAction.get();
 }
 
@@ -6867,12 +7558,15 @@ bool InnerWidget::prepareQuickAction(
 	if (type == Dialogs::Ui::QuickDialogActionLabel::Disabled) {
 		return false;
 	}
-	const auto context = ensureQuickAction(key);
+	const auto context = ensureQuickAction(
+		key,
+		Ui::QuickActionTrigger::Swipe);
 	context->icon = Lottie::MakeIcon({
 		.name = ResolveQuickDialogLottieIconName(type),
 		.sizeOverride = Size(st::dialogsQuickActionSize),
 	});
 	context->action = action;
+	context->label = type;
 	return true;
 }
 
@@ -6880,11 +7574,29 @@ void InnerWidget::clearQuickActions() {
 	_inactiveQuickActions.clear();
 }
 
+Ui::QuickActionContext *InnerWidget::activeMiddleQuickAction() const {
+	const auto active = _activeQuickAction.get();
+	return (active
+		&& active->trigger == Ui::QuickActionTrigger::MiddleButton)
+		? active
+		: nullptr;
+}
+
 void InnerWidget::deactivateQuickAction() {
 	if (_activeQuickAction) {
-		_activeQuickAction->finishedAt = crl::now();
-		_inactiveQuickActions.push_back(
-			QuickActionPtr{ _activeQuickAction.release() });
+		auto context = std::move(_activeQuickAction);
+		const auto key = context->data.msgBareId;
+		if (context->ripple) {
+			context->ripple->lastStop();
+		}
+		if (context->rippleFg) {
+			context->rippleFg->lastStop();
+		}
+		if (!context->staticFeedback) {
+			context->finishedAt = crl::now();
+			_inactiveQuickActions.push_back(std::move(context));
+		}
+		updateQuickActionRow(key);
 	}
 }
 
@@ -6925,6 +7637,10 @@ void InnerWidget::focusInEvent(QFocusEvent *e) {
 }
 
 bool InnerWidget::processKeyDispatch(QKeyEvent *e) {
+	if (e->key() == Qt::Key_Space
+		&& (selecting() || e->modifiers() == Qt::ShiftModifier)) {
+		return e->isAutoRepeat() || toggleChatByKey(e->modifiers());
+	}
 	struct Snapshot {
 		Row *selected = nullptr;
 		int hashtag = -1;
@@ -7282,8 +7998,10 @@ QAccessible::State InnerWidget::accessibilityChildState(int index) const {
 		const auto active = (ref->collapsed >= 0)
 			? (ref->collapsed == _collapsedSelected)
 			: (ref->row && ref->row == _selected);
+		state.selected = selecting()
+			? (ref->row && _selection->contains(ref->row->history()))
+			: active;
 		if (active) {
-			state.selected = true;
 			state.active = true;
 			if (Ui::ScreenReaderModeActive()) {
 				state.focused = true;
@@ -7421,34 +8139,47 @@ QAccessible::Role InnerWidget::accessibilityChildSubItemRole() const {
 	return QAccessible::Cell;
 }
 
-QString InnerWidget::accessibilityChildSubItemName(
+std::optional<SubItem> InnerWidget::accessibilitySubItemAt(
 		int row,
 		int column) const {
+	const auto subItem = [&](const Row *chat) -> std::optional<SubItem> {
+		if (!chat) {
+			return std::nullopt;
+		}
+		const auto &active = activeSubItems(chat);
+		if (column < 0 || column >= int(active.size())) {
+			return std::nullopt;
+		}
+		return active[column];
+	};
 	if (_state == WidgetState::Default) {
 		const auto ref = defaultChildAt(row);
-		if (!ref || !ref->row) {
-			return {};
-		}
-		const auto &active = activeSubItems(ref->row);
-		if (column < 0 || column >= int(active.size())) {
-			return {};
-		}
-		return SubItemLabel(active[column]);
+		return ref ? subItem(ref->row) : std::nullopt;
 	} else if (_state == WidgetState::Filtered) {
 		const auto ref = filteredChildAt(row);
 		if (!ref || ref->cohort != AccessibilityCohort::Filtered) {
-			return {};
+			return std::nullopt;
 		}
-		const auto &active = activeSubItems(_filterResults[ref->local].row);
-		if (column < 0 || column >= int(active.size())) {
-			return {};
-		}
-		return SubItemLabel(active[column]);
+		return subItem(_filterResults[ref->local].row);
 	}
-	return {};
+	return std::nullopt;
 }
 
-QString InnerWidget::accessibilityChildSubItemValue(
+QString InnerWidget::accessibilityChildSubItemDescription(
+		int row,
+		int column) const {
+	const auto item = accessibilitySubItemAt(row, column);
+	return item ? SubItemLabel(*item) : QString();
+}
+
+QString InnerWidget::accessibilityChildSubItemIdentifier(
+		int row,
+		int column) const {
+	const auto item = accessibilitySubItemAt(row, column);
+	return item ? SubItemIdentifier(*item) : QString();
+}
+
+QString InnerWidget::accessibilityChildSubItemName(
 		int row,
 		int column) const {
 	if (_state == WidgetState::Default) {

@@ -32,8 +32,7 @@ public:
 		const QString &address,
 		int port,
 		const bytes::vector &protocolSecret,
-		int16 protocolDcId,
-		bool protocolForFiles) override;
+		int16 protocolDcId) override;
 	bool isConnected() const override;
 
 	int32 debugState() const override;
@@ -56,6 +55,7 @@ private:
 	void handleReceivedData();
 
 	not_null<Instance*> _instance;
+	mutable QMutex _childMutex;
 	ConnectionPointer _child;
 	bool _connected = false;
 	int _ipIndex = -1;
@@ -63,7 +63,6 @@ private:
 	int _port = 0;
 	bytes::vector _protocolSecret;
 	int16 _protocolDcId = 0;
-	bool _protocolForFiles = false;
 	base::Timer _timeoutTimer;
 
 };

@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/discrete_sliders.h"
 
 #include "ui/effects/ripple_animation.h"
+
 #include "styles/style_widgets.h"
 
 namespace Ui {
@@ -65,6 +66,7 @@ void DiscreteSlider::selectSection(int index) {
 				other.ripple->lastStop();
 			}
 		}
+		_pressed = -1;
 		return;
 	}
 	const auto &section = _sections[index];
@@ -77,13 +79,6 @@ void DiscreteSlider::selectSection(int index) {
 		}
 	}
 	startRipple(index);
-}
-
-void DiscreteSlider::setAdditionalContentWidthToSection(int index, int w) {
-	if (index >= 0 && index < _sections.size()) {
-		auto &section = _sections[index];
-		section.contentWidth = section.label.maxWidth() + w;
-	}
 }
 
 int DiscreteSlider::sectionsCount() const {

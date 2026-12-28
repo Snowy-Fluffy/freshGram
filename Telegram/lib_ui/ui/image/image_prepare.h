@@ -128,6 +128,9 @@ struct ReadResult {
 };
 [[nodiscard]] ReadResult Read(ReadArgs &&args);
 
+[[nodiscard]] QByteArray DetectFormat(not_null<QIODevice*> device);
+[[nodiscard]] QByteArray DetectFormat(const QString &path);
+
 enum class Option {
 	None                  = 0,
 	FastTransform         = (1 << 0),

@@ -193,6 +193,15 @@ public:
 		_wheelDirectionLocked = true;
 	}
 
+	void setSmoothWheel(Fn<crl::time()> duration) {
+		_smoothWheelDuration = std::move(duration);
+	}
+
+	// For setHandleTouch(false) owners, their deltas are not rescaled.
+	bool touchScrollBy(QPoint delta, bool pressed);
+	void touchScrollRelease();
+	void touchScrollFinish(bool cancelled = false);
+
 	enum class OverscrollType : uchar {
 		None,
 		Virtual,
@@ -202,6 +211,8 @@ public:
 	void setOverscrollDefaults(int from, int till, bool shift = false);
 	void clearOverscroll();
 	void returnToOverscrollDefaults();
+	// Shrinks a plain bottom bounce so the content stays at that position.
+	void absorbBottomOverscroll(int position);
 	void setOverscrollBg(QColor bg);
 	void setContentBottomInset(int inset);
 
@@ -255,6 +266,12 @@ public:
 	void setBarBottomInset(int inset);
 
 private:
+	enum class WheelSource : uchar {
+		Wheel,
+		Touch,
+		ExactTouch,
+	};
+
 	bool eventHook(QEvent *e) override;
 	bool eventFilter(QObject *obj, QEvent *e) override;
 	void resizeEvent(QResizeEvent *e) override;
@@ -263,8 +280,12 @@ private:
 	void paintEvent(QPaintEvent *e) override;
 	void enterEventHook(QEnterEvent *e) override;
 	void leaveEventHook(QEvent *e) override;
-	bool handleWheelEvent(not_null<QWheelEvent*> e, bool touch = false);
+	bool handleWheelEvent(
+		not_null<QWheelEvent*> e,
+		WheelSource source = WheelSource::Wheel);
 	bool requestBottomContent(int delta);
+	void smoothWheelBy(int delta, crl::time duration);
+	bool smoothWheelStep(crl::time now);
 	void handleTouchEvent(QTouchEvent *e);
 
 	void updateState();
@@ -282,7 +303,10 @@ private:
 	bool filterOutTouchEvent(QEvent *e);
 	void touchScrollTimer();
 	void touchScrollUpdated();
-	void sendWheelEvent(Qt::ScrollPhase phase, QPoint delta = {});
+	void sendWheelEvent(
+		Qt::ScrollPhase phase,
+		QPoint delta = {},
+		WheelSource source = WheelSource::Touch);
 
 	void touchResetSpeed();
 	void touchUpdateSpeed();
@@ -352,10 +376,12 @@ private:
 	bool _overscrollReturning : 1 = false;
 	bool _wheelDirectionLocked : 1 = false;
 	bool _insideBottomContentRequest : 1 = false;
+	bool _touchOwnerGesture : 1 = false;
 
 	Fn<bool(not_null<QWheelEvent*>)> _customWheelProcess;
 	Fn<bool(not_null<QTouchEvent*>)> _customTouchProcess;
 	Fn<bool(QPoint, Qt::ScrollPhase)> _crossAxisWheelProcess;
+	Fn<crl::time()> _smoothWheelDuration;
 	ScrollDirectionLock _wheelDirectionLock;
 	int _overscroll = 0;
 	int _overscrollDefaultFrom = 0;
@@ -371,6 +397,13 @@ private:
 	Ui::Animations::Simple _overscrollReturnAnimation;
 	rpl::variable<Position> _position;
 	rpl::variable<Movement> _movement;
+
+	Ui::Animations::Basic _smoothWheelAnimation;
+	float64 _smoothWheelDecay = 0.;
+	float64 _smoothWheelLeft = 0.;
+	float64 _smoothWheelPending = 0.;
+	crl::time _smoothWheelTime = 0;
+	int _smoothWheelFullSize = 0;
 
 	float64 _wheelVelocity = 0.;
 	crl::time _wheelVelocityTime = 0;

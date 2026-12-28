@@ -4,6 +4,7 @@
 #include "ayu/ayu_settings.h"
 #include "ayu/data/ayu_database.h"
 #include "ayu/data/messages_storage.h"
+#include "ayu/data/save_exclusions.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/flat_map.h"
 #include "core/application.h"
@@ -306,7 +307,9 @@ void SaveSnapshot(not_null<History*> history) {
 		});
 		auto perTopic = base::flat_map<MsgId, int>();
 		for (const auto &item : items) {
-			if (item->isDeleted() || item->isLocal()) {
+			if (item->isDeleted()
+				|| item->isLocal()
+				|| FreshExclusions::Excluded(item)) {
 				continue;
 			}
 			auto &count = perTopic[item->topicRootId()];
@@ -318,22 +321,24 @@ void SaveSnapshot(not_null<History*> history) {
 		}
 		return;
 	}
-	for (const auto &block : ranges::views::reverse(history->blocks)) {
-		for (const auto &view : ranges::views::reverse(block->messages)) {
-			if (!user && limit && saved >= limit) {
-				return;
-			}
-			const auto item = view->data();
-			if (item->isDeleted() || item->isLocal()) {
-				continue;
-			}
-			if (mark) {
-				item->setDeleted();
-				item->freshSetDeletedAt(now);
-			}
-			AyuMessages::addDeletedMessage(item);
-			++saved;
+	auto items = history->owner().messagesOf(history->peer->id);
+	ranges::sort(items, std::greater<>(), [](not_null<HistoryItem*> item) {
+		return item->id.bare;
+	});
+	for (const auto &item : items) {
+		if (!user && limit && saved >= limit) {
+			return;
+		} else if (item->isDeleted()
+			|| !item->isRegular()
+			|| FreshExclusions::Excluded(item)) {
+			continue;
 		}
+		if (mark) {
+			item->setDeleted();
+			item->freshSetDeletedAt(now);
+		}
+		AyuMessages::addDeletedMessage(item);
+		++saved;
 	}
 }
 
@@ -427,7 +432,9 @@ void Restore(
 		}
 	}
 	const auto peer = EnsurePeer(&owner, row);
-	if (!peer || !Allowed(peer)) {
+	if (!peer
+		|| !Allowed(peer)
+		|| (!row.lost && FreshExclusions::Excluded(peer))) {
 		return;
 	}
 	if (const auto channel = peer->asChannel(); channel && channel->amIn()) {
@@ -444,6 +451,7 @@ void Restore(
 		}
 	}
 	history->setFreshKeptTime(row.lastMessageDate);
+	history->setFreshSnapshotTime(row.lost ? row.lastMessageDate : 0);
 	history->setFreshKept(true);
 	if (!history->folderKnown()) {
 		history->clearFolder();
@@ -523,7 +531,8 @@ void RecordList(
 		if (history
 			&& history->folderKnown()
 			&& !history->freshKept()
-			&& Allowed(history->peer)) {
+			&& Allowed(history->peer)
+			&& !FreshExclusions::Excluded(history->peer)) {
 			rows.push_back(MakeRow(history, false));
 			WatchTopics(history);
 		}
@@ -555,6 +564,7 @@ void markLost(not_null<History*> history) {
 	const auto peer = history->peer;
 	if (!AyuSettings::getInstance().saveDeletedMessages()
 		|| !Allowed(peer)
+		|| FreshExclusions::Excluded(peer)
 		|| history->freshKept()
 		|| !history->inChatList()
 		|| (!history->lastMessage() && !hasKeptTopics(history))) {
@@ -562,6 +572,7 @@ void markLost(not_null<History*> history) {
 	}
 	// The chat stays in the list where it was when it was lost.
 	history->setFreshKeptTime(base::unixtime::now());
+	history->setFreshSnapshotTime(history->freshKeptTime());
 	history->setFreshKept(true);
 	SaveSnapshot(history);
 	AyuDatabase::saveKeptDialog(MakeRow(history, true));
@@ -578,6 +589,7 @@ bool keepOnDelete(not_null<History*> history) {
 void note(not_null<History*> history) {
 	const auto peer = history->peer;
 	if (!Allowed(peer)
+		|| FreshExclusions::Excluded(peer)
 		|| history->freshKept()
 		|| !history->inChatList()
 		|| !history->folderKnown()) {
@@ -602,6 +614,7 @@ bool keepDeletedTopic(not_null<Data::Forum*> forum, MsgId rootId) {
 		|| !settings.saveDeletedMessages()
 		|| !channel
 		|| !channel->amIn()
+		|| FreshExclusions::Excluded(channel)
 		|| rootId.bare == Data::ForumTopic::kGeneralId) {
 		return false;
 	}
@@ -617,7 +630,8 @@ bool keepDeletedTopic(not_null<Data::Forum*> forum, MsgId rootId) {
 	for (const auto &item : forum->owner().messagesOf(channel->id)) {
 		if (item->topicRootId() != rootId
 			|| item->isLocal()
-			|| item->isDeleted()) {
+			|| item->isDeleted()
+			|| FreshExclusions::Excluded(item)) {
 			continue;
 		}
 		item->setDeleted();
@@ -631,6 +645,18 @@ bool keepDeletedTopic(not_null<Data::Forum*> forum, MsgId rootId) {
 	Core::App().notifications().clearFromTopic(topic);
 	topic->readTillEnd();
 	return true;
+}
+
+void saveDeletedTopic(not_null<Data::Forum*> forum, MsgId rootId) {
+	const auto peer = forum->peer();
+	for (const auto &item : forum->owner().messagesOf(peer->id)) {
+		if (item->topicRootId() == rootId
+			&& item->isRegular()
+			&& !item->isDeleted()
+			&& isMessageSavable(item)) {
+			AyuMessages::addDeletedMessage(item);
+		}
+	}
 }
 
 bool isKeptDeletedTopic(not_null<Data::ForumTopic*> topic) {

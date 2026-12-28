@@ -13,6 +13,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <crl/crl_object_on_queue.h>
 
+namespace Media::Encode {
+struct VideoSource;
+} // namespace Media::Encode
+
 namespace Media::Capture {
 struct Chunk;
 struct Update;
@@ -47,8 +51,9 @@ struct RoundVideoResult {
 	QVector<signed char> waveform;
 	crl::time duration = 0;
 	QImage minithumbs;
-	int minithumbsCount = 0;
+	std::vector<crl::time> minithumbTimes;
 	int minithumbSize = 0;
+	std::shared_ptr<Media::Encode::VideoSource> videoSource;
 };
 
 struct RoundVideoPartial {
@@ -56,6 +61,8 @@ struct RoundVideoPartial {
 	crl::time from = 0;
 	crl::time till = 0;
 };
+
+[[nodiscard]] QRect RoundVideoMinithumbRect(int index, int size);
 
 class RoundVideoRecorder final : public base::has_weak_ptr {
 public:
@@ -67,12 +74,14 @@ public:
 	[[nodiscard]] rpl::producer<QImage> placeholderUpdates() const;
 
 	void pause(Fn<void(RoundVideoResult)> done = nullptr);
+	void cut(RoundVideoPartial partial, Fn<void(RoundVideoResult)> done);
 	void resume(RoundVideoPartial partial);
 	void hide(Fn<void(RoundVideoResult)> done = nullptr);
 
 	void showPreview(
 		std::shared_ptr<Ui::DynamicImage> silent,
-		std::shared_ptr<Ui::DynamicImage> sounded);
+		std::shared_ptr<Ui::DynamicImage> sounded,
+		Fn<float64()> progress);
 
 	using Update = Media::Capture::Update;
 	using Error = Media::Capture::Error;
@@ -82,6 +91,7 @@ private:
 	class Private;
 	struct PreviewFrame {
 		QImage image;
+		float64 progress = 0.;
 		bool silent = false;
 	};
 
@@ -90,6 +100,7 @@ private:
 	void preparePlaceholder(const QImage &placeholder);
 	void createImages();
 	void progressTo(float64 progress);
+	bool progressAnimationCallback(crl::time now);
 	void fade(bool visible);
 
 	[[nodiscard]] Fn<void()> updater() const;
@@ -101,13 +112,16 @@ private:
 	PathShiftGradient _gradient;
 	std::unique_ptr<RpWidget> _preview;
 	crl::object_on_queue<Private> _private;
-	Ui::Animations::Simple _progressAnimation;
+	anim::value _progressShown;
+	crl::time _progressDuration = 0;
+	Ui::Animations::Basic _progressAnimation;
 	Ui::Animations::Simple _fadeAnimation;
 	Ui::Animations::Simple _fadeContentAnimation;
 	rpl::event_stream<QImage> _placeholderUpdates;
 
 	std::shared_ptr<Ui::DynamicImage> _silentPreview;
 	std::shared_ptr<Ui::DynamicImage> _soundedPreview;
+	Fn<float64()> _previewProgress;
 	Ui::Animations::Simple _fadePreviewAnimation;
 	PreviewFrame _cachedPreviewFrame;
 

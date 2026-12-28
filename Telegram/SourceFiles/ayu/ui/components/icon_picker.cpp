@@ -189,7 +189,7 @@ int IconPicker::cellAt(QPoint position) const {
 }
 
 void IconPicker::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	QPainter p(this);
 
 	const auto cell = cellWidth();
 	const auto iconSize = st::iconPickerIconSize;

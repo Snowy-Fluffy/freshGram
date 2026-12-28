@@ -13,7 +13,7 @@ public:
 	[[nodiscard]] const QImage &frame(
 		QSize size,
 		int natural,
-		const Fn<void(Painter&, int)> &drawOne);
+		const Fn<void(QPainter&, int)> &drawOne);
 
 private:
 	QImage _frame;

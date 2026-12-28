@@ -92,7 +92,10 @@ QString MessageAccessibilityName(
 		}
 	}
 
-	if (const auto media = item->media()) {
+	const auto unavailable = item->computeUnavailableReason();
+	if (!unavailable.isEmpty()) {
+		lines.push_back(unavailable);
+	} else if (const auto media = item->media()) {
 		QStringList mediaParts;
 		if (const auto document = media->document()) {
 			if (document->isVoiceMessage()) {
@@ -221,29 +224,6 @@ QString MessageAccessibilityName(
 			mediaParts.push_back(invoice->currency
 				+ u" "_q
 				+ QString::number(invoice->amount / 100.0, 'f', 2));
-		} else if (const auto gift = media->gift()) {
-			switch (gift->type) {
-			case Data::GiftType::Premium:
-				mediaParts.push_back(
-					tr::lng_sr_message_gift_premium(
-						tr::now,
-						lt_count,
-						gift->count));
-				break;
-			case Data::GiftType::Credits:
-			case Data::GiftType::StarGift:
-				mediaParts.push_back(
-					tr::lng_sr_message_gift_credits(
-						tr::now,
-						lt_count,
-						gift->count));
-				break;
-			default:
-				if (!gift->giftTitle.isEmpty()) {
-					mediaParts.push_back(gift->giftTitle);
-				}
-				break;
-			}
 		} else if (const auto todolist = media->todolist()) {
 			if (!todolist->title.text.isEmpty()) {
 				mediaParts.push_back(todolist->title.text);
@@ -452,8 +432,6 @@ QString MessageSubItemLabel(MessageSubItem item) {
 		return tr::lng_sr_message_column_dice(tr::now);
 	case MessageSubItem::Giveaway:
 		return tr::lng_sr_message_column_giveaway(tr::now);
-	case MessageSubItem::Gift:
-		return tr::lng_sr_message_column_gift(tr::now);
 	case MessageSubItem::TodoTitle:
 		return tr::lng_sr_message_column_todo_title(tr::now);
 	case MessageSubItem::TodoItems:
@@ -472,6 +450,58 @@ QString MessageSubItemLabel(MessageSubItem item) {
 	return {};
 }
 
+QString MessageSubItemIdentifier(MessageSubItem item) {
+	switch (item) {
+	case MessageSubItem::Seen: return u"seen"_q;
+	case MessageSubItem::Sender: return u"sender"_q;
+	case MessageSubItem::ViaBot: return u"via_bot"_q;
+	case MessageSubItem::Reply: return u"reply"_q;
+	case MessageSubItem::Forward: return u"forward"_q;
+	case MessageSubItem::MediaType: return u"media_type"_q;
+	case MessageSubItem::Download: return u"download"_q;
+	case MessageSubItem::Played: return u"played"_q;
+	case MessageSubItem::Artist: return u"artist"_q;
+	case MessageSubItem::Title: return u"title"_q;
+	case MessageSubItem::Filename: return u"filename"_q;
+	case MessageSubItem::Duration: return u"duration"_q;
+	case MessageSubItem::Dimensions: return u"dimensions"_q;
+	case MessageSubItem::FileSize: return u"file_size"_q;
+	case MessageSubItem::Message: return u"message"_q;
+	case MessageSubItem::Delivery: return u"delivery"_q;
+	case MessageSubItem::Edited: return u"edited"_q;
+	case MessageSubItem::Time: return u"time"_q;
+	case MessageSubItem::Reactions: return u"reactions"_q;
+	case MessageSubItem::Views: return u"views"_q;
+	case MessageSubItem::Signature: return u"signature"_q;
+	case MessageSubItem::Pinned: return u"pinned"_q;
+	case MessageSubItem::WebSite: return u"website"_q;
+	case MessageSubItem::WebTitle: return u"web_title"_q;
+	case MessageSubItem::WebDescription: return u"web_description"_q;
+	case MessageSubItem::PollQuestion: return u"poll_question"_q;
+	case MessageSubItem::PollOptions: return u"poll_options"_q;
+	case MessageSubItem::PollStatus: return u"poll_status"_q;
+	case MessageSubItem::ContactName: return u"contact_name"_q;
+	case MessageSubItem::ContactPhone: return u"contact_phone"_q;
+	case MessageSubItem::Location: return u"location"_q;
+	case MessageSubItem::StickerEmoji: return u"sticker_emoji"_q;
+	case MessageSubItem::GameTitle: return u"game_title"_q;
+	case MessageSubItem::GameDescription: return u"game_description"_q;
+	case MessageSubItem::InvoiceTitle: return u"invoice_title"_q;
+	case MessageSubItem::InvoiceAmount: return u"invoice_amount"_q;
+	case MessageSubItem::Spoiler: return u"spoiler"_q;
+	case MessageSubItem::Dice: return u"dice"_q;
+	case MessageSubItem::Giveaway: return u"giveaway"_q;
+	case MessageSubItem::TodoTitle: return u"todo_title"_q;
+	case MessageSubItem::TodoItems: return u"todo_items"_q;
+	case MessageSubItem::Factcheck: return u"factcheck"_q;
+	case MessageSubItem::ForwardDate: return u"forward_date"_q;
+	case MessageSubItem::ForwardAuthor: return u"forward_author"_q;
+	case MessageSubItem::PaidReactions: return u"paid_reactions"_q;
+	case MessageSubItem::Count: break;
+	}
+	return {};
+}
+
 QString MessageSubItemValue(
 		not_null<const Element*> view,
 		not_null<History*> history,
@@ -484,6 +514,8 @@ QString MessageSubItemValue(
 		return {};
 	}
 
+	const auto unavailable = data->computeUnavailableReason();
+	const auto media = unavailable.isEmpty() ? data->media() : nullptr;
 	switch (item) {
 	case MessageSubItem::Seen:
 		if (data->out()) {
@@ -544,7 +576,6 @@ QString MessageSubItemValue(
 		}
 		return {};
 	case MessageSubItem::MediaType: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -571,7 +602,6 @@ QString MessageSubItemValue(
 		return data->notificationText().text;
 	}
 	case MessageSubItem::Download: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -588,7 +618,6 @@ QString MessageSubItemValue(
 		return tr::lng_sr_message_not_downloaded(tr::now);
 	}
 	case MessageSubItem::Played: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -605,7 +634,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::Artist: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -619,7 +647,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::Title: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -633,7 +660,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::Filename: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -648,7 +674,6 @@ QString MessageSubItemValue(
 		return document->filename();
 	}
 	case MessageSubItem::Duration: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -665,7 +690,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::Dimensions: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -685,7 +709,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::FileSize: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -695,12 +718,10 @@ QString MessageSubItemValue(
 		}
 		return Ui::FormatSizeText(document->size);
 	}
-	case MessageSubItem::Message: {
-		if (data->media()) {
-			return data->originalText().text;
-		}
-		return data->originalText().text;
-	}
+	case MessageSubItem::Message:
+		return unavailable.isEmpty()
+			? data->originalText().text
+			: unavailable;
 	case MessageSubItem::Delivery:
 		if (data->out()) {
 			if (data->isSending()) {
@@ -773,7 +794,6 @@ QString MessageSubItemValue(
 		}
 		return {};
 	case MessageSubItem::WebSite: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -784,7 +804,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::WebTitle: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -795,7 +814,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::WebDescription: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -806,7 +824,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::PollQuestion: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -817,7 +834,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::PollOptions: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -848,7 +864,6 @@ QString MessageSubItemValue(
 		return options.join(u"; "_q);
 	}
 	case MessageSubItem::PollStatus: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -871,7 +886,6 @@ QString MessageSubItemValue(
 		return parts.join(u", "_q);
 	}
 	case MessageSubItem::ContactName: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -882,7 +896,6 @@ QString MessageSubItemValue(
 		return langFullName(contact->firstName, contact->lastName);
 	}
 	case MessageSubItem::ContactPhone: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -893,7 +906,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::Location: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -903,7 +915,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::StickerEmoji: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -917,7 +928,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::GameTitle: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -928,7 +938,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::GameDescription: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -939,7 +948,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::InvoiceTitle: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -950,7 +958,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::InvoiceAmount: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -973,14 +980,12 @@ QString MessageSubItemValue(
 		return result;
 	}
 	case MessageSubItem::Spoiler: {
-		const auto media = data->media();
 		if (media && media->hasSpoiler()) {
 			return tr::lng_sr_message_spoiler(tr::now);
 		}
 		return {};
 	}
 	case MessageSubItem::Dice: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -1006,7 +1011,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::Giveaway: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -1044,36 +1048,7 @@ QString MessageSubItemValue(
 		}
 		return {};
 	}
-	case MessageSubItem::Gift: {
-		const auto media = data->media();
-		if (!media) {
-			return {};
-		}
-		const auto gift = media->gift();
-		if (!gift) {
-			return {};
-		}
-		switch (gift->type) {
-		case Data::GiftType::Premium:
-			return tr::lng_sr_message_gift_premium(
-				tr::now,
-				lt_count,
-				gift->count);
-		case Data::GiftType::Credits:
-		case Data::GiftType::StarGift:
-			return tr::lng_sr_message_gift_credits(
-				tr::now,
-				lt_count,
-				gift->count);
-		default:
-			if (!gift->giftTitle.isEmpty()) {
-				return gift->giftTitle;
-			}
-			return {};
-		}
-	}
 	case MessageSubItem::TodoTitle: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -1084,7 +1059,6 @@ QString MessageSubItemValue(
 		return {};
 	}
 	case MessageSubItem::TodoItems: {
-		const auto media = data->media();
 		if (!media) {
 			return {};
 		}
@@ -1162,6 +1136,24 @@ std::vector<MessageSubItem> ActiveMessageSubItems(
 		}
 	}
 	return result;
+}
+
+HistoryItem *AccessibilityItemAtIndex(
+		int index,
+		const std::vector<Element*> &elements,
+		int barIndex) {
+	// The unread bar row maps to no item: a focused bar is cached as
+	// a null item with a nonnegative index, so it can never be
+	// mistaken for the message it is anchored to when rows shift.
+	if (index < 0 || (barIndex >= 0 && index == barIndex)) {
+		return nullptr;
+	}
+	const auto elementIndex = (barIndex >= 0 && index > barIndex)
+		? (index - 1)
+		: index;
+	return (elementIndex < int(elements.size()))
+		? elements[elementIndex]->data().get()
+		: nullptr;
 }
 
 } // namespace HistoryView

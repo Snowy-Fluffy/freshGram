@@ -7,30 +7,30 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/admin_log/history_admin_log_item.h"
 
+#include "api/api_chat_participants.h"
+#include "api/api_text_entities.h"
+#include "base/unixtime.h"
+#include "boxes/sticker_set_box.h"
+#include "core/application.h"
+#include "core/click_handler_types.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/data_channel.h"
+#include "data/data_file_origin.h"
+#include "data/data_forum_topic.h"
+#include "data/data_message_reaction_id.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "history/admin_log/history_admin_log_inner.h"
 #include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
 #include "history/history_location_manager.h"
-#include "api/api_chat_participants.h"
-#include "api/api_text_entities.h"
-#include "data/data_channel.h"
-#include "data/data_file_origin.h"
-#include "data/data_forum_topic.h"
-#include "data/data_user.h"
-#include "data/data_session.h"
-#include "data/data_message_reaction_id.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/basic_click_handlers.h"
-#include "boxes/sticker_set_box.h"
-#include "base/unixtime.h"
-#include "core/application.h"
-#include "core/click_handler_types.h"
-#include "main/main_session.h"
 #include "window/notifications_manager.h"
 #include "window/window_session_controller.h"
 
@@ -100,7 +100,8 @@ std::optional<MTPMessageReplyHeader> PrepareLogReply(
 					| Flag::f_quote
 					| Flag::f_quote_entities
 					| Flag::f_quote_offset
-					| Flag::f_quote_text;
+					| Flag::f_quote_text
+					| Flag::f_quote_rich;
 				return MTP_messageReplyHeader(
 					MTP_flags((data.vflags().v & ~removeFlags)
 						| Flag::f_reply_to_msg_id),
@@ -113,7 +114,8 @@ std::optional<MTPMessageReplyHeader> PrepareLogReply(
 					MTPVector<MTPMessageEntity>(), // quote_entities
 					MTPint(), // quote_offset
 					MTPint(), // todo_item_id
-					MTPbytes()); // poll_option
+					MTPbytes(), // poll_option
+					MTPVector<MTPRichText>()); // quote_rich
 			}
 		}
 		return {};
@@ -209,6 +211,23 @@ MTPMessage PrepareLogMessage(const MTPMessage &message, TimeId newDate) {
 			MTPstring(), // summary_from_language
 			data.vrich_message() ? *data.vrich_message() : MTPRichMessage());
 	});
+}
+
+[[nodiscard]] std::vector<Data::UnavailableReason> ExtractRestrictions(
+		const MTPMessage *message) {
+	return (message && message->type() == mtpc_message)
+		? Data::UnavailableReason::Extract(
+			message->c_message().vrestriction_reason())
+		: std::vector<Data::UnavailableReason>();
+}
+
+[[nodiscard]] bool Restricted(
+		not_null<HistoryItem*> item,
+		const std::vector<Data::UnavailableReason> &reasons) {
+	return !reasons.empty()
+		&& !Data::UnavailableReason::Compute(
+			&item->history()->session(),
+			reasons).isEmpty();
 }
 
 bool MediaCanHaveCaption(const MTPMessage &message) {
@@ -785,7 +804,9 @@ OwnedItem::OwnedItem(
 
 OwnedItem::OwnedItem(OwnedItem &&other)
 : _data(base::take(other._data))
-, _view(base::take(other._view)) {
+, _view(base::take(other._view))
+, _restrictions(base::take(other._restrictions))
+, _previousRestrictions(base::take(other._previousRestrictions)) {
 }
 
 OwnedItem &OwnedItem::operator=(OwnedItem &&other) {
@@ -797,6 +818,8 @@ OwnedItem &OwnedItem::operator=(OwnedItem &&other) {
 		const auto old = base::take(_data);
 		_data = base::take(other._data);
 		_view = base::take(other._view);
+		_restrictions = base::take(other._restrictions);
+		_previousRestrictions = base::take(other._previousRestrictions);
 		if (old) {
 			old->destroy();
 		}
@@ -818,6 +841,21 @@ void OwnedItem::refreshView(
 
 void OwnedItem::clearView() {
 	_view = nullptr;
+}
+
+void OwnedItem::setRestrictions(
+		std::vector<Data::UnavailableReason> reasons,
+		std::vector<Data::UnavailableReason> previousReasons) {
+	_restrictions = std::move(reasons);
+	_previousRestrictions = std::move(previousReasons);
+}
+
+bool OwnedItem::restricted() const {
+	return Restricted(_data, _restrictions);
+}
+
+bool OwnedItem::previousRestricted() const {
+	return Restricted(_data, _previousRestrictions);
 }
 
 void GenerateItems(
@@ -896,8 +934,14 @@ void GenerateItems(
 	const auto addPart = [&](
 			not_null<HistoryItem*> item,
 			TimeId sentDate = 0,
-			MsgId realId = MsgId()) {
-		return callback(OwnedItem(delegate, item), sentDate, realId);
+			MsgId realId = MsgId(),
+			const MTPMessage *source = nullptr,
+			const MTPMessage *previous = nullptr) {
+		auto owned = OwnedItem(delegate, item);
+		owned.setRestrictions(
+			ExtractRestrictions(source),
+			ExtractRestrictions(previous));
+		return callback(std::move(owned), sentDate, realId);
 	};
 
 	const auto fromName = from->name();
@@ -1068,7 +1112,8 @@ void GenerateItems(
 					PrepareLogMessage(action.vmessage(), date),
 					MessageFlag::AdminLogEntry),
 				ExtractSentDate(action.vmessage()),
-				realId);
+				realId,
+				&action.vmessage());
 		}, [&](const auto &) {
 			const auto text = tr::lng_admin_log_unpinned_message(
 				tr::now,
@@ -1159,7 +1204,12 @@ void GenerateItems(
 			oldValue,
 			prevPhoto,
 			prevDocument);
-		addPart(body, sentDate, realId);
+		addPart(
+			body,
+			sentDate,
+			realId,
+			&action.vnew_message(),
+			&action.vprev_message());
 	};
 
 	const auto createDeleteMessage = [&](const LogDelete &action) {
@@ -1177,7 +1227,8 @@ void GenerateItems(
 				PrepareLogMessage(action.vmessage(), date),
 				MessageFlag::AdminLogEntry),
 			ExtractSentDate(action.vmessage()),
-			realId);
+			realId,
+			&action.vmessage());
 	};
 
 	const auto createParticipantJoin = [&](const LogJoin&) {
@@ -1355,7 +1406,8 @@ void GenerateItems(
 				PrepareLogMessage(action.vmessage(), date),
 				MessageFlag::AdminLogEntry),
 			ExtractSentDate(action.vmessage()),
-			realId);
+			realId,
+			&action.vmessage());
 	};
 
 	const auto createChangeLinkedChat = [&](const LogDiscussion &action) {
@@ -1400,14 +1452,11 @@ void GenerateItems(
 	const auto createChangeLocation = [&](const LogLocation &action) {
 		action.vnew_value().match([&](const MTPDchannelLocation &data) {
 			const auto address = qs(data.vaddress());
-			const auto link = data.vgeo_point().match([&](
-					const MTPDgeoPoint &data) {
-				return tr::link(
-					address,
-					LocationClickHandler::Url(Data::LocationPoint(data)));
-			}, [&](const MTPDgeoPointEmpty &) {
-				return TextWithEntities{ .text = address };
-			});
+			const auto point = Data::LocationPoint::FromMTP(
+				data.vgeo_point());
+			const auto link = point
+				? tr::link(address, LocationClickHandler::Url(*point))
+				: tr::marked(address);
 			const auto text = tr::lng_admin_log_changed_location_chat(
 				tr::now,
 				lt_from,
@@ -1739,7 +1788,8 @@ void GenerateItems(
 				PrepareLogMessage(data.vmessage(), date),
 				MessageFlag::AdminLogEntry),
 			ExtractSentDate(data.vmessage()),
-			realId);
+			realId,
+			&data.vmessage());
 	};
 
 	const auto createChangeAvailableReactions = [&](
@@ -1995,7 +2045,7 @@ void GenerateItems(
 		const auto nextColor = (now.type() == mtpc_peerColor)
 			? now.c_peerColor().vcolor()
 			: tl::conditional<MTPint>();
-		if (prevColor != nextColor) {
+		if (prevColor.value_or(-1) != nextColor.value_or(-1)) {
 			const auto wrap = [&](tl::conditional<MTPint> value) {
 				return value
 					? value->v

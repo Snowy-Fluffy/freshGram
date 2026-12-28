@@ -7,26 +7,27 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_transcribe_button.h"
 
+#include "api/api_transcribes.h"
+#include "apiwrap.h"
 #include "base/unixtime.h"
 #include "boxes/premium_preview_box.h"
 #include "core/click_handler_types.h" // ClickHandlerContext
-#include "history/history.h"
-#include "history/history_item.h"
 #include "data/data_document.h"
 #include "data/data_session.h"
-#include "main/main_session.h"
+#include "history/history.h"
+#include "history/history_item.h"
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "settings/sections/settings_premium.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/radial_animation.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
-#include "api/api_transcribes.h"
 #include "ayu/features/recognition/local_transcribe.h"
-#include "apiwrap.h"
-#include "styles/style_chat.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_chat.h"
 
 namespace HistoryView {
 namespace {
@@ -49,6 +50,27 @@ void ClipPainterForLock(QPainter &p, bool roundview, const QRect &r) {
 	const auto clear = QRect(pos + r.topLeft(), size);
 	clipPath.addRoundedRect(clear, clear.width() * 0.5, clear.height() * 0.5);
 	p.setClipPath(clipPath);
+}
+
+[[nodiscard]] bool HasLock(not_null<HistoryItem*> item, bool summarize) {
+	const auto session = &item->history()->session();
+	if (session->premium()) {
+		return false;
+	}
+	const auto transcribes = &session->api().transcribes();
+	if (summarize) {
+		return transcribes->summary(item).premiumRequired;
+	}
+	if (transcribes->onDevice(item)
+		|| transcribes->freeFor(item)
+		|| transcribes->trialsCount()) {
+		return false;
+	}
+	const auto until = transcribes->trialsRefreshAt();
+	if (!until || base::unixtime::now() >= until) {
+		return false;
+	}
+	return true;
 }
 
 } // namespace
@@ -136,7 +158,7 @@ void TranscribeButton::paint(
 
 		p.drawEllipse(r);
 		if (_summarize) {
-			if (hasLock()) {
+			if (HasLock(_item, _summarize)) {
 				context.st->historyFastTranscribeLock().paint(
 					p,
 					r.topLeft() + st::historyFastSummaryLockPos,
@@ -224,7 +246,7 @@ void TranscribeButton::paint(
 					p.restore();
 				}
 			}
-		} else if (!_loading && hasLock()) {
+		} else if (!_loading && HasLock(_item, _summarize)) {
 			ClipPainterForLock(p, true, r);
 			context.st->historyFastTranscribeIcon().paintInCenter(p, r);
 			p.setClipping(false);
@@ -249,7 +271,7 @@ void TranscribeButton::paint(
 				_st->bg);
 		} else if (state.arcLength < arc::kFullLength) {
 			const auto opacity = p.opacity();
-			p.setOpacity(state.shown * (1. - opened));
+			p.setOpacity(opacity * state.shown * (1. - opened));
 			p.drawArc(r, state.arcFrom, state.arcLength);
 			p.setOpacity(opacity);
 		}
@@ -292,7 +314,7 @@ void TranscribeButton::paint(
 	if (opened > 0.) {
 		if (opened != 1.) {
 			p.save();
-			p.setOpacity(opened);
+			p.setOpacity(p.opacity() * opened);
 			p.translate(r.center());
 			p.scale(opened, opened);
 			p.translate(-r.center());
@@ -305,13 +327,13 @@ void TranscribeButton::paint(
 	if (opened < 1.) {
 		if (opened != 0.) {
 			p.save();
-			p.setOpacity(1. - opened);
+			p.setOpacity(p.opacity() * (1. - opened));
 			p.translate(r.center());
 			p.scale(1. - opened, 1. - opened);
 			p.translate(-r.center());
 		}
 
-		if (!_loading && hasLock()) {
+		if (!_loading && HasLock(_item, _summarize)) {
 			ClipPainterForLock(p, false, r);
 			stm->historyTranscribeIcon.paintInCenter(p, r);
 			p.setClipping(false);
@@ -327,27 +349,6 @@ void TranscribeButton::paint(
 			p.restore();
 		}
 	}
-	p.setOpacity(1.);
-}
-
-bool TranscribeButton::hasLock() const {
-	const auto session = &_item->history()->session();
-	if (session->premium()
-		|| (!_summarize && FreshRecognition::LocalTranscriptionEnabled())) {
-		return false;
-	}
-	const auto transcribes = &session->api().transcribes();
-	if (_summarize) {
-		return transcribes->summary(_item).premiumRequired;
-	}
-	if (transcribes->freeFor(_item) || transcribes->trialsCount()) {
-		return false;
-	}
-	const auto until = transcribes->trialsRefreshAt();
-	if (!until || base::unixtime::now() >= until) {
-		return false;
-	}
-	return true;
 }
 
 void TranscribeButton::setOpened(bool opened, Fn<void()> update) {
@@ -380,15 +381,17 @@ ClickHandlerPtr TranscribeButton::link() {
 		if (!item) {
 			return;
 		}
+		auto &transcribes = session->api().transcribes();
 		if (session->premium()
-			|| (!summarize && FreshRecognition::LocalTranscriptionEnabled())) {
-			auto &transcribes = session->api().transcribes();
+			|| (!summarize
+				&& (FreshRecognition::LocalTranscriptionEnabled()
+					|| transcribes.onDevice(item)))) {
 			return summarize
 				? transcribes.toggleSummary(item)
 				: transcribes.toggle(item);
 		}
 		const auto my = context.other.value<ClickHandlerContext>();
-		if (hasLock()) {
+		if (HasLock(item, summarize)) {
 			if (const auto controller = my.sessionWindow.get()) {
 				if (summarize) {
 					Settings::ShowPremium(controller, u"summary"_q);
@@ -400,8 +403,8 @@ ClickHandlerPtr TranscribeButton::link() {
 			}
 		} else {
 			const auto max = session->api().transcribes().trialsMaxLengthMs();
-			const auto doc = _item->media()
-				? _item->media()->document()
+			const auto doc = item->media()
+				? item->media()->document()
 				: nullptr;
 			if (doc && (doc->isVoiceMessage() || doc->isVideoMessage())) {
 				if (doc->duration() > max) {

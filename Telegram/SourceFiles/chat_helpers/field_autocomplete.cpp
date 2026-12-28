@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/components/recent_inline_bots.h"
 #include "data/components/top_peers.h"
 #include "data/stickers/data_stickers.h"
+#include "data/stickers/data_stickers_settings.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
@@ -55,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/round_rect.h"
 #include "ui/ui_utility.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_dialogs.h"
@@ -101,8 +103,8 @@ template <typename T, typename U>
 class FieldAutocomplete::Inner final : public Ui::RpWidget {
 public:
 	struct ScrollTo {
-		int top;
-		int bottom;
+		int top = 0;
+		int bottom = 0;
 	};
 
 	Inner(
@@ -121,6 +123,7 @@ public:
 		FieldAutocomplete::ChooseMethod method,
 		int index,
 		Api::SendOptions options = {}) const;
+	void startPressDragSelect();
 
 	void setSendMenuDetails(Fn<SendMenu::Details()> &&callback);
 	void rowsUpdated();
@@ -140,8 +143,8 @@ public:
 
 private:
 	void paintEvent(QPaintEvent *e) override;
-	void paintStickers(Painter &p, QRect clip);
-	void paintRows(Painter &p, QRect clip);
+	void paintStickers(QPainter &p, QRect clip);
+	void paintRows(QPainter &p, QRect clip);
 	void paintShadow(QPainter &p, int top);
 	void resizeEvent(QResizeEvent *e) override;
 
@@ -194,6 +197,7 @@ private:
 	bool _mouseSelection = false;
 	bool _overDelete = false;
 	bool _previewShown = false;
+	bool _dragSelect = false;
 	bool _adjustShadowLeft = false;
 
 	const std::unique_ptr<Ui::PathShiftGradient> _pathGradient;
@@ -371,7 +375,7 @@ auto FieldAutocomplete::choosingProcesses() const
 FieldAutocomplete::~FieldAutocomplete() = default;
 
 void FieldAutocomplete::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto opacity = _opacityAnimation.value(_hiding ? 0. : 1.);
 	if (opacity < 1.) {
@@ -1068,6 +1072,12 @@ bool FieldAutocomplete::chooseSelected(ChooseMethod method) const {
 	return _inner->chooseSelected(method);
 }
 
+void FieldAutocomplete::startPressDragSelect() {
+	if (_inner && !_inner->isHidden()) {
+		_inner->startPressDragSelect();
+	}
+}
+
 void FieldAutocomplete::setSendMenuDetails(
 		Fn<SendMenu::Details()> &&callback) {
 	_inner->setSendMenuDetails(std::move(callback));
@@ -1145,7 +1155,7 @@ FieldAutocomplete::Inner::Inner(
 }
 
 void FieldAutocomplete::Inner::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	if (clip != rect()) {
@@ -1166,7 +1176,7 @@ void FieldAutocomplete::Inner::paintShadow(QPainter &p, int top) {
 	p.fillRect(left, top, width() - left, st::lineWidth, st::shadowFg);
 }
 
-void FieldAutocomplete::Inner::paintStickers(Painter &p, QRect clip) {
+void FieldAutocomplete::Inner::paintStickers(QPainter &p, QRect clip) {
 	_pathGradient->startFrame(
 		0,
 		width(),
@@ -1247,7 +1257,7 @@ void FieldAutocomplete::Inner::paintStickers(Painter &p, QRect clip) {
 						},
 						paused ? 0 : now));
 			} else if (const auto image = media->getStickerSmall()) {
-				p.drawPixmapLeft(innerPos, width(), image->pix(size));
+				Ui::DrawPixmapLeft(p, innerPos, width(), image->pix(size));
 			} else {
 				PaintStickerThumbnailPath(
 					p,
@@ -1269,7 +1279,7 @@ void FieldAutocomplete::Inner::paintStickers(Painter &p, QRect clip) {
 	}
 }
 
-void FieldAutocomplete::Inner::paintRows(Painter &p, QRect clip) {
+void FieldAutocomplete::Inner::paintRows(QPainter &p, QRect clip) {
 	const auto mentionLeft = 2 * st::mentionPadding.left()
 		+ st::mentionPhotoSize;
 	const auto mentionWidth = width()
@@ -1721,12 +1731,32 @@ void FieldAutocomplete::Inner::mousePressEvent(QMouseEvent *e) {
 	}
 }
 
+void FieldAutocomplete::Inner::startPressDragSelect() {
+	if (_dragSelect || isHidden()) {
+		return;
+	}
+	_dragSelect = true;
+	selectByMouse(QCursor::pos());
+	grabMouse();
+}
+
 void FieldAutocomplete::Inner::mouseReleaseEvent(QMouseEvent *e) {
 	_previewTimer.cancel();
 
 	const auto pressed = std::exchange(_down, -1);
 
 	selectByMouse(e->globalPos());
+
+	if (_dragSelect) {
+		_dragSelect = false;
+		if (mouseGrabber() == this) {
+			releaseMouse();
+		}
+		if (_sel >= 0 && _srows->empty()) {
+			chooseSelected(FieldAutocomplete::ChooseMethod::ByClick);
+		}
+		return;
+	}
 
 	if (_previewShown) {
 		_previewShown = false;
@@ -2092,7 +2122,9 @@ void InitFieldAutocomplete(
 		if (byTab && data.command.size() > 1) {
 			field->insertTag(data.command);
 		} else if (!shortcut) {
-			sendCommand(data.command);
+			if (!sendCommand(data.command)) {
+				return;
+			}
 			setText(
 				field->getTextWithTagsPart(field->textCursor().position()));
 		} else if (processShortcut) {
@@ -2181,8 +2213,9 @@ void InitFieldAutocomplete(
 		}
 	}, raw->lifetime());
 
-	peer->owner().stickers().updated(
-		Data::StickersType::Stickers
+	rpl::merge(
+		peer->owner().stickers().updated(Data::StickersType::Stickers),
+		Data::StickerSuggestionsValue() | rpl::skip(1) | rpl::to_empty
 	) | rpl::on_next(updateStickersByEmoji, raw->lifetime());
 
 	QObject::connect(

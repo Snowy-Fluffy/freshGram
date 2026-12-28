@@ -13,9 +13,9 @@
 #include "base/options.h"
 #include "base/platform/base_platform_info.h"
 
-#if !defined(Q_OS_MAC) && !defined(Q_OS_WIN)
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
 #include "base/platform/linux/base_linux_library.h"
-#endif // !Q_OS_MAC && !Q_OS_WIN
+#endif // !Q_OS_MACOS && !Q_OS_WIN
 
 #include <QtCore/QSet>
 #include <QtCore/QFile>
@@ -33,24 +33,25 @@
 #include <EGL/egl.h>
 #endif // DESKTOP_APP_USE_ANGLE
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
 #include <rhi/qrhi.h>
-#if !defined(Q_OS_MAC) && !defined(Q_OS_WIN)
+#include <qpa/qplatformbackingstore.h>
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
 #include <QtGui/QOffscreenSurface>
 #include <QtGui/QSurfaceFormat>
 #if QT_CONFIG(vulkan)
 #include <QtGui/QVulkanInstance>
 #endif // QT_CONFIG(vulkan)
-#endif // !Q_OS_MAC && !Q_OS_WIN
-#endif // Qt >= 6.7
+#endif // !Q_OS_MACOS && !Q_OS_WIN
+#endif // Qt >= 6.7 && !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 
-#if !defined(Q_OS_MAC) && !defined(Q_OS_WIN)
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
 extern "C" {
 void _libOpenGL_so_tramp_resolve_all(void) __attribute__((weak));
 void _libEGL_so_tramp_resolve_all(void) __attribute__((weak));
 void _libGLX_so_tramp_resolve_all(void) __attribute__((weak));
 } // extern "C"
-#endif // !Q_OS_MAC && !Q_OS_WIN
+#endif // !Q_OS_MACOS && !Q_OS_WIN
 
 #define LOG_ONCE(x) [[maybe_unused]] static auto logged = [&] { LOG(x); return true; }();
 
@@ -71,16 +72,34 @@ base::options::toggle OptionUseQtRhi({
 	.description = "Render the main window on the GPU instead of the CPU.",
 	.defaultValue = true,
 	.scope = [] {
-		return (!Platform::IsWindows() || Platform::IsWindowsARM64())
-			&& QLibraryInfo::version() >= QVersionNumber(6, 7);
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
+		return QLibraryInfo::version() >= QVersionNumber(6, 7);
+#else // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
+		return false;
+#endif // DESKTOP_APP_DISABLE_PRIVATE_QT_API
+	},
+	.restartRequired = true,
+});
+
+base::options::toggle OptionForceANGLE({
+	.id = kOptionForceANGLE,
+	.name = "Force ANGLE renderer",
+	.description = "Use ANGLE for accelerated media and calls. "
+		"Render the main window on the CPU.",
+	.defaultValue = false,
+	.scope = [] {
+#if defined DESKTOP_APP_USE_ANGLE && QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		return true;
+#else
+		return false;
+#endif
 	},
 	.restartRequired = true,
 });
 
 [[nodiscard]] bool VulkanRhiAvailable() {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && QT_CONFIG(vulkan)
-	return !Platform::IsMac()
-		&& !Platform::IsWindows()
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && QT_CONFIG(vulkan) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+	return Platform::IsWayland()
 		&& QLibraryInfo::version() >= QVersionNumber(6, 7);
 #else
 	return false;
@@ -92,7 +111,7 @@ base::options::toggle OptionEnableVulkanRhi({
 	.name = "Enable Vulkan renderer",
 	.description = "Use Vulkan for GPU rendering "
 		"instead of OpenGL when it is available.",
-	.defaultValue = false,
+	.defaultValue = true,
 	.scope = [] { return VulkanRhiAvailable(); },
 	.restartRequired = true,
 });
@@ -127,7 +146,7 @@ void CrashCheckStart(CrashCheckStage stage) {
 }
 
 [[nodiscard]] bool OpenGLLibraryAvailable() {
-#if !defined(Q_OS_MAC) && !defined(Q_OS_WIN)
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
 	static const auto available = [] {
 		const auto check = [](void (*tramp)(), const char *name) {
 			return !tramp
@@ -144,13 +163,13 @@ void CrashCheckStart(CrashCheckStage stage) {
 		return true;
 	}();
 	return available;
-#else // !Q_OS_MAC && !Q_OS_WIN
+#else // !Q_OS_MACOS && !Q_OS_WIN
 	return true;
-#endif // Q_OS_MAC || Q_OS_WIN
+#endif // Q_OS_MACOS || Q_OS_WIN
 }
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-#if !defined(Q_OS_MAC) && !defined(Q_OS_WIN) && QT_CONFIG(vulkan)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN) && QT_CONFIG(vulkan)
 // Before 545 NVIDIA presents Vulkan via egl-wayland, crashing on first frame.
 constexpr auto kNvidiaNativeWaylandWsiSince = 545;
 
@@ -193,7 +212,8 @@ constexpr auto kNvidiaNativeWaylandWsiSince = 545;
 			< kNvidiaNativeWaylandWsiSince);
 }
 
-[[nodiscard]] std::optional<RhiCapabilities> ProbeVulkanCapabilities() {
+[[nodiscard]] std::optional<RhiCapabilities> ProbeVulkanCapabilities(
+		QRhi::Flags flags) {
 	auto instance = QVulkanInstance();
 	if (instance.supportedApiVersion() >= QVersionNumber(1, 1)) {
 		instance.setApiVersion(QVersionNumber(1, 1));
@@ -205,7 +225,7 @@ constexpr auto kNvidiaNativeWaylandWsiSince = 545;
 	auto params = QRhiVulkanInitParams();
 	params.inst = &instance;
 	const auto rhi = std::unique_ptr<QRhi>(
-		QRhi::create(QRhi::Vulkan, &params));
+		QRhi::create(QRhi::Vulkan, &params, flags));
 	if (!rhi) {
 		LOG(("RHI: Vulkan probe failed, no device."));
 		return std::nullopt;
@@ -233,26 +253,30 @@ constexpr auto kNvidiaNativeWaylandWsiSince = 545;
 		.vulkan = true,
 	};
 }
-#endif // !Q_OS_MAC && !Q_OS_WIN && QT_CONFIG(vulkan)
+#endif // !Q_OS_MACOS && !Q_OS_WIN && QT_CONFIG(vulkan)
 
 [[nodiscard]] RhiCapabilities ProbeRhiCapabilities() {
-#if !defined(Q_OS_MAC) && !defined(Q_OS_WIN)
+	const auto flags = qEnvironmentVariableIntValue(
+		"QSG_RHI_PREFER_SOFTWARE_RENDERER")
+		? QRhi::Flags(QRhi::PreferSoftwareRenderer)
+		: QRhi::Flags();
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
 	auto offscreen = std::unique_ptr<QOffscreenSurface>();
-#endif // !Q_OS_MAC && !Q_OS_WIN
+#endif // !Q_OS_MACOS && !Q_OS_WIN
 	auto rhi = std::unique_ptr<QRhi>();
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	if (Platform::MetalSupported()) {
 		auto params = QRhiMetalInitParams();
-		rhi.reset(QRhi::create(QRhi::Metal, &params));
+		rhi.reset(QRhi::create(QRhi::Metal, &params, flags));
 	}
-#elif defined(Q_OS_WIN) // Q_OS_MAC
+#elif defined(Q_OS_WIN) // Q_OS_MACOS
 	auto params = QRhiD3D11InitParams();
-	rhi.reset(QRhi::create(QRhi::D3D11, &params));
-#else // Q_OS_MAC || Q_OS_WIN
+	rhi.reset(QRhi::create(QRhi::D3D11, &params, flags));
+#else // Q_OS_MACOS || Q_OS_WIN
 #if QT_CONFIG(vulkan)
-	if (OptionEnableVulkanRhi.value()) {
+	if (OptionEnableVulkanRhi.relevant() && OptionEnableVulkanRhi.value()) {
 		CrashCheckStart(CrashCheckStage::Vulkan);
-		if (const auto vulkan = ProbeVulkanCapabilities()) {
+		if (const auto vulkan = ProbeVulkanCapabilities(flags)) {
 			return *vulkan;
 		}
 		LOG(("RHI: Falling back to OpenGL."));
@@ -271,7 +295,7 @@ constexpr auto kNvidiaNativeWaylandWsiSince = 545;
 		auto params = QRhiGles2InitParams();
 		params.format = format;
 		params.fallbackSurface = offscreen.get();
-		rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
+		rhi.reset(QRhi::create(QRhi::OpenGLES2, &params, flags));
 	};
 	// Compute needs a 4.3 core context, plain 3D rendering does not. Probe
 	// the richer format first to detect compute, then fall back so a
@@ -283,26 +307,37 @@ constexpr auto kNvidiaNativeWaylandWsiSince = 545;
 	if (!rhi) {
 		tryCreate(QSurfaceFormat::defaultFormat());
 	}
-#endif // Q_OS_MAC || Q_OS_WIN
+#endif // Q_OS_MACOS || Q_OS_WIN
 	if (!rhi) {
 		LOG(("RHI: Probe failed, no device."));
 		return {};
 	}
+	const auto info = rhi->driverInfo();
+	// Qt reports no device type on OpenGL, Mesa names its CPU rasterizers.
+	const auto software = (info.deviceType == QRhiDriverInfo::CpuDevice)
+		|| info.deviceName.contains("llvmpipe")
+		|| info.deviceName.contains("softpipe");
 	const auto compute = rhi->isFeatureSupported(QRhi::Compute);
-	LOG(("RHI: Probe backend=%1 device=%2 compute=%3."
+	LOG(("RHI: Probe backend=%1 device=%2 software=%3 compute=%4."
 		).arg(rhi->backendName()
-		).arg(rhi->driverInfo().deviceName
+		).arg(info.deviceName
+		).arg(software ? "yes" : "no"
 		).arg(compute ? "yes" : "no"));
+	if (software) {
+		LOG(("RHI: Not supported, software device."));
+		return {};
+	}
 	return {
 		.supported = true,
 		.compute = compute,
 	};
 }
-#endif // Qt >= 6.7
+#endif // Qt >= 6.7 && !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 
 } // namespace
 
 const char kOptionUseQtRhi[] = "use-qt-rhi";
+const char kOptionForceANGLE[] = "force-angle";
 const char kOptionEnableVulkanRhi[] = "enable-vulkan-rhi";
 
 Capabilities CheckCapabilities(QWidget *widget) {
@@ -448,11 +483,15 @@ Capabilities CheckCapabilities(QWidget *widget) {
 		LOG(("OpenGL Extensions: %1").arg(list.join(", ")));
 
 #ifdef DESKTOP_APP_USE_ANGLE
-		auto egllist = QStringList();
-		for (const auto &extension : EGLExtensions(context)) {
-			egllist.append(QString::fromLatin1(extension));
+		// A desktop GL context has no EGL display, asking for one only
+		// makes the platform plugin complain about an invalid key.
+		if (context->isOpenGLES()) {
+			auto egllist = QStringList();
+			for (const auto &extension : EGLExtensions(context)) {
+				egllist.append(QString::fromLatin1(extension));
+			}
+			LOG(("EGL Extensions: %1").arg(egllist.join(", ")));
 		}
-		LOG(("EGL Extensions: %1").arg(egllist.join(", ")));
 #endif // DESKTOP_APP_USE_ANGLE
 
 		return true;
@@ -492,8 +531,9 @@ Backend ChooseBackendDefault(Capabilities capabilities) {
 }
 
 bool WidgetsRhiEnabled() {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-	if (!OptionUseQtRhi.value()) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+	if (!OptionUseQtRhi.value()
+		|| (OptionForceANGLE.relevant() && OptionForceANGLE.value())) {
 		return false;
 	} else if (!Platform::IsMac()) {
 		if (ForceDisabled || LastCrashCheckFailed()) {
@@ -515,7 +555,7 @@ bool WidgetsRhiVulkan() {
 }
 
 RhiCapabilities CheckRhiCapabilities() {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	static const auto result = [] {
 		if (!Platform::IsMac()) {
 			if (ForceDisabled || LastCrashCheckFailed()) {
@@ -570,6 +610,19 @@ void CrashCheckFirstFrame(not_null<QWidget*> window) {
 	if (Platform::IsMac()) {
 		return;
 	}
+#ifdef QT_RHI_DRIVER_CALL_GUARD
+	// WHY: only Qt and the GPU driver run inside the guarded calls,
+	// so a crash in our own rendering never disables RHI.
+	qt_set_rhi_driver_call_guard([](bool begin) {
+		if (begin) {
+			CrashCheckStart(WidgetsRhiVulkan()
+				? CrashCheckStage::Vulkan
+				: CrashCheckStage::OpenGL);
+		} else {
+			CrashCheckFinish();
+		}
+	});
+#else // QT_RHI_DRIVER_CALL_GUARD
 	struct State {
 		QPointer<QWindow> handle;
 		bool armed = false;
@@ -606,6 +659,7 @@ void CrashCheckFirstFrame(not_null<QWidget*> window) {
 		return base::EventFilterResult::Continue;
 	});
 	attach();
+#endif // QT_RHI_DRIVER_CALL_GUARD
 }
 
 void ForceDisable(bool disable) {
@@ -617,6 +671,32 @@ void ForceDisable(bool disable) {
 #ifdef DESKTOP_APP_USE_ANGLE
 void ConfigureANGLE() {
 	qunsetenv("DESKTOP_APP_QT_ANGLE_PLATFORM");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+	// Restarted instance inherits variables set below, marker tells them apart
+	// from user ones, which are left alone together with backend file choice.
+	if (qEnvironmentVariableIntValue("DESKTOP_APP_QT_OPENGL_DEFAULT")) {
+		qunsetenv("QT_OPENGL");
+		qunsetenv("QT_ANGLE_PLATFORM");
+	}
+	if (OptionForceANGLE.value()) {
+		qputenv("QT_OPENGL", "angle");
+		LOG(("ANGLE: Forced by experimental option, RHI disabled."));
+		if (!qEnvironmentVariableIsEmpty("QT_ANGLE_PLATFORM")) {
+			return;
+		}
+	} else if (!qEnvironmentVariableIsEmpty("QT_OPENGL")
+		|| !qEnvironmentVariableIsEmpty("QT_ANGLE_PLATFORM")) {
+		return;
+	}
+	// Old Intel WGL drivers blit SwapBuffers output at style frame offset,
+	// ignoring custom WM_NCCALCSIZE client area, so prefer ANGLE like Qt 5.
+	qputenv("DESKTOP_APP_QT_OPENGL_DEFAULT", "1");
+	qputenv("QT_OPENGL", "angle");
+	if (!Platform::IsWindows8OrGreater()) {
+		// Default D3D11 EGL display is absent without Platform Update.
+		qputenv("QT_ANGLE_PLATFORM", "d3d9");
+	}
+#endif // Qt >= 6
 	const auto path = Ui::Integration::Instance().angleBackendFilePath();
 	if (path.isEmpty()) {
 		return;
@@ -627,10 +707,22 @@ void ConfigureANGLE() {
 	}
 	auto bytes = f.read(32);
 	const auto check = [&](const char *backend, ANGLE angle) {
-		if (bytes.startsWith(backend)) {
-			ResolvedANGLE = angle;
-			qputenv("DESKTOP_APP_QT_ANGLE_PLATFORM", backend);
+		if (!bytes.startsWith(backend)) {
+			return;
 		}
+		ResolvedANGLE = angle;
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+		qputenv("DESKTOP_APP_QT_ANGLE_PLATFORM", backend);
+#else // Qt < 6
+		if (angle != ANGLE::D3D9 && !Platform::IsWindows8OrGreater()) {
+			// D3D11 needs Platform Update, keep d3d9 default set above.
+			ResolvedANGLE = ANGLE::D3D9;
+			return;
+		}
+		// Qt 6 picks ANGLE backend by QT_ANGLE_PLATFORM, read lazily on
+		// first context creation.
+		qputenv("QT_ANGLE_PLATFORM", backend);
+#endif // Qt >= 6
 	};
 	//check("gl", ANGLE::OpenGL);
 	check("d3d9", ANGLE::D3D9);

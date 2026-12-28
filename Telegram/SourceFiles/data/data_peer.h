@@ -8,10 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "data/notify/data_peer_notify_settings.h"
-#include "data/data_types.h"
-#include "data/data_flags.h"
 #include "data/data_cloud_file.h"
+#include "data/data_flags.h"
 #include "data/data_peer_common.h"
+#include "data/data_types.h"
+#include "data/data_user_names.h"
 #include "ui/userpic_view.h"
 
 struct BotInfo;
@@ -151,9 +152,6 @@ struct AllowedReactions {
 [[nodiscard]] PeerData *PeerFromInputMTP(
 	not_null<Session*> owner,
 	const MTPInputPeer &input);
-[[nodiscard]] UserData *UserFromInputMTP(
-	not_null<Session*> owner,
-	const MTPInputUser &input);
 
 [[nodiscard]] Ui::ColorCollectible ParseColorCollectible(
 	const MTPDpeerColorCollectible &data);
@@ -186,7 +184,9 @@ enum class PeerBarSetting {
 	HasBusinessBot = (1 << 8),
 	BusinessBotPaused = (1 << 9),
 	BusinessBotCanReply = (1 << 10),
-	Unknown = (1 << 11),
+	HasBotInviter = (1 << 11),
+	Unknown = (1 << 12),
+	Spam = (1 << 13),
 };
 inline constexpr bool is_flag_type(PeerBarSetting) { return true; };
 using PeerBarSettings = base::flags<PeerBarSetting>;
@@ -199,6 +199,8 @@ struct PeerBarDetails {
 	QString requestChatTitle;
 	TimeId requestChatDate = 0;
 	UserData *businessBot = nullptr;
+	UserData *botInviter = nullptr;
+	UserData *botOwner = nullptr;
 	QString businessBotManageUrl;
 	int paysPerMessage = 0;
 };
@@ -491,7 +493,8 @@ public:
 	[[nodiscard]] bool canDeleteStories() const;
 	[[nodiscard]] bool canManageGifts() const;
 	[[nodiscard]] bool canTransferGifts() const;
-	[[nodiscard]] bool canExportChatHistory() const;
+	[[nodiscard]] bool canExportChatHistory(
+		const Data::ForumTopic *topic = nullptr) const;
 	[[nodiscard]] bool autoTranslation() const;
 
 	// Returns true if about text was changed.
@@ -513,14 +516,22 @@ public:
 			? _barSettings.changes()
 			: (_barSettings.value() | rpl::type_erased);
 	}
+	[[nodiscard]] bool isSpamMarked() const;
+	void setSpamMarked(bool marked);
+	[[nodiscard]] mtpRequestId notSpamRequestId() const;
+	void setNotSpamRequestId(mtpRequestId requestId);
 	[[nodiscard]] int paysPerMessage() const;
 	void clearPaysPerMessage();
 	[[nodiscard]] bool hideLinks() const;
+	[[nodiscard]] bool hideEmojiStatus() const;
+	[[nodiscard]] bool keepIncomingUnread() const;
 	[[nodiscard]] QString requestChatTitle() const;
 	[[nodiscard]] TimeId requestChatDate() const;
 	[[nodiscard]] UserData *businessBot() const;
 	[[nodiscard]] QString businessBotManageUrl() const;
 	void clearBusinessBot();
+	[[nodiscard]] UserData *botInviter() const;
+	[[nodiscard]] UserData *botOwner() const;
 	[[nodiscard]] QString phoneCountryCode() const;
 	[[nodiscard]] int registrationMonth() const;
 	[[nodiscard]] int registrationYear() const;
@@ -618,6 +629,9 @@ protected:
 		const QString &newName,
 		const QString &newNameOrPhone,
 		const QString &newUsername);
+	void updateUsernames(
+		Data::UsernamesInfo &info,
+		const Data::Usernames &newUsernames);
 	void updateUserpic(PhotoId photoId, MTP::DcId dcId, bool hasVideo);
 	void clearUserpic();
 	void invalidateEmptyUserpic();
@@ -625,6 +639,7 @@ protected:
 
 private:
 	void fillNames();
+	void refreshNameWords();
 	[[nodiscard]] not_null<Ui::EmptyUserpic*> ensureEmptyUserpic() const;
 	[[nodiscard]] virtual auto unavailableReasons() const
 		-> const std::vector<Data::UnavailableReason> &;
@@ -661,8 +676,10 @@ private:
 	uint32 _sensitiveContent : 1 = 0;
 	uint32 _wallPaperOverriden : 1 = 0;
 	uint32 _checkedTrustedPayForMessage : 1 = 0;
+	uint32 _spamMarked : 1 = 0;
 
 	TimeId _ttlPeriod = 0;
+	mtpRequestId _notSpamRequestId = 0;
 
 	BarSettings _barSettings = PeerBarSettings(PeerBarSetting::Unknown);
 	std::unique_ptr<PeerBarDetails> _barDetails;

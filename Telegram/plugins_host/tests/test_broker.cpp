@@ -2509,6 +2509,48 @@ void TestAuditTrail() {
 	CHECK(fixture.audit.size() == 2 && fixture.audit[1] == "account.info:denied");
 }
 
+void TestActionTrail() {
+	auto fixture = Fixture({ "storage.private" });
+	auto actions = std::vector<std::string>();
+	auto works = std::vector<std::function<void()>>();
+	fixture.services.action = [&](
+			std::string_view op,
+			std::string_view details,
+			std::string_view outcome) {
+		actions.push_back(std::string(op)
+			+ "|" + std::string(details)
+			+ "|" + std::string(outcome));
+	};
+	fixture.services.post = [&](std::function<void()> work) {
+		works.push_back(std::move(work));
+	};
+	fixture.services.after = [](int64_t, std::function<void()>) {};
+	fixture.services.complete = [](int64_t, cbor::Value) {};
+	const auto broker = std::make_shared<Broker>(fixture.grants, fixture.services);
+	CHECK(IsOk(broker->call(Request("storage.get", { { "key", Text("k") } }))));
+	CHECK(actions.size() == 1 && actions[0] == "storage.get|key=k|ok");
+
+	auto awaited = *Request("messages.send", {
+		{ "chat", Int(5) },
+		{ "text", Text("secret") },
+	}).asMap();
+	awaited.push_back({ "async", cbor::Value::FromBool(true) });
+	CHECK(IsOk(broker->call(cbor::Value::FromMap(std::move(awaited)))));
+	CHECK(actions.size() == 1);
+	CHECK(works.size() == 1);
+	for (const auto &work : works) {
+		work();
+	}
+	CHECK(actions.size() == 2 && actions[1] == "messages.send|chat=5 text=6b|denied");
+
+	const auto args = cbor::Value::FromMap({
+		{ "url", Text("https://example.com/a?token=1") },
+		{ "path", Text("a\nb") },
+	});
+	CHECK(DescribeCall(&args) == "path=a b host=example.com");
+	CHECK(DescribeCall(nullptr).empty());
+}
+
 [[nodiscard]] cbor::Value Texts(std::vector<std::string> items) {
 	auto list = cbor::Array();
 	for (auto &item : items) {
@@ -3727,6 +3769,7 @@ int main() {
 	TestRateLimit();
 	TestMalformedRequests();
 	TestAuditTrail();
+	TestActionTrail();
 	TestEvents();
 	TestActivityEvents();
 	TestTranslateReply();

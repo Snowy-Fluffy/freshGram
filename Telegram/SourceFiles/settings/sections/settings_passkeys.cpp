@@ -7,13 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_passkeys.h"
 
+#include "ayu/ui/fagram/fagram_cards.h"
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "core/ui_integration.h"
 #include "data/components/passkeys.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_passkey_deserialize.h"
 #include "data/data_session.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
 #include "main/main_session.h"
@@ -24,20 +25,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_common.h"
 #include "settings/settings_common_session.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/controls/button_busy.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/text/custom_emoji_instance.h"
 #include "ui/text/text_utilities.h"
-#include "ui/vertical_list.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/popup_menu.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
-#include "ui/wrap/slide_wrap.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/vertical_list.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_channel_earn.h"
 #include "styles/style_chat.h"
@@ -45,6 +45,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 #include "styles/style_premium.h"
 #include "styles/style_settings.h"
+
+#include <QtGui/QPainter>
 
 namespace Settings {
 namespace {
@@ -192,6 +194,7 @@ void Passkeys::setupContent() {
 				const auto button = passkeysListContainer->add(
 					object_ptr<Ui::AbstractButton>(passkeysListContainer));
 				button->resize(button->width(), st.height);
+				FA::Ui::MarkAsRow(button);
 				const auto menu = Ui::CreateChild<Ui::IconButton>(
 					button,
 					st::themesMenuToggle);
@@ -324,7 +327,8 @@ void Passkeys::setupContent() {
 				button->showChildren();
 			}
 			passkeysListContainer->showChildren();
-			passkeysListContainer->resizeToWidth(container->width());
+			passkeysListContainer->resizeToWidth(
+				container->width() - 2 * container->rowInset());
 		};
 
 		session->passkeys().requestList(
@@ -434,7 +438,7 @@ void PasskeysNoneBox(
 				box->verticalLayout().get());
 			left->paintRequest(
 			) | rpl::on_next([=] {
-				auto p = Painter(left);
+				auto p = QPainter(left);
 				icon.paint(p, 0, 0, left->width());
 			}, left->lifetime());
 			left->resize(icon.size());
@@ -502,9 +506,7 @@ void PasskeysNoneBox(
 			}));
 		});
 		if (!canRegister) {
-			button->setAttribute(Qt::WA_TransparentForMouseEvents);
-			button->setTextFgOverride(
-				anim::with_alpha(button->st().textFg->c, 0.5));
+			Ui::SetButtonDimmed(createButton, true);
 		}
 		box->addButton(std::move(button));
 

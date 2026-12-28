@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_translate_tracker.h"
 
-#include "apiwrap.h"
 #include "api/api_transcribes.h"
+#include "apiwrap.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/data_changes.h"
@@ -17,10 +17,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_peer_values.h" // Data::AmPremiumValue.
 #include "data/data_session.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "history/view/history_view_element.h"
 #include "iv/iv_rich_page.h"
 #include "lang/translate_provider.h"
 #include "main/main_session.h"
@@ -39,6 +39,17 @@ constexpr auto kMaxCheckInBunch = 100;
 constexpr auto kRequestLengthLimit = 24 * 1024;
 constexpr auto kRequestCountLimit = 20;
 
+[[nodiscard]] HistoryItem *LookupTranslatable(
+		not_null<Data::Session*> owner,
+		FullMsgId id) {
+	const auto item = owner->message(id);
+	if (!item || item->computeUnavailableReason().isEmpty()) {
+		return item;
+	}
+	item->translationShowRequiresRequest({});
+	return nullptr;
+}
+
 } // namespace
 
 TranslateTracker::TranslateTracker(not_null<History*> history)
@@ -52,10 +63,6 @@ TranslateTracker::TranslateTracker(not_null<History*> history)
 TranslateTracker::~TranslateTracker() {
 	cancelToRequest();
 	cancelSentRequest();
-}
-
-rpl::producer<bool> TranslateTracker::trackingLanguage() const {
-	return _trackingLanguage.value();
 }
 
 void TranslateTracker::setup() {
@@ -124,9 +131,6 @@ bool TranslateTracker::add(
 		|| item->isOnlyEmojiAndSpaces()) {
 		return false;
 	}
-	if (item->translationShowRequiresCheck(_bunchTranslatedTo)) {
-		_switchTranslations[item] = _bunchTranslatedTo;
-	}
 	if (!skipDependencies) {
 		if (const auto reply = item->Get<HistoryMessageReply>()) {
 			if (const auto to = reply->resolvedMessage.get()) {
@@ -144,6 +148,12 @@ bool TranslateTracker::add(
 			}
 		}
 #endif
+	}
+	if (!item->computeUnavailableReason().isEmpty()) {
+		return false;
+	}
+	if (item->translationShowRequiresCheck(_bunchTranslatedTo)) {
+		_switchTranslations[item] = _bunchTranslatedTo;
 	}
 	const auto id = item->fullId();
 	const auto i = _itemsForRecognize.find(id);
@@ -350,7 +360,7 @@ void TranslateTracker::requestSome() {
 	auto ids = std::vector<FullMsgId>();
 	ids.reserve(_requested.size());
 	for (const auto &id : _requested) {
-		if (const auto item = owner->message(id)) {
+		if (const auto item = LookupTranslatable(owner, id)) {
 			requests.push_back(Ui::PrepareTranslateProviderRequest(
 				_provider.get(),
 				session->data().peer(id.peer),
@@ -411,7 +421,7 @@ void TranslateTracker::requestSomeRich(LanguageId to, PeerId peerId) {
 	auto ids = std::vector<FullMsgId>();
 	ids.reserve(_requested.size());
 	for (const auto &id : _requested) {
-		const auto item = owner->message(id);
+		const auto item = LookupTranslatable(owner, id);
 		if (item && item->richPage()) {
 			mtpIds.push_back(MTP_int(id.msg));
 			ids.push_back(id);

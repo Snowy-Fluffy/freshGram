@@ -8,78 +8,80 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_information.h"
 
 #include "ayu/features/streamer_mode/streamer_mode.h"
-#include "ui/text/text_utilities.h"
-
-#include "settings/sections/settings_main.h"
-#include "settings/settings_builder.h"
-#include "settings/settings_common_session.h"
-#include "settings/business/settings_chatbots.h"
-#include "ui/wrap/vertical_layout.h"
-#include "ui/wrap/vertical_layout_reorder.h"
-#include "ui/wrap/padding_wrap.h"
-#include "ui/wrap/slide_wrap.h"
-#include "ui/widgets/labels.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/popup_menu.h"
-#include "ui/widgets/box_content_divider.h"
-#include "ui/widgets/menu/menu_add_action_callback_factory.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/controls/button_context_menu.h"
-#include "ui/controls/userpic_button.h"
-#include "ui/new_badges.h"
-#include "ui/text/text_utilities.h"
-#include "ui/delayed_activation.h"
-#include "ui/painter.h"
-#include "ui/vertical_list.h"
-#include "ui/unread_badge_paint.h"
-#include "ui/ui_utility.h"
-#include "core/application.h"
-#include "core/click_handler_types.h"
-#include "core/core_settings.h"
-#include "chat_helpers/emoji_suggestions_widget.h"
-#include "boxes/add_contact_box.h"
-#include "boxes/premium_limits_box.h"
-#include "boxes/username_box.h"
-#include "boxes/peers/edit_peer_color_box.h"
-#include "data/business/data_business_chatbots.h"
-#include "data/data_session.h"
-#include "data/data_user.h"
-#include "data/data_peer_values.h"
-#include "data/data_changes.h"
-#include "data/data_channel.h"
-#include "data/data_premium_limits.h"
-#include "info/profile/info_profile_values.h"
-#include "info/profile/info_profile_badge.h"
-#include "info/profile/info_profile_phone_menu.h"
-#include "lang/lang_keys.h"
-#include "menu/menu_mark_as_read.h"
-#include "main/main_account.h"
-#include "main/main_session.h"
-#include "main/main_domain.h"
-#include "mtproto/mtproto_dc_options.h"
-#include "window/window_session_controller.h"
-#include "window/window_controller.h"
-#include "window/window_peer_menu.h"
-#include "apiwrap.h"
 #include "api/api_peer_photo.h"
 #include "api/api_user_names.h"
 #include "api/api_user_privacy.h"
+#include "apiwrap.h"
 #include "base/call_delayed.h"
-#include "base/options.h"
-#include "base/unixtime.h"
 #include "base/random.h"
+#include "base/unixtime.h"
+#include "boxes/peers/edit_peer_color_box.h"
+#include "boxes/add_contact_box.h"
+#include "boxes/premium_limits_box.h"
+#include "boxes/username_box.h"
+#include "chat_helpers/emoji_suggestions_widget.h"
+#include "core/application.h"
+#include "core/click_handler_types.h"
+#include "core/core_settings.h"
+#include "data/business/data_business_chatbots.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_peer_values.h"
+#include "data/data_premium_limits.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "info/profile/info_profile_badge.h"
+#include "info/profile/info_profile_phone_menu.h"
+#include "info/profile/info_profile_values.h"
+#include "lang/lang_keys.h"
+#include "main/main_account.h"
+#include "main/main_domain.h"
+#include "main/main_session.h"
+#include "main/main_session_settings.h"
+#include "menu/menu_mark_as_read.h"
+#include "mtproto/mtproto_dc_options.h"
+#include "settings/business/settings_chatbots.h"
+#include "settings/sections/settings_main.h"
+#include "settings/settings_builder.h"
+#include "settings/settings_common_session.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/controls/button_context_menu.h"
+#include "ui/controls/userpic_button.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/menu/menu_add_action_callback_factory.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/labels.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/wrap/padding_wrap.h"
+#include "ui/wrap/slide_wrap.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/wrap/vertical_layout_reorder.h"
+#include "ui/delayed_activation.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
+#include "ui/unread_badge_paint.h"
+#include "ui/vertical_list.h"
+#include "window/notifications_manager.h"
+#include "window/window_controller.h"
+#include "window/window_logout_box.h"
+#include "window/window_peer_menu.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_chat.h" // popupMenuExpandedSeparator
-#include "styles/style_layers.h"
-#include "styles/style_settings.h"
+#include "styles/style_dialogs.h"
 #include "styles/style_menu_icons.h"
+#include "styles/style_settings.h"
 #include "styles/style_window.h"
 
-#include <QtGui/QGuiApplication>
 #include <QtCore/QBuffer>
+#include <QtGui/QGuiApplication>
 
 #include "ayu/ui/ayu_userpic.h"
+#include "ayu/ui/fagram/fagram_cards.h"
+#include "ayu/ui/fagram/fagram_design.h"
+#include "ayu/ui/fagram/fagram_nav_drawer.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "styles/style_ayu_styles.h"
 #include "styles/style_info.h"
 
 
@@ -173,6 +175,20 @@ ComposedBadge::ComposedBadge(
 		}
 	}, lifetime());
 
+	const auto mute = Ui::CreateChild<Ui::RpWidget>(this);
+	mute->resize(st::settingsAccountNotificationsMuted.size());
+	mute->setAttribute(Qt::WA_TransparentForMouseEvents);
+	mute->paintOn([=](QPainter &p) {
+		st::settingsAccountNotificationsMuted.paintInCenter(p, mute->rect());
+	});
+	auto showMute = rpl::single(rpl::empty) | rpl::then(
+		Core::App().unreadBadgeChanges()
+	) | rpl::map([=] {
+		const auto &app = Core::App();
+		const auto &notifications = app.notifications();
+		return !notifications.accountSelected(session)
+			&& notifications.otherAccountSelected(session);
+	});
 	auto textWidth = _text.value() | rpl::map([=] {
 		return button->fullTextWidth();
 	});
@@ -181,11 +197,13 @@ ComposedBadge::ComposedBadge(
 		_premiumWidth.events_starting_with(_badge.widget()
 			? _badge.widget()->width()
 			: 0),
+		std::move(showMute),
 		std::move(textWidth),
 		button->sizeValue()
 	) | rpl::on_next([=](
 			int unreadWidth,
 			int premiumWidth,
+			bool showMute,
 			int textWidth,
 			const QSize &buttonSize) {
 		const auto &st = button->st();
@@ -193,7 +211,11 @@ ComposedBadge::ComposedBadge(
 		const auto textRightPosition = st.padding.left()
 			+ textWidth
 			+ skip;
-		const auto minWidth = unreadWidth + premiumWidth + skip;
+		const auto muteLeft = premiumWidth + (premiumWidth ? skip : 0);
+		const auto minWidth = unreadWidth
+			+ (showMute ? muteLeft : premiumWidth)
+			+ skip
+			+ (showMute ? mute->width() : 0);
 		const auto maxTextWidth = buttonSize.width()
 			- minWidth
 			- st.padding.right();
@@ -204,6 +226,8 @@ ComposedBadge::ComposedBadge(
 			buttonSize.width() - st.padding.right() - finalTextRight,
 			buttonSize.height());
 
+		mute->setVisible(showMute);
+		mute->moveToLeft(muteLeft, (height() - mute->height()) / 2);
 		_badge.move(
 			0,
 			st.padding.top(),
@@ -505,10 +529,9 @@ void SetupChatAutomation(
 	});
 
 	const auto &st = st::settingsButton;
-	auto title = tr::lng_settings_chat_automation_label();
 	const auto button = AddButtonWithLabel(
 		container,
-		rpl::duplicate(title),
+		tr::lng_settings_chat_automation_label(),
 		std::move(label),
 		st,
 		{ &st::settingsIconChatAutomation });
@@ -516,32 +539,6 @@ void SetupChatAutomation(
 	button->setClickedCallback([=] {
 		controller->showSettings(Settings::ChatbotsId());
 	});
-
-	{
-		const auto badge = Ui::NewBadge::CreateNewBadge(
-			button,
-			tr::lng_premium_summary_new_badge()).get();
-		rpl::combine(
-			std::move(title),
-			button->widthValue()
-		) | rpl::on_next([=, &st](
-				const QString &text,
-				int width) {
-			const auto space = st.style.font->spacew;
-			const auto left = st.padding.left()
-				+ st.style.font->width(text)
-				+ space;
-			const auto available = width - left - st.padding.right();
-			badge->setVisible(available >= badge->width());
-			if (!badge->isHidden()) {
-				const auto top = st.padding.top()
-					+ st.style.font->ascent
-					- st::settingsPremiumNewBadge.style.font->ascent
-					- st::settingsPremiumNewBadgePadding.top();
-				badge->moveToLeft(left, top, width);
-			}
-		}, badge->lifetime());
-	}
 
 	if (targets) {
 		targets->chatAutomation = button;
@@ -712,6 +709,10 @@ void SetupBio(
 	const auto current = Ui::AttachAsChild(container, self->about());
 	const auto changed = Ui::CreateChild<rpl::event_stream<bool>>(
 		container.get());
+	const auto fagram = FA::Ui::Enabled();
+	if (fagram) {
+		Ui::AddSkip(container);
+	}
 	const auto bio = container->add(
 		object_ptr<Ui::InputField>(
 			container,
@@ -719,7 +720,10 @@ void SetupBio(
 			Ui::InputField::Mode::MultiLine,
 			tr::lng_bio_placeholder(),
 			*current),
-		st::settingsBioMargins);
+		fagram ? st::fagramBioMargins : st::settingsBioMargins);
+	if (fagram) {
+		bio->setProperty("fa_card_row", true);
+	}
 	if (targets) {
 		targets->bio = bio;
 	}
@@ -834,6 +838,17 @@ void SetupAccountsWrap(
 	return (modifiers & Qt::ShiftModifier) && (modifiers & Qt::AltModifier);
 }
 
+[[nodiscard]] bool InNavDrawer(not_null<QWidget*> parent) {
+	return FA::Ui::Enabled() && !FA::Ui::InCards(parent);
+}
+
+[[nodiscard]] int AccountIconLeft(bool drawer) {
+	return drawer
+		? (FA::Ui::NavDrawerButton::IconLeft()
+			+ (st::menuIconProfile.width() - st::settingsIconAdd.width()) / 2)
+		: st::mainMenuAddAccountButton.iconLeft;
+}
+
 [[nodiscard]] object_ptr<Ui::SettingsButton> MakeAccountButton(
 		QWidget *parent,
 		not_null<Window::SessionController*> window,
@@ -851,10 +866,16 @@ void SetupAccountsWrap(
 	) | rpl::map([=] {
 		return user->name();
 	}));
-	auto result = object_ptr<Ui::SettingsButton>(
-		parent,
-		rpl::duplicate(text),
-		st::mainMenuAddAccountButton);
+	const auto drawer = InNavDrawer(parent);
+	auto result = drawer
+		? FA::Ui::CreateMainMenuButton(
+			parent,
+			rpl::duplicate(text),
+			st::mainMenuAddAccountButton)
+		: object_ptr<Ui::SettingsButton>(
+			parent,
+			rpl::duplicate(text),
+			st::mainMenuAddAccountButton);
 	const auto raw = result.data();
 
 	{
@@ -888,7 +909,7 @@ void SetupAccountsWrap(
 		+ userpicSkip * 2;
 	raw->heightValue(
 	) | rpl::on_next([=](int height) {
-		const auto left = st::mainMenuAddAccountButton.iconLeft
+		const auto left = AccountIconLeft(drawer)
 			+ (st::settingsIconAdd.width() - userpicSize) / 2;
 		const auto top = (height - userpicSize) / 2;
 		state->userpic.setGeometry(left, top, userpicSize, userpicSize);
@@ -896,7 +917,7 @@ void SetupAccountsWrap(
 
 	state->userpic.paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(&state->userpic);
+		auto p = QPainter(&state->userpic);
 		const auto size = st::mainMenuAccountSize;
 		const auto line = st::mainMenuAccountLine;
 		const auto skip = 2 * line + st::lineWidth;
@@ -925,8 +946,10 @@ void SetupAccountsWrap(
 		}
 	}, raw->lifetime());
 
-	Ui::SetupButtonContextMenu(raw, &st::popupMenuExpandedSeparator, [=](
-			not_null<Ui::PopupMenu*> menu) {
+	Ui::SetupButtonContextMenu(
+		raw,
+		&st::popupMenuExpandedSeparator,
+		[=](not_null<Ui::PopupMenu*> menu) {
 		const auto isActive = session == &window->session();
 		const auto addAction = Ui::Menu::CreateAddActionCallback(menu);
 		if (!isActive) {
@@ -936,6 +959,20 @@ void SetupAccountsWrap(
 			}, &st::menuIconNewWindow);
 			Window::AddSeparatorAndShiftUp(addAction);
 		}
+
+		auto &notifications = Core::App().notifications();
+		const auto enabled = notifications.accountSelected(session);
+		const auto label = (!enabled
+			? tr::lng_enable_notifications_from_tray
+			: notifications.otherAccountSelected(session)
+			? tr::lng_disable_notifications_from_tray
+			: tr::lng_settings_switch_notify_active_only)(tr::now);
+		addAction(
+			label,
+			crl::guard(session, [=] {
+				Core::App().notifications().selectAccounts(session, !enabled);
+			}),
+			enabled ? &st::menuIconMute : &st::menuIconUnmute);
 
 		addAction(tr::lng_profile_copy_phone(tr::now), [=] {
 			Info::Profile::CopyPhoneToClipboard(
@@ -955,20 +992,9 @@ void SetupAccountsWrap(
 		}
 
 		if (!isActive) {
-			auto logoutCallback = [=] {
-				const auto callback = [=](Fn<void()> &&close) {
-					close();
-					Core::App().logoutWithChecks(&session->account());
-				};
-				window->show(
-					Ui::MakeConfirmBox({
-						.text = tr::lng_sure_logout(),
-						.confirmed = crl::guard(session, callback),
-						.confirmText = tr::lng_settings_logout(),
-						.confirmStyle = &st::attentionBoxButton,
-					}),
-					Ui::LayerOption::CloseOther);
-			};
+			auto logoutCallback = crl::guard(session, [=] {
+				Window::ShowLogoutOptions(&window->window(), session);
+			});
 			addAction({
 				.text = tr::lng_settings_logout(tr::now),
 				.handler = std::move(logoutCallback),
@@ -1042,18 +1068,33 @@ void AccountsList::setup() {
 
 
 not_null<Ui::SlideWrap<Ui::SettingsButton>*> AccountsList::setupAdd() {
+	const auto drawer = InNavDrawer(_outer);
+	auto icon = IconDescriptor{
+		&st::settingsIconAdd,
+		IconType::Round,
+		Settings::RoundAddIconBg()
+	};
+	auto created = drawer
+		? FA::Ui::CreateMainMenuButton(
+			_outer.get(),
+			tr::lng_menu_add_account(),
+			st::mainMenuAddAccountButton)
+		: CreateButtonWithIcon(
+			_outer.get(),
+			tr::lng_menu_add_account(),
+			st::mainMenuAddAccountButton,
+			std::move(icon));
+	if (drawer) {
+		const auto raw = created.data();
+		const auto st = raw->lifetime().make_state<style::SettingsButton>(
+			st::mainMenuAddAccountButton);
+		st->iconLeft = AccountIconLeft(drawer);
+		AddButtonIcon(raw, *st, std::move(icon));
+	}
 	const auto result = _outer->add(
 		object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
 			_outer.get(),
-			CreateButtonWithIcon(
-				_outer.get(),
-				tr::lng_menu_add_account(),
-				st::mainMenuAddAccountButton,
-				{
-					&st::settingsIconAdd,
-					IconType::Round,
-					Settings::RoundAddIconBg()
-				})))->setDuration(0);
+			std::move(created)))->setDuration(0);
 	const auto button = result->entity();
 
 	using Environment = MTP::Environment;
@@ -1193,7 +1234,8 @@ void AccountsList::rebuild() {
 				nextIsLocked)));
 		}
 	}
-	inner->resizeToWidth(_outer->width());
+	inner->resizeToWidth(
+		_outer->width() - 2 * _outer->rowInset());
 
 	const auto count = int(list.size());
 
@@ -1571,7 +1613,7 @@ not_null<Ui::RpWidget*> CreateUnread(
 
 	state->widget.paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(&state->widget);
+		auto p = QPainter(&state->widget);
 		Ui::PaintUnreadBadge(
 			p,
 			state->string,

@@ -40,7 +40,7 @@ constexpr auto kMaxRedirects = 5;
 constexpr auto kMaxHeaderBytes = size_t(64) << 10;
 constexpr auto kWaitSliceMs = 50;
 constexpr auto kDatagramsPerSecond = 200;
-constexpr auto kMaxLogEntries = size_t(300);
+constexpr auto kMaxLogEntries = size_t(1000);
 constexpr auto kMaxLogPath = 120;
 
 struct Connection {
@@ -1489,6 +1489,16 @@ void ClearNetworkLog() {
 	++registry.logVersion;
 }
 
+void RestoreNetworkLog(std::vector<NetworkEvent> list) {
+	auto &registry = GetRegistry();
+	const auto lock = std::scoped_lock(registry.mutex);
+	registry.log.insert(registry.log.begin(), list.begin(), list.end());
+	while (registry.log.size() > kMaxLogEntries) {
+		registry.log.pop_front();
+	}
+	++registry.logVersion;
+}
+
 std::vector<ConnectionView> Connections() {
 	auto &registry = GetRegistry();
 	const auto lock = std::scoped_lock(registry.mutex);
@@ -1539,6 +1549,9 @@ uint64 NetworkLogVersion() {
 }
 
 void ClearNetworkLog() {
+}
+
+void RestoreNetworkLog(std::vector<NetworkEvent>) {
 }
 
 std::vector<ConnectionView> Connections() {

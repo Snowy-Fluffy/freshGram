@@ -9,6 +9,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "test/test_launch_fuse.h"
 
+#include <QtGui/QDesktopServices>
+
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#include <unistd.h>
+#endif // Q_OS_UNIX
+
 namespace Platform::File {
 
 void UnsafeOpenUrl(const QString &url) {
@@ -16,6 +23,16 @@ void UnsafeOpenUrl(const QString &url) {
 		return;
 	}
 	Unfused::UnsafeOpenUrl(url);
+}
+
+void UnsafeOpenExternalAppUrl(const QUrl &url) {
+	if (!::File::IsExternalAppUrlAllowed(url)
+		|| Test::BlockLaunch(
+			u"UnsafeOpenExternalAppUrl"_q,
+			url.toString(QUrl::FullyEncoded))) {
+		return;
+	}
+	QDesktopServices::openUrl(url);
 }
 
 void UnsafeOpenEmailLink(const QString &email) {
@@ -44,6 +61,34 @@ void UnsafeLaunch(const QString &filepath) {
 		return;
 	}
 	Unfused::UnsafeLaunch(filepath);
+}
+
+bool IsUnmoved(const QFile &file) {
+#ifdef Q_OS_UNIX
+	const auto path = QFile::encodeName(file.fileName());
+	struct stat opened = {};
+	struct stat entry = {};
+	return (fstat(file.handle(), &opened) == 0)
+		&& (lstat(path.constData(), &entry) == 0)
+		&& (opened.st_dev == entry.st_dev)
+		&& (opened.st_ino == entry.st_ino);
+#else
+	// Qt opens without FILE_SHARE_DELETE, so the open file can't be moved.
+	return true;
+#endif // Q_OS_UNIX
+}
+
+void CloseAndRemoveIfUnmoved(QFile &file) {
+#ifdef Q_OS_UNIX
+	// Unlink before close(), so its flush stays out of the check window.
+	if (IsUnmoved(file)) {
+		unlink(QFile::encodeName(file.fileName()).constData());
+	}
+	file.close();
+#else
+	file.close();
+	file.remove();
+#endif // Q_OS_UNIX
 }
 
 } // namespace Platform::File

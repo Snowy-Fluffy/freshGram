@@ -3569,6 +3569,7 @@ private:
 				VoiceWaveform(),
 				crl::time(outgoing.duration) * 1000,
 				false,
+				nullptr,
 				action);
 			return { .localId = action.localMessageId.bare };
 		}

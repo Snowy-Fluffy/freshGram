@@ -7,27 +7,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/stickers_emoji_pack.h"
 
-#include "chat_helpers/stickers_emoji_image_loader.h"
-#include "history/view/history_view_element.h"
-#include "history/history_item.h"
-#include "history/history.h"
-#include "lottie/lottie_common.h"
-#include "ui/emoji_config.h"
-#include "ui/text/text_isolated_emoji.h"
-#include "ui/image/image.h"
-#include "ui/rect.h"
-#include "main/main_session.h"
-#include "data/data_file_origin.h"
-#include "data/data_session.h"
-#include "data/data_document.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "core/core_settings.h"
-#include "core/application.h"
-#include "base/call_delayed.h"
-#include "chat_helpers/stickers_lottie.h"
-#include "history/view/media/history_view_sticker.h"
-#include "lottie/lottie_single_player.h"
 #include "apiwrap.h"
+#include "base/call_delayed.h"
+#include "chat_helpers/stickers_emoji_image_loader.h"
+#include "chat_helpers/stickers_lottie.h"
+#include "core/application.h"
+#include "core/core_settings.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/data_document.h"
+#include "data/data_session.h"
+#include "history/view/media/history_view_sticker.h"
+#include "history/view/history_view_element.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "lottie/lottie_common.h"
+#include "lottie/lottie_single_player.h"
+#include "main/main_session.h"
+#include "ui/text/text_isolated_emoji.h"
+#include "ui/emoji_config.h"
+#include "ui/rect.h"
+
 #include "styles/style_chat.h"
 
 #include <QtCore/QBuffer>
@@ -194,7 +193,7 @@ std::shared_ptr<LargeEmojiImage> EmojiPack::image(EmojiPtr emoji) {
 	const auto raw = result.get();
 	const auto weak = base::make_weak(_session);
 	raw->load = [=] {
-		Core::App().emojiImageLoader().with([=](
+		Core::App().emojiImages().loader().with([=](
 				const EmojiImageLoader &loader) {
 			crl::on_main(weak, [
 				=,

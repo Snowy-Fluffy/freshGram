@@ -7,9 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/sub_tabs.h"
 
+#include "ayu/ui/fagram/fagram_design.h"
+#include "ui/effects/animation_value_f.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
-#include "ui/effects/animation_value_f.h"
+
 #include "styles/style_basic.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_credits.h"
@@ -42,14 +44,14 @@ void SubTabs::setTabs(
 	auto x = st::giftBoxTabsMargin.left();
 	auto y = st::giftBoxTabsMargin.top();
 
+	cancelReorder();
 	setSelected(-1);
-	_buttons.resize(tabs.size());
-	const auto padding = st::giftBoxTabPadding;
-	auto activeId = (_active >= 0
-		&& ranges::contains(tabs, _buttons[_active].tab.id, &Tab::id))
+	const auto activeId = (_active >= 0)
 		? _buttons[_active].tab.id
 		: QString();
 	_active = -1;
+	_buttons.resize(tabs.size());
+	const auto padding = st::giftBoxTabPadding;
 	context.repaint = [=] { update(); };
 	for (auto i = 0, count = int(tabs.size()); i != count; ++i) {
 		auto &tab = tabs[i];
@@ -351,6 +353,12 @@ void SubTabs::paintEvent(QPaintEvent *e) {
 			const auto radius = shiftedGeometry.height() / 2.;
 			p.drawRoundedRect(shiftedGeometry, radius, radius);
 			p.setPen(st::giftBoxTabFgActive);
+		} else if (FA::Ui::Enabled() && button.tab.id == u"add"_q) {
+			p.setBrush(st::windowBgOver);
+			p.setPen(Qt::NoPen);
+			const auto radius = shiftedGeometry.height() / 2.;
+			p.drawRoundedRect(shiftedGeometry, radius, radius);
+			p.setPen(st::windowActiveTextFg);
 		} else {
 			p.setPen(st::giftBoxTabFg);
 		}
@@ -498,6 +506,7 @@ void SubTabs::finishReorder() {
 		current.shift = 0;
 	}
 
+	_active = base::reorder_index(_active, index, result);
 	base::reorder(_buttons, index, result);
 
 	auto x = st::giftBoxTabsMargin.left();
@@ -513,6 +522,9 @@ void SubTabs::finishReorder() {
 	}
 
 	for (auto i = 0; i < _buttons.size(); ++i) {
+		_buttons[i].shiftAnimation.setCallback([=, this] {
+			updateShift(i);
+		});
 		moveToShift(i, 0);
 	}
 

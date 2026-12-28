@@ -57,6 +57,7 @@ include(cmake/target_prepare_qrc.cmake)
 set(DESKTOP_APP_DISABLE_AUTOUPDATE ON CACHE BOOL "Disable autoupdate.")
 
 include(cmake/options.cmake)
+
 include(cmake/external/qt/package.cmake)
 
 set(desktop_app_skip_libs

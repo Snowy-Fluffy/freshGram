@@ -11,8 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/editor/iv_editor_page_blocks.h"
 #include "iv/editor/iv_editor_page_list.h"
 #include "iv/editor/iv_editor_page_path.h"
-#include "iv/iv_rich_page.h"
 #include "iv/markdown/iv_markdown_prepare.h"
+#include "iv/iv_rich_page.h"
 
 #include <memory>
 #include <optional>
@@ -153,7 +153,8 @@ public:
 	State(
 		std::shared_ptr<RichPage> richPage,
 		std::shared_ptr<Markdown::MediaRuntime> mediaRuntime,
-		RichMessageLimits limits = {});
+		RichMessageLimits limits = {},
+		bool draftOnly = false);
 
 	[[nodiscard]] const RichPage &richPage() const;
 	[[nodiscard]] const RichMessageLimits &limits() const;
@@ -199,6 +200,7 @@ public:
 		InsertBlockType type) const;
 	[[nodiscard]] bool isActiveTopLevelParagraph() const;
 	[[nodiscard]] bool isActiveTopLevelParagraphOrHeading() const;
+	[[nodiscard]] bool isActiveInsertableParagraph() const;
 	[[nodiscard]] bool hasActiveListItemSurface() const;
 	[[nodiscard]] bool hasActiveListItemExtraLine() const;
 	[[nodiscard]] bool activeSurfaceAllowsSeparateLineFormula() const;
@@ -241,6 +243,9 @@ public:
 	[[nodiscard]] std::optional<int> removeStructuralSelection(
 		const Markdown::PreparedEditSelection &selection,
 		bool forward);
+	[[nodiscard]] LeafPath shiftLeafAfterRemovedSelection(
+		const Markdown::PreparedEditSelection &selection,
+		LeafPath leaf) const;
 	[[nodiscard]] bool toggleTaskState(
 		const Markdown::PreparedEditListItemSource &source);
 	[[nodiscard]] bool toggleDetailsOpen(
@@ -338,8 +343,6 @@ public:
 	[[nodiscard]] std::optional<int> insertLeadingParagraphActive(
 		bool focusInserted);
 	void resyncAfterExternalRichPageMutation();
-	void insertHeading1AfterActive();
-	void insertBlockquoteAfterActive();
 	struct ActiveTextInsertContext {
 		TextWithEntities before;
 		TextWithEntities selected;
@@ -411,7 +414,6 @@ public:
 		replaceActiveTextSelectionWithText(
 			TextWithEntities text,
 			ActiveTextInsertContext context);
-	[[nodiscard]] bool insertPreparedBlockAfterActive(RichPage::Block block);
 	[[nodiscard]] bool insertPreparedBlocksAfterActive(
 		std::vector<RichPage::Block> blocks,
 		std::optional<ActiveTextInsertContext> context = std::nullopt);
@@ -779,13 +781,6 @@ private:
 	[[nodiscard]] auto normalizeActiveListItemSurface()
 	-> std::optional<ActiveListItemSurface>;
 	[[nodiscard]] ApplyResult applyActiveTextUnchecked(TextWithEntities text);
-	[[nodiscard]] ApplyResult applyActiveRawTextUnchecked(QString text);
-	[[nodiscard]] ApplyResult applyActiveTextWithLocalLimit(
-		TextWithEntities text);
-	[[nodiscard]] ApplyResult applyActiveRawTextWithLocalLimit(QString text);
-	[[nodiscard]] ApplyResult applySplitParagraphText(
-		const TextNodeDescriptor &descriptor,
-		std::vector<TextWithEntities> chunks);
 	[[nodiscard]] bool leafMutationKeepsTextNodes(
 		const TextNodeDescriptor &descriptor) const;
 	[[nodiscard]] bool updatePreparedActiveLeaf(
@@ -995,6 +990,7 @@ private:
 		= PreparedMutationKind::None;
 	std::optional<RichMessageLimitError> _lastLimitError;
 	std::optional<LeafPath> _temporaryDownParagraph;
+	bool _draftOnly = false;
 
 };
 

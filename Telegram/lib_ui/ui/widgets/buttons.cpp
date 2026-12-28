@@ -15,6 +15,7 @@
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/painter.h"
+#include "styles/palette.h"
 #include "ui/rect.h"
 #include "ui/qt_object_factory.h"
 #include "ui/round_rect.h"
@@ -75,7 +76,7 @@ LinkButton::LinkButton(
 }
 
 void LinkButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto &font = (isOver() ? _st.overFont : _st.font);
 	const auto pen = _textFgOverride.has_value()
@@ -212,9 +213,58 @@ void RippleButton::ensureRipple() {
 	}
 }
 
+void RippleButton::setCardSegment(
+		AyuUiSettings::CardSegment segment,
+		const QRectF &card,
+		bool opaque) {
+	if (_cardSegment != segment || _card != card || _cardOpaque != opaque) {
+		_cardSegment = segment;
+		_card = card;
+		_cardOpaque = opaque;
+		update();
+	}
+}
+
+QRectF RippleButton::cardRect() const {
+	return _card.isEmpty()
+		? AyuUiSettings::CardSegmentRect(size(), _cardSegment)
+		: _card;
+}
+
+bool RippleButton::paintCardOver(
+		QPainter &p,
+		bool over,
+		const QColor &color) const {
+	if (_cardSegment == AyuUiSettings::CardSegment::None) {
+		return false;
+	} else if (!over && !_cardOpaque) {
+		return true;
+	}
+	PainterHighQualityEnabler hq(p);
+	const auto path = AyuUiSettings::CardSegmentPath(
+		cardRect(),
+		_cardSegment);
+	p.setPen(Qt::NoPen);
+	if (_cardOpaque) {
+		p.setBrush(st::windowBgOver);
+		p.drawPath(path);
+	}
+	if (over) {
+		const auto opacity = p.opacity();
+		p.setBrush(color);
+		p.setOpacity(opacity * 0.5);
+		p.drawPath(path);
+		p.setOpacity(opacity);
+	}
+	return true;
+}
+
 QImage RippleButton::prepareRippleMask() const {
 	if (_cardSegment != AyuUiSettings::CardSegment::None) {
-		return AyuUiSettings::CardSegmentMask(size(), _cardSegment);
+		return AyuUiSettings::CardSegmentMask(
+			size(),
+			cardRect(),
+			_cardSegment);
 	}
 	return RippleAnimation::RectMask(size());
 }
@@ -420,7 +470,7 @@ void RoundButton::resizeToText(const TextWithEntities &text) {
 		&& AyuUiSettings::isTelegramDesign()) {
 		_text.setMarkedText(
 			_st.style,
-			{ text.text.toUpper(), text.entities },
+			{ Text::Upper(text.text), text.entities },
 			kMarkupTextOptions,
 			_context);
 	} else {
@@ -482,7 +532,7 @@ int RoundButton::contentWidth() const {
 }
 
 void RoundButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	auto innerWidth = contentWidth();
 	auto rounded = rect().marginsRemoved(_st.padding);
@@ -645,6 +695,18 @@ void IconButton::setRippleColorOverride(const style::color *colorOverride) {
 	_rippleColorOverride = colorOverride;
 }
 
+void IconButton::setRippleAreaOverride(QRect area) {
+	_rippleAreaOverride = area;
+}
+
+QRect IconButton::rippleArea() const {
+	return _rippleAreaOverride.isEmpty()
+		? QRect(
+			_st.rippleAreaPosition,
+			QSize(_st.rippleAreaSize, _st.rippleAreaSize))
+		: _rippleAreaOverride;
+}
+
 float64 IconButton::iconOverOpacity() const {
 	return (isDown() || forceRippled())
 		? 1.
@@ -652,9 +714,9 @@ float64 IconButton::iconOverOpacity() const {
 }
 
 void IconButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
-	paintRipple(p, _st.rippleAreaPosition, _rippleColorOverride ? &(*_rippleColorOverride)->c : nullptr);
+	paintRipple(p, rippleArea().topLeft(), _rippleColorOverride ? &(*_rippleColorOverride)->c : nullptr);
 
 	const auto overIconOpacity = iconOverOpacity();
 	const auto overIcon = [&] {
@@ -716,16 +778,16 @@ void IconButton::onStateChanged(State was, StateChangeSource source) {
 }
 
 QPoint IconButton::prepareRippleStartPosition() const {
-	auto result = mapFromGlobal(QCursor::pos())
-		- _st.rippleAreaPosition;
-	auto rect = QRect(0, 0, _st.rippleAreaSize, _st.rippleAreaSize);
+	const auto area = rippleArea();
+	auto result = mapFromGlobal(QCursor::pos()) - area.topLeft();
+	auto rect = QRect(QPoint(), area.size());
 	return rect.contains(result)
 		? result
 		: DisabledRippleStartPosition();
 }
 
 QImage IconButton::prepareRippleMask() const {
-	return RippleAnimation::EllipseMask(QSize(_st.rippleAreaSize, _st.rippleAreaSize));
+	return RippleAnimation::EllipseMask(rippleArea().size());
 }
 
 CrossButton::CrossButton(QWidget *parent, const style::CrossButton &st) : RippleButton(parent, st.ripple)
@@ -927,6 +989,9 @@ SettingsButton *SettingsButton::toggleOn(
 		accessibilityStateChanged({ .checked = true });
 	}, lifetime());
 	_toggle->finishAnimating();
+	if (_allowTextLines != 1) {
+		resizeToWidth(widthNoMargins());
+	}
 	return this;
 }
 
@@ -972,6 +1037,18 @@ void SettingsButton::setPaddingOverride(style::margins padding) {
 	resizeToWidth(widthNoMargins());
 }
 
+void SettingsButton::setAllowTextLines(int lines) {
+	const auto wrapChanged = ((_allowTextLines == 1) != (lines == 1));
+	_allowTextLines = lines;
+	if (wrapChanged) {
+		// An export of _text would lose colorized parts and custom objects.
+		auto source = _textSource;
+		setText(std::move(source));
+	}
+	resizeToWidth(widthNoMargins());
+	update();
+}
+
 const style::SettingsButton &SettingsButton::st() const {
 	return _st;
 }
@@ -981,22 +1058,12 @@ int SettingsButton::fullTextWidth() const {
 }
 
 void SettingsButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto paintOver = (isOver() || isDown()) && !isDisabled();
-	if (const auto segment = cardSegment()
-			; segment == AyuUiSettings::CardSegment::None) {
+	// The card paints the background, the row only marks the hover.
+	if (!paintCardOver(p, paintOver, _st.ripple.color->c)) {
 		paintBg(p, e->rect(), paintOver);
-	} else if (paintOver) {
-		// The card paints the background, the row only marks the hover.
-		PainterHighQualityEnabler hq(p);
-		p.setPen(Qt::NoPen);
-		p.setBrush(_st.ripple.color);
-		p.setOpacity(0.5);
-		p.drawPath(AyuUiSettings::CardSegmentPath(
-			AyuUiSettings::CardSegmentRect(size(), segment),
-			segment));
-		p.setOpacity(1.);
 	}
 
 	paintRipple(p, 0, 0);
@@ -1009,15 +1076,15 @@ void SettingsButton::paintEvent(QPaintEvent *e) {
 	}
 }
 
-void SettingsButton::paintBg(Painter &p, const QRect &rect, bool over) const {
+void SettingsButton::paintBg(
+		QPainter &p,
+		const QRect &rect,
+		bool over) const {
 	p.fillRect(rect, over ? _st.textBgOver : _st.textBg);
 }
 
-void SettingsButton::paintText(Painter &p, bool over, int outerw) const {
-	auto available = outerw - _padding.left() - _padding.right();
-	if (_toggle) {
-		available -= (width() - toggleRect().x());
-	}
+void SettingsButton::paintText(QPainter &p, bool over, int outerw) const {
+	const auto available = textAvailableWidth(outerw);
 	if (available <= 0) {
 		return;
 	}
@@ -1031,10 +1098,18 @@ void SettingsButton::paintText(Painter &p, bool over, int outerw) const {
 		_padding.left(),
 		_padding.top(),
 		available,
-		outerw);
+		outerw,
+		_allowTextLines);
 }
 
-void SettingsButton::paintToggle(Painter &p, int outerw) const {
+int SettingsButton::textAvailableWidth(int outerw) const {
+	return outerw
+		- _padding.left()
+		- _padding.right()
+		- (_toggle ? (_st.toggleSkip + _toggle->getSize().width()) : 0);
+}
+
+void SettingsButton::paintToggle(QPainter &p, int outerw) const {
 	if (_toggle) {
 		auto rect = toggleRect();
 		_toggle->paint(p, rect.left(), rect.top(), outerw);
@@ -1055,7 +1130,17 @@ QRect SettingsButton::maybeToggleRect() const {
 }
 
 int SettingsButton::resizeGetHeight(int newWidth) {
-	return _padding.top() + _st.height + _padding.bottom();
+	const auto single = _padding.top() + _st.height + _padding.bottom();
+	const auto available = textAvailableWidth(newWidth);
+	if (_allowTextLines == 1 || available <= 0 || _text.isEmpty()) {
+		return single;
+	}
+	const auto height = _text.countDimensions(Text::SimpleGeometry(
+		available,
+		_allowTextLines,
+		0,
+		false)).height;
+	return std::max(single, single - _text.lineHeight() + height);
 }
 
 void SettingsButton::onStateChanged(
@@ -1075,8 +1160,16 @@ void SettingsButton::onStateChanged(
 }
 
 void SettingsButton::setText(TextWithEntities &&text) {
-	_text.setMarkedText(_st.style, text, kMarkupTextOptions, _context);
+	const auto minResizeWidth = (_allowTextLines == 1) ? kQFixedMax : 1;
+	if (_text.minResizeWidth() != minResizeWidth) {
+		_text = Text::String(minResizeWidth);
+	}
+	_textSource = std::move(text);
+	_text.setMarkedText(_st.style, _textSource, kMarkupTextOptions, _context);
 	accessibilityNameChanged();
+	if (_allowTextLines != 1) {
+		resizeToWidth(widthNoMargins());
+	}
 	update();
 }
 
