@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "tgw/tgw_scroll.h"
 
+#include "ayu/ayu_settings.h"
 #include "base/event_filter.h"
 #include "data/data_session.h"
 #include "history/admin_log/history_admin_log_inner.h"
@@ -677,6 +678,12 @@ void ListScroll::WatchInput(
 		Ui::ScrollDirectionLock lock;
 		bool pending = false;
 	};
+	scroll->setSmoothWheel([] {
+		const auto &settings = AyuSettings::getInstance();
+		return settings.smoothScroll()
+			? crl::time(settings.smoothScrollDuration())
+			: crl::time(0);
+	});
 	const auto state = scroll->lifetime().make_state<State>();
 	scroll->setCustomWheelProcess([=](not_null<QWheelEvent*> e) {
 		if (wheelProcess && wheelProcess(e)) {

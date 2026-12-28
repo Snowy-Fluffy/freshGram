@@ -566,6 +566,7 @@
 "fresh_DeletedAtDate" = "删除时间：{date}";
 "fresh_DeletedPostCommentsUnavailable" = "此已删除帖子的评论已不可用。";
 "fresh_GesturesHeader" = "手势";
+"fresh_SmoothScrollDuration" = "滚动时长（毫秒）";
 "fresh_InvertSwipeGestures" = "反转滑动手势";
 "fresh_StreamerSpoilers" = "隐藏照片、头像和个人数据";
 "fresh_StreamerSpoilersDescription" = "开启主播模式时，照片、视频、头像、用户名、ID、手机号码和注册日期会被剧透遮罩隐藏。";

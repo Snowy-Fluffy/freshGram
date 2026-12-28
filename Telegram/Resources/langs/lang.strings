@@ -10356,6 +10356,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "fresh_DeletedAtDate" = "Deleted: {date}";
 "fresh_DeletedPostCommentsUnavailable" = "The comments of this deleted post are no longer available.";
 "fresh_GesturesHeader" = "Gestures";
+"fresh_SmoothScrollDuration" = "Scroll duration, ms";
 "fresh_InvertSwipeGestures" = "Invert swipe gestures";
 "fresh_StreamerSpoilers" = "Hide photos, avatars and personal data";
 "fresh_StreamerSpoilersDescription" = "Photos, videos, avatars, usernames, IDs, phone numbers and registration dates are hidden behind spoilers, and Premium badges and tag colors are hidden, while Streamer Mode is on.";

@@ -22,6 +22,7 @@ namespace {
 constexpr auto kOverscrollFromThreshold = -(1 << 30);
 constexpr auto kOverscrollTillThreshold = (1 << 30);
 constexpr auto kTouchOverscrollMultiplier = 2;
+constexpr auto kSmoothWheelDecaysInDuration = 6.;
 
 // Rubber-band physics matching WebKit / Chromium
 // (blink::ElasticOverscrollControllerExponential), which in turn
@@ -382,6 +383,10 @@ ElasticScroll::ElasticScroll(
 , _position(Position{ 0, 0 })
 , _movement(Movement::None) {
 	setAttribute(Qt::WA_AcceptTouchEvents);
+
+	_smoothWheelAnimation.init([=](crl::time now) {
+		return smoothWheelStep(now);
+	});
 
 	_bar->visibleFromDragged(
 	) | rpl::on_next([=](int from) {
@@ -917,6 +922,13 @@ bool ElasticScroll::handleWheelEvent(
 	}
 	if (phase == Qt::NoScrollPhase) {
 		if (_overscroll == currentOverscrollDefault()) {
+			const auto duration = (_smoothWheelDuration && !anim::Disabled())
+				? _smoothWheelDuration()
+				: crl::time(0);
+			if (duration > 0) {
+				smoothWheelBy(delta, duration);
+				return true;
+			}
 			const auto weak = base::make_weak(this);
 			requestBottomContent(delta);
 			if (!weak) {
@@ -929,6 +941,7 @@ bool ElasticScroll::handleWheelEvent(
 		}
 		return true;
 	}
+	_smoothWheelAnimation.stop();
 	const auto momentum = (phase == Qt::ScrollMomentum)
 		|| (phase == Qt::ScrollEnd);
 	trackWheelVelocity(phase, delta, crl::time(e->timestamp()));
@@ -1063,6 +1076,59 @@ bool ElasticScroll::handleWheelEvent(
 		overscrollReturn();
 	}
 	return true;
+}
+
+void ElasticScroll::smoothWheelBy(int delta, crl::time duration) {
+	if (!delta) {
+		return;
+	}
+	const auto continued = _smoothWheelAnimation.animating()
+		&& ((_smoothWheelLeft > 0.) == (delta > 0));
+	const auto total = delta
+		+ (continued ? (_smoothWheelLeft + _smoothWheelPending) : 0.);
+	const auto weak = base::make_weak(this);
+	requestBottomContent(int(base::SafeRound(total)));
+	if (!weak) {
+		return;
+	}
+	_movement = Movement::None;
+	if (!weak) {
+		return;
+	}
+	if (!continued) {
+		_smoothWheelLeft = _smoothWheelPending = 0.;
+	}
+	_smoothWheelDecay = duration / kSmoothWheelDecaysInDuration;
+	_smoothWheelLeft += delta;
+	_smoothWheelFullSize = _state.fullSize;
+	if (!_smoothWheelAnimation.animating()) {
+		_smoothWheelTime = crl::now();
+		_smoothWheelAnimation.start();
+	}
+}
+
+bool ElasticScroll::smoothWheelStep(crl::time now) {
+	const auto elapsed = std::max(now - _smoothWheelTime, crl::time(0));
+	_smoothWheelTime = now;
+	const auto left = _smoothWheelLeft
+		* std::exp(-elapsed / _smoothWheelDecay);
+	const auto finished = (std::abs(left) < 0.5);
+	_smoothWheelPending += _smoothWheelLeft - (finished ? 0. : left);
+	_smoothWheelLeft = finished ? 0. : left;
+	const auto step = int(base::SafeRound(_smoothWheelPending));
+	if (!step) {
+		return !finished;
+	}
+	_smoothWheelPending -= step;
+	const auto was = _state.visibleFrom;
+	const auto to = willScrollTo(was + step);
+	if (_disabled || to == was) {
+		return false;
+	}
+	_smoothWheelFullSize = _state.fullSize;
+	const auto weak = base::make_weak(this);
+	applyScrollTo(to);
+	return weak && !finished;
 }
 
 bool ElasticScroll::requestBottomContent(int delta) {
@@ -1520,6 +1586,7 @@ int ElasticScroll::willScrollTo(int position) const {
 }
 
 void ElasticScroll::tryScrollTo(int position, bool synthMouseMove) {
+	_smoothWheelAnimation.stop();
 	applyScrollTo(willScrollTo(position), synthMouseMove);
 }
 
@@ -1708,11 +1775,16 @@ void ElasticScroll::scrollTo(int toFrom, int toTill) {
 	if (const auto edge = lookupOverscrollPinnedEdge(); edge == scTo) {
 		scTo += _overscroll;
 	}
+	if (scTo != _state.visibleFrom
+		&& _state.fullSize == _smoothWheelFullSize) {
+		_smoothWheelAnimation.stop(); // a resized content only shifts it
+	}
 	applyScrollTo(scTo);
 }
 
 void ElasticScroll::doSetOwnedWidget(object_ptr<QWidget> w) {
 	_touchOwnerGesture = false;
+	_smoothWheelAnimation.stop();
 	constexpr auto attribute = Qt::WA_AcceptTouchEvents;
 	if (_widget) {
 		_widget->removeEventFilter(this);

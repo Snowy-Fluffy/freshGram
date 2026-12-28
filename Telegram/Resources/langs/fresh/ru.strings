@@ -607,6 +607,7 @@
 "fresh_DeletedAtDate" = "Удалено: {date}";
 "fresh_DeletedPostCommentsUnavailable" = "Комментарии к этому удалённому посту больше недоступны.";
 "fresh_GesturesHeader" = "Жесты";
+"fresh_SmoothScrollDuration" = "Длительность прокрутки, мс";
 "fresh_InvertSwipeGestures" = "Инвертировать жесты смахивания";
 "fresh_StreamerSpoilers" = "Скрывать фото, аватарки и личные данные";
 "fresh_StreamerSpoilersDescription" = "Пока включён режим стримера, фото, видео, аватарки, имена пользователей, ID, номера телефонов и даты регистрации скрыты под спойлерами, а премиум-значки и цвета тегов скрыты.";

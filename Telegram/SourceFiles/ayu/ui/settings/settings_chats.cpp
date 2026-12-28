@@ -440,6 +440,31 @@ void BuildGestures(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	builder.addSubsectionTitle(tr::fresh_GesturesHeader());
 
 	ayu.addSettingToggle({
+		.id = u"ayu/smoothScroll"_q,
+		.title = tr::ayu_SmoothScroll(),
+		.getter = &AyuSettings::smoothScroll,
+		.setter = &AyuSettings::setSmoothScroll,
+	});
+	builder.scope([&] {
+		constexpr auto kMinDuration = 100;
+		constexpr auto kStep = 50;
+		ayu.addSlider({
+			.id = u"ayu/smoothScrollDuration"_q,
+			.title = tr::fresh_SmoothScrollDuration(),
+			.steps = 17,
+			.current = (AyuSettings::getInstance().smoothScrollDuration()
+				- kMinDuration) / kStep,
+			.indexToValue = [](int index) { return index; },
+			.onFinalChanged = [=](int index) {
+				AyuSettings::getInstance().setSmoothScrollDuration(
+					kMinDuration + index * kStep);
+			},
+			.formatLabel = [=](int index) {
+				return QString::number(kMinDuration + index * kStep);
+			},
+		});
+	}, AyuSettings::getInstance().smoothScrollValue());
+	ayu.addSettingToggle({
 		.id = u"ayu/invertSwipeGestures"_q,
 		.title = tr::fresh_InvertSwipeGestures(),
 		.getter = &AyuSettings::invertSwipeGestures,

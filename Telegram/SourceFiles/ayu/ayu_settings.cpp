@@ -796,6 +796,7 @@ void AyuSettings::validate() {
 	validateRange(_lockedNotifications, 0, 2, defaults._lockedNotifications);
 	validateRange(_backupKeepCount, 1, 100, defaults._backupKeepCount);
 	validateRange(_backupIntervalHours, 1, 168, defaults._backupIntervalHours);
+	validateRange(_smoothScrollDuration, 100, 900, defaults._smoothScrollDuration);
 	validateRange(_replyBackgroundOpacity, 0, 50, defaults._replyBackgroundOpacity);
 	validateRange(_reactionBackgroundOpacity, 0, 50, defaults._reactionBackgroundOpacity);
 	validateRange(_wideMultiplier, 0.5, 4.0, defaults._wideMultiplier);
@@ -912,6 +913,18 @@ void AyuSettings::setSemiTransparentDeletedMessages(bool val) {
 	save();
 
 	repaintApp();
+}
+
+void AyuSettings::setSmoothScroll(bool val) {
+	if (_smoothScroll.current() == val) return;
+	_smoothScroll = val;
+	save();
+}
+
+void AyuSettings::setSmoothScrollDuration(int val) {
+	if (_smoothScrollDuration.current() == val) return;
+	_smoothScrollDuration = val;
+	save();
 }
 
 void AyuSettings::setInvertSwipeGestures(bool val) {
@@ -2107,6 +2120,8 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"hideFromBlocked", s._hideFromBlocked.current()},
 		{"semiTransparentDeletedMessages", s._semiTransparentDeletedMessages.current()},
 		{"disableAds", s._disableAds.current()},
+		{"smoothScroll", s._smoothScroll.current()},
+		{"smoothScrollDuration", s._smoothScrollDuration.current()},
 		{"invertSwipeGestures", s._invertSwipeGestures.current()},
 		{"disableStories", s._disableStories.current()},
 		{"disableCustomBackgrounds", s._disableCustomBackgrounds.current()},
@@ -2318,6 +2333,8 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._hideFromBlocked = j.value("hideFromBlocked", defaults._hideFromBlocked.current());
 	s._semiTransparentDeletedMessages = j.value("semiTransparentDeletedMessages", defaults._semiTransparentDeletedMessages.current());
 	s._disableAds = j.value("disableAds", defaults._disableAds.current());
+	s._smoothScroll = j.value("smoothScroll", defaults._smoothScroll.current());
+	s._smoothScrollDuration = j.value("smoothScrollDuration", defaults._smoothScrollDuration.current());
 	s._invertSwipeGestures = j.value("invertSwipeGestures", defaults._invertSwipeGestures.current());
 	s._disableStories = j.value("disableStories", defaults._disableStories.current());
 	s._disableCustomBackgrounds = j.value("disableCustomBackgrounds", defaults._disableCustomBackgrounds.current());

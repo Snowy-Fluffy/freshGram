@@ -582,6 +582,7 @@
 "fresh_DeletedAtDate" = "Supprimé : {date}";
 "fresh_DeletedPostCommentsUnavailable" = "Les commentaires de cette publication supprimée ne sont plus disponibles.";
 "fresh_GesturesHeader" = "Gestes";
+"fresh_SmoothScrollDuration" = "Durée du défilement, ms";
 "fresh_InvertSwipeGestures" = "Inverser les gestes de balayage";
 "fresh_StreamerSpoilers" = "Masquer les photos, avatars et données personnelles";
 "fresh_StreamerSpoilersDescription" = "Les photos, vidéos, avatars, noms d'utilisateur, ID, numéros de téléphone et dates d'inscription sont cachés derrière des spoilers tant que le mode streamer est activé.";

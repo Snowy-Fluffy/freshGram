@@ -193,6 +193,10 @@ public:
 		_wheelDirectionLocked = true;
 	}
 
+	void setSmoothWheel(Fn<crl::time()> duration) {
+		_smoothWheelDuration = std::move(duration);
+	}
+
 	// For setHandleTouch(false) owners, their deltas are not rescaled.
 	bool touchScrollBy(QPoint delta, bool pressed);
 	void touchScrollRelease();
@@ -280,6 +284,8 @@ private:
 		not_null<QWheelEvent*> e,
 		WheelSource source = WheelSource::Wheel);
 	bool requestBottomContent(int delta);
+	void smoothWheelBy(int delta, crl::time duration);
+	bool smoothWheelStep(crl::time now);
 	void handleTouchEvent(QTouchEvent *e);
 
 	void updateState();
@@ -375,6 +381,7 @@ private:
 	Fn<bool(not_null<QWheelEvent*>)> _customWheelProcess;
 	Fn<bool(not_null<QTouchEvent*>)> _customTouchProcess;
 	Fn<bool(QPoint, Qt::ScrollPhase)> _crossAxisWheelProcess;
+	Fn<crl::time()> _smoothWheelDuration;
 	ScrollDirectionLock _wheelDirectionLock;
 	int _overscroll = 0;
 	int _overscrollDefaultFrom = 0;
@@ -390,6 +397,13 @@ private:
 	Ui::Animations::Simple _overscrollReturnAnimation;
 	rpl::variable<Position> _position;
 	rpl::variable<Movement> _movement;
+
+	Ui::Animations::Basic _smoothWheelAnimation;
+	float64 _smoothWheelDecay = 0.;
+	float64 _smoothWheelLeft = 0.;
+	float64 _smoothWheelPending = 0.;
+	crl::time _smoothWheelTime = 0;
+	int _smoothWheelFullSize = 0;
 
 	float64 _wheelVelocity = 0.;
 	crl::time _wheelVelocityTime = 0;

@@ -383,6 +383,8 @@ public:
 	[[nodiscard]] bool hideFromBlocked() const { return _hideFromBlocked.current(); }
 	[[nodiscard]] bool semiTransparentDeletedMessages() const { return _semiTransparentDeletedMessages.current(); }
 	[[nodiscard]] bool disableAds() const { return _disableAds.current(); }
+	[[nodiscard]] bool smoothScroll() const { return _smoothScroll.current(); }
+	[[nodiscard]] int smoothScrollDuration() const { return _smoothScrollDuration.current(); }
 	[[nodiscard]] bool invertSwipeGestures() const { return _invertSwipeGestures.current(); }
 	[[nodiscard]] bool disableStories() const { return _disableStories.current(); }
 	[[nodiscard]] bool disableCustomBackgrounds() const { return _disableCustomBackgrounds.current(); }
@@ -578,6 +580,8 @@ public:
 	void setHideFromBlocked(bool val);
 	void setSemiTransparentDeletedMessages(bool val);
 	void setDisableAds(bool val);
+	void setSmoothScroll(bool val);
+	void setSmoothScrollDuration(int val);
 	void setInvertSwipeGestures(bool val);
 	void setDisableStories(bool val);
 	void setDisableCustomBackgrounds(bool val);
@@ -799,6 +803,7 @@ public:
 	[[nodiscard]] rpl::producer<bool> materialSwitchesChanges() const { return _materialSwitches.changes(); }
 	[[nodiscard]] rpl::producer<bool> materialBubblesValue() const { return _materialBubbles.value(); }
 	[[nodiscard]] rpl::producer<bool> materialBubblesChanges() const { return _materialBubbles.changes(); }
+	[[nodiscard]] rpl::producer<bool> smoothScrollValue() const { return _smoothScroll.value(); }
 	[[nodiscard]] rpl::producer<int> replyBackgroundOpacityValue() const { return _replyBackgroundOpacity.value(); }
 	[[nodiscard]] rpl::producer<int> replyBackgroundOpacityChanges() const { return _replyBackgroundOpacity.changes(); }
 	[[nodiscard]] rpl::producer<int> reactionBackgroundOpacityValue() const { return _reactionBackgroundOpacity.value(); }
@@ -1041,6 +1046,8 @@ private:
 	rpl::variable<bool> _hideFromBlocked = false;
 	rpl::variable<bool> _semiTransparentDeletedMessages = false;
 	rpl::variable<bool> _disableAds = true;
+	rpl::variable<bool> _smoothScroll = true;
+	rpl::variable<int> _smoothScrollDuration = 300;
 	rpl::variable<bool> _invertSwipeGestures = false;
 	rpl::variable<bool> _disableStories = false;
 	rpl::variable<bool> _disableCustomBackgrounds = false;

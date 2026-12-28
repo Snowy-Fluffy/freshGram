@@ -574,6 +574,7 @@
 "fresh_DeletedAtDate" = "Gelöscht: {date}";
 "fresh_DeletedPostCommentsUnavailable" = "Die Kommentare zu diesem gelöschten Beitrag sind nicht mehr verfügbar.";
 "fresh_GesturesHeader" = "Gesten";
+"fresh_SmoothScrollDuration" = "Scrolldauer, ms";
 "fresh_InvertSwipeGestures" = "Wischgesten umkehren";
 "fresh_StreamerSpoilers" = "Fotos, Avatare und persönliche Daten ausblenden";
 "fresh_StreamerSpoilersDescription" = "Fotos, Videos, Avatare, Benutzernamen, IDs, Telefonnummern und Registrierungsdaten werden bei aktivem Streamer-Modus hinter Spoilern verborgen.";
