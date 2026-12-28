@@ -58,6 +58,8 @@ constexpr auto kDownloadChunk = 128 * 1024;
 constexpr auto kTypingTimeout = crl::time(6000);
 constexpr auto kTypingSendEvery = crl::time(5000);
 constexpr auto kAutoDownloadLimit = 10 * 1024 * 1024;
+constexpr auto kPlainCacheLimit = int64_t(24) * 1024 * 1024;
+constexpr auto kPlainCacheTimeout = 60 * crl::time(1000);
 constexpr auto kMaxPending = 2000;
 constexpr auto kMaxEarly = 500;
 // Perfect forward secrecy rotation trigger, see
@@ -613,6 +615,7 @@ struct Manager::Impl {
 		}
 		QDir(tempDir()).removeRecursively();
 		expireTimer.setCallback([=] { expire(); });
+		plainTimer.setCallback([=] { forgetAll(); });
 		crl::on_main(session, [=] {
 			resumePending();
 			scheduleExpire();
@@ -635,6 +638,7 @@ struct Manager::Impl {
 	int64_t plainBytes = 0;
 	Fn<void(int)> started;
 	base::Timer expireTimer;
+	base::Timer plainTimer;
 	rpl::event_stream<> changes;
 	rpl::event_stream<int> messageChanges;
 
@@ -646,14 +650,12 @@ struct Manager::Impl {
 		return window && window->widget()->isActiveWindow();
 	}
 	void remember(int chatId, int64_t randomId, const QByteArray &bytes) {
-		constexpr auto kLimit = int64_t(96) * 1024 * 1024;
 		const auto key = std::make_pair(chatId, randomId);
-		if (int64_t(bytes.size()) > kLimit
-			|| plainCache.contains(key)) {
+		if (plainCache.contains(key)) {
 			return;
 		}
 		while (!plainOrder.empty()
-			&& plainBytes + bytes.size() > kLimit) {
+			&& plainBytes + bytes.size() > kPlainCacheLimit) {
 			const auto oldest = plainOrder.front();
 			plainOrder.pop_front();
 			if (const auto i = plainCache.find(oldest)
@@ -665,13 +667,22 @@ struct Manager::Impl {
 		plainCache.emplace(key, bytes);
 		plainOrder.push_back(key);
 		plainBytes += bytes.size();
+		plainTimer.callOnce(kPlainCacheTimeout);
 	}
 	void forget(int chatId, int64_t randomId) {
 		if (const auto i = plainCache.find({ chatId, randomId })
 			; i != plainCache.end()) {
 			plainBytes -= i->second.size();
+			plainOrder.erase(
+				ranges::remove(plainOrder, i->first),
+				plainOrder.end());
 			plainCache.erase(i);
 		}
+	}
+	void forgetAll() {
+		plainCache.clear();
+		plainOrder.clear();
+		plainBytes = 0;
 	}
 	void forgetChat(int chatId) {
 		for (auto i = plainCache.begin(); i != plainCache.end();) {
@@ -3212,6 +3223,7 @@ QByteArray Manager::readFile(int chatId, int64 randomId) {
 	}
 	if (const auto i = _impl->plainCache.find({ chatId, randomId })
 		; i != _impl->plainCache.end()) {
+		_impl->plainTimer.callOnce(kPlainCacheTimeout);
 		return i->second;
 	}
 	auto plain = Bytes();
