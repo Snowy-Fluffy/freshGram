@@ -136,6 +136,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <kurlmimedata.h>
 
 #include "ayu/ayu_settings.h"
+#include "ayu/data/save_exclusions.h"
 #include "ayu/features/recognition/recognition_models.h"
 #include "ayu/features/recognition/text_recognition.h"
 #include "ayu/ui/boxes/recognition_models_box.h"
@@ -1368,7 +1369,7 @@ void OverlayWidget::refreshTtlBadge(TimeId destroyAt) {
 						_message->history()->peer->shortName()
 					) | rpl::map(tr::rich),
 					tr::rich)
-			: AyuSettings::getInstance().saveDeletedMessages()
+			: FreshExclusions::SavesDeleted(_message)
 			? (isVideo
 				? tr::ayu_OnceVideoMessageNote
 				: tr::ayu_OncePhotoMessageNote)(tr::rich)

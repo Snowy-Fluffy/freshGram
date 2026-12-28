@@ -114,6 +114,7 @@ namespace Test {
 #include "ayu/features/streamer_mode/streamer_mode.h"
 #include "ayu/secret/secret_bridge.h"
 #include "ayu/data/messages_storage.h"
+#include "ayu/data/save_exclusions.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/utils/telegram_helpers.h"
 
@@ -3287,6 +3288,7 @@ void Session::updateEditedMessage(const MTPMessage &data) {
 	edit = HistoryMessageEdition(_session, data.c_message());
 	if (settings.saveMessagesHistory()
 		&& !existing->isLocal()
+		&& !FreshExclusions::Excluded(existing)
 		&& (!edit.isEditHide || AyuMessages::isBotMessage(existing))) {
 		if (!AyuMessages::shouldSaveEdit(existing, edit)) {
 			goto proceed;

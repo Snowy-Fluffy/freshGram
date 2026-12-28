@@ -19,6 +19,7 @@
 #include "ayu/data/kept_dialogs.h"
 #include "ayu/data/known_users.h"
 #include "ayu/data/messages_storage.h"
+#include "ayu/data/save_exclusions.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/ui/toasts.h"
 #include "core/core_settings.h"
@@ -596,6 +597,8 @@ bool isMessageSavable(const not_null<HistoryItem*> item) {
 	const auto &settings = AyuSettings::getInstance();
 
 	if (!settings.saveDeletedMessages()) {
+		return false;
+	} else if (!item->isDeleted() && FreshExclusions::Excluded(item)) {
 		return false;
 	}
 

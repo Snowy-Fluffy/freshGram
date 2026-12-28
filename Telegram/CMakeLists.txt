@@ -241,6 +241,8 @@ set(ayugram_files
         ayu/features/recognition/speech_recognition.h
         ayu/ui/boxes/delete_own_messages_box.cpp
         ayu/ui/boxes/delete_own_messages_box.h
+        ayu/ui/boxes/save_exclusions_box.cpp
+        ayu/ui/boxes/save_exclusions_box.h
         ayu/ui/boxes/delete_own_topics_box.cpp
         ayu/ui/boxes/delete_own_topics_box.h
         ayu/ui/boxes/fake_passcode_box.cpp
@@ -423,6 +425,8 @@ set(ayugram_files
         ayu/features/filters/filters_utils.h
         ayu/data/deleted_restore.cpp
         ayu/data/deleted_restore.h
+        ayu/data/save_exclusions.cpp
+        ayu/data/save_exclusions.h
         ayu/data/kept_dialogs.cpp
         ayu/data/kept_dialogs.h
         ayu/data/known_users.cpp

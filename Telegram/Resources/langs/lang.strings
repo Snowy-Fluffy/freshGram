@@ -10870,3 +10870,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "fresh_HiddenContentBlocked" = "Blocked in chat settings, \"Hidden Content\".";
 "fresh_HiddenContentRestart" = "Content that is already loaded stays in memory until freshGram restarts. Restart now?";
 "fresh_HiddenContentRestartButton" = "Restart to apply";
+"fresh_SaveExcludedChats" = "Don't save in chats";
+"fresh_SaveExcludedPeople" = "Don't save messages from people";
+"fresh_SaveExcludedAbout" = "Deleted and edited messages are not saved in the chosen chats. Messages from the chosen people are not saved in any chat. What is already saved stays.";
+"fresh_SaveExcludedClear" = "Remove all exceptions from this list?";
+"fresh_SaveExcludeChat" = "Don't Save Deleted and Edited Here";
+"fresh_SaveIncludeChat" = "Save Deleted and Edited Here";
+"fresh_SaveExcludePerson" = "Don't Save This Person's Messages";
+"fresh_SaveIncludePerson" = "Save This Person's Messages";

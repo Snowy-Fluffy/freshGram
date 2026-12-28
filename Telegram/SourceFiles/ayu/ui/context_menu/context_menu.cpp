@@ -13,6 +13,7 @@
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_state.h"
 #include "ayu/data/messages_storage.h"
+#include "ayu/data/save_exclusions.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/features/forward/ayu_forward_rich.h"
@@ -307,7 +308,9 @@ void AddAyuGramActions(PeerData *peerData,
 	const auto showFilters = settings.filtersEnabled()
 		&& (!user || user->isBot());
 	const auto saveDeletedMessages = settings.saveDeletedMessages();
-	if (!showFilters && !saveDeletedMessages) {
+	const auto showExclusions = saveDeletedMessages
+		|| settings.saveMessagesHistory();
+	if (!showFilters && !showExclusions) {
 		return;
 	}
 
@@ -346,6 +349,33 @@ void AddAyuGramActions(PeerData *peerData,
 						? &st::menuIconCaptionHide
 						: &st::menuIconCaptionShow);
 			}
+			if (showExclusions) {
+				using FreshExclusions::Kind;
+				const auto addToggle = [&](
+						Kind kind,
+						const QString &exclude,
+						const QString &include) {
+					const auto excluded = (kind == Kind::Chats)
+						? FreshExclusions::Excluded(peerData)
+						: FreshExclusions::Contains(kind, peerData);
+					addAction(
+						excluded ? include : exclude,
+						[=] {
+							FreshExclusions::Set(kind, peerData, !excluded);
+						},
+						excluded ? &st::menuIconRestore : &st::menuIconBlock);
+				};
+				addToggle(
+					Kind::Chats,
+					tr::fresh_SaveExcludeChat(tr::now),
+					tr::fresh_SaveIncludeChat(tr::now));
+				if (user && !user->isSelf()) {
+					addToggle(
+						Kind::People,
+						tr::fresh_SaveExcludePerson(tr::now),
+						tr::fresh_SaveIncludePerson(tr::now));
+				}
+			}
 			if (saveDeletedMessages) {
 				addAction(
 					tr::ayu_ViewDeletedMenuText(tr::now),
@@ -357,7 +387,7 @@ void AddAyuGramActions(PeerData *peerData,
 							topicId));
 					},
 					&st::menuIconArchive);
-				if (showFilters || filteredToggleShown.value_or(false)) addAction({ .isSeparator = true });
+				addAction({ .isSeparator = true });
 				addAction({
 					.text = tr::ayu_ClearDeletedMenuText(tr::now),
 					.handler = ClearDeletedMessagesHandler(sessionController, peerData, topicId),

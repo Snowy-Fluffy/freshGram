@@ -582,6 +582,14 @@ void AyuSettings::attachVault() {
 				settings._shadowBanIds = p["shadowBanIds"].get<
 					std::unordered_set<int64>>();
 			}
+			if (p.contains("saveExcludedChats")) {
+				settings._saveExcludedChats = p["saveExcludedChats"].get<
+					std::vector<int64>>();
+			}
+			if (p.contains("saveExcludedPeople")) {
+				settings._saveExcludedPeople = p["saveExcludedPeople"].get<
+					std::vector<int64>>();
+			}
 			if (p.contains("pluginsProxy")
 				&& p["pluginsProxy"].is_object()) {
 				settings._pluginsProxy = p["pluginsProxy"].get<PluginsProxy>();
@@ -610,6 +618,8 @@ void AyuSettings::save() {
 		const auto sealed = json{
 			{ "ghostModeSettings", p["ghostModeSettings"] },
 			{ "shadowBanIds", p["shadowBanIds"] },
+			{ "saveExcludedChats", p["saveExcludedChats"] },
+			{ "saveExcludedPeople", p["saveExcludedPeople"] },
 			{ "pluginsProxy", p["pluginsProxy"] },
 			{ "pluginsProxyList", p["pluginsProxyList"] },
 		};
@@ -623,6 +633,8 @@ void AyuSettings::save() {
 	if (strip) {
 		p.erase("ghostModeSettings");
 		p.erase("shadowBanIds");
+		p.erase("saveExcludedChats");
+		p.erase("saveExcludedPeople");
 		p.erase("pluginsProxy");
 		p.erase("pluginsProxyList");
 	}
@@ -690,6 +702,18 @@ void AyuSettings::removeShadowBan(int64 id) {
 		FiltersCacheController::fireUpdate();
 		save();
 	}
+}
+
+void AyuSettings::setSaveExcludedChats(std::vector<int64> val) {
+	if (_saveExcludedChats.current() == val) return;
+	_saveExcludedChats = std::move(val);
+	save();
+}
+
+void AyuSettings::setSaveExcludedPeople(std::vector<int64> val) {
+	if (_saveExcludedPeople.current() == val) return;
+	_saveExcludedPeople = std::move(val);
+	save();
 }
 
 void AyuSettings::validate() {
@@ -2057,6 +2081,8 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"saveEditedOwn", s._saveEditedOwn.current()},
 		{"saveForBots", s._saveForBots.current()},
 		{"shadowBanIds", s._shadowBanIds},
+		{"saveExcludedChats", s._saveExcludedChats.current()},
+		{"saveExcludedPeople", s._saveExcludedPeople.current()},
 		{"filtersEnabled", s._filtersEnabled.current()},
 		{"filtersEnabledInChats", s._filtersEnabledInChats.current()},
 		{"hideFromBlocked", s._hideFromBlocked.current()},
@@ -2264,6 +2290,8 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._saveEditedOwn = j.value("saveEditedOwn", defaults._saveEditedOwn.current());
 	s._saveForBots = j.value("saveForBots", defaults._saveForBots.current());
 	s._shadowBanIds = j.value("shadowBanIds", defaults._shadowBanIds);
+	s._saveExcludedChats = j.value("saveExcludedChats", defaults._saveExcludedChats.current());
+	s._saveExcludedPeople = j.value("saveExcludedPeople", defaults._saveExcludedPeople.current());
 	s._filtersEnabled = j.value("filtersEnabled", defaults._filtersEnabled.current());
 	s._filtersEnabledInChats = j.value("filtersEnabledInChats", defaults._filtersEnabledInChats.current());
 	s._hideFromBlocked = j.value("hideFromBlocked", defaults._hideFromBlocked.current());

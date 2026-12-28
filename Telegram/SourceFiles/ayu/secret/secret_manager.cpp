@@ -7,6 +7,7 @@
 #include "window/window_controller.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/data/ayu_database.h"
+#include "ayu/data/save_exclusions.h"
 #include "ayu/secret/secret_crypto.h"
 #include "ayu/secret/secret_files.h"
 #include "ayu/secret/secret_protocol.h"
@@ -2047,7 +2048,11 @@ void Manager::Impl::discardMessage(
 		return;
 	}
 	const auto keep = !message->special
-		&& AyuSettings::getInstance().saveDeletedMessages();
+		&& AyuSettings::getInstance().saveDeletedMessages()
+		&& (message->deleted
+			|| !FreshExclusions::SecretExcluded(
+				chat.row.peerUserId,
+				message->outgoing));
 	if (!keep) {
 		removeMessage(chat, randomId);
 		return;

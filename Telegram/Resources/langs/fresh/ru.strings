@@ -1116,3 +1116,11 @@
 "fresh_HiddenContentBlocked" = "Заблокировано в настройках чатов, раздел «Скрытие содержимого».";
 "fresh_HiddenContentRestart" = "Уже загруженное содержимое остаётся в памяти, пока freshGram не перезапустится. Перезапустить сейчас?";
 "fresh_HiddenContentRestartButton" = "Перезапустить, чтобы применить";
+"fresh_SaveExcludedChats" = "Не сохранять в чатах";
+"fresh_SaveExcludedPeople" = "Не сохранять сообщения людей";
+"fresh_SaveExcludedAbout" = "В выбранных чатах удалённые и изменённые сообщения не сохраняются. Сообщения выбранных людей не сохраняются ни в одном чате. Уже сохранённое остаётся.";
+"fresh_SaveExcludedClear" = "Убрать все исключения из этого списка?";
+"fresh_SaveExcludeChat" = "Не сохранять удалённые и изменённые здесь";
+"fresh_SaveIncludeChat" = "Сохранять удалённые и изменённые здесь";
+"fresh_SaveExcludePerson" = "Не сохранять сообщения этого человека";
+"fresh_SaveIncludePerson" = "Сохранять сообщения этого человека";

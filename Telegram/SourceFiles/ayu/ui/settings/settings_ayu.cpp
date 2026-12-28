@@ -11,6 +11,7 @@
 #include "ayu/data/messages_storage.h"
 #include "ayu/secret/secret_policy.h"
 #include "ayu/ui/ayu_userpic.h"
+#include "ayu/ui/boxes/save_exclusions_box.h"
 #include "ayu/ui/settings/ayu_builder.h"
 #include "ayu/ui/settings/settings_ayu_utils.h"
 #include "ayu/ui/settings/settings_main.h"
@@ -684,6 +685,36 @@ void BuildSpyEssentials(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.getter = &AyuSettings::saveForBots,
 		.setter = &AyuSettings::setSaveForBots,
 	});
+
+	const auto controller = builder.controller();
+	const auto addExclusions = [&](
+			QString id,
+			rpl::producer<QString> title,
+			FreshExclusions::Kind kind) {
+		builder.addButton({
+			.id = id,
+			.title = std::move(title),
+			.st = &st::settingsButtonNoIcon,
+			.label = FreshExclusions::CountValue(
+				kind
+			) | rpl::map([](int count) {
+				return count ? QString::number(count) : QString();
+			}),
+			.onClick = [=] {
+				AyuUi::ShowSaveExclusionsBox(controller, kind);
+			},
+		});
+	};
+	addExclusions(
+		u"ayu/saveExcludedChats"_q,
+		tr::fresh_SaveExcludedChats(),
+		FreshExclusions::Kind::Chats);
+	addExclusions(
+		u"ayu/saveExcludedPeople"_q,
+		tr::fresh_SaveExcludedPeople(),
+		FreshExclusions::Kind::People);
+	builder.addSkip();
+	builder.addDividerText(tr::fresh_SaveExcludedAbout());
 }
 
 void BuildDeletedChats(SectionBuilder &builder, AyuSectionBuilder &ayu) {
@@ -975,7 +1006,7 @@ const auto kMeta = BuildHelper({
 	builder.addSkip();
 	BuildSpyEssentials(builder, ayu);
 
-	ayu.addSectionDivider();
+	builder.addSkip();
 	BuildDeletedChats(builder, ayu);
 
 	ayu.addSectionDivider();

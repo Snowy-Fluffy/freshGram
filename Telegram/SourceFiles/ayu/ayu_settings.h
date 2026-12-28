@@ -354,6 +354,13 @@ public:
 	[[nodiscard]] bool isShadowBanned(const int64 id) const { return _shadowBanIds.contains(id); }
 	[[nodiscard]] const std::unordered_set<int64> &shadowBanIds() const { return _shadowBanIds; }
 
+	[[nodiscard]] const std::vector<int64> &saveExcludedChats() const { return _saveExcludedChats.current(); }
+	[[nodiscard]] rpl::producer<std::vector<int64>> saveExcludedChatsValue() const { return _saveExcludedChats.value(); }
+	void setSaveExcludedChats(std::vector<int64> val);
+	[[nodiscard]] const std::vector<int64> &saveExcludedPeople() const { return _saveExcludedPeople.current(); }
+	[[nodiscard]] rpl::producer<std::vector<int64>> saveExcludedPeopleValue() const { return _saveExcludedPeople.value(); }
+	void setSaveExcludedPeople(std::vector<int64> val);
+
 	void validate();
 
 	[[nodiscard]] bool saveDeletedMessages() const { return _saveDeletedMessages.current(); }
@@ -1024,6 +1031,8 @@ private:
 	rpl::variable<bool> _saveEditedOwn = true;
 	rpl::variable<bool> _saveForBots = false;
 	std::unordered_set<int64> _shadowBanIds;
+	rpl::variable<std::vector<int64>> _saveExcludedChats;
+	rpl::variable<std::vector<int64>> _saveExcludedPeople;
 	bool _accountsVaulted = false;
 	rpl::variable<bool> _filtersEnabled = false;
 	rpl::variable<bool> _filtersEnabledInChats = false;

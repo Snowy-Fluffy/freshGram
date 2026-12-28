@@ -96,6 +96,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ayu/ayu_settings.h"
 #include "ayu/data/messages_storage.h"
+#include "ayu/data/save_exclusions.h"
 #include "ayu/utils/ayu_mapper.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/features/hidden_content/hidden_content.h"
@@ -121,7 +122,7 @@ template <typename T>
 [[nodiscard]] bool ShowTtlMediaAsExpired(
 		not_null<HistoryItem*> item,
 		const MTPMessageMedia &media) {
-	if (AyuSettings::getInstance().saveDeletedMessages()) {
+	if (FreshExclusions::SavesDeleted(item)) {
 		return false;
 	} else if (item->out() || item->hasUnreadMediaFlag()) {
 		return false;
@@ -649,7 +650,7 @@ HistoryItem::HistoryItem(
 			createServiceFromMtp(data);
 			setReactions(data.vreactions());
 			applyTTL(data);
-			if (AyuSettings::getInstance().saveDeletedMessages()) {
+			if (FreshExclusions::SavesDeleted(this)) {
 				_deleted = true;
 				_deletedAnimated = true;
 				setAyuHint(AyuSettings::getInstance().deletedMark());
@@ -1954,11 +1955,11 @@ bool HistoryItem::isIncomingUnreadMedia() const {
 
 bool HistoryItem::keepsUnburnt() const {
 	const auto media = _media.get();
-	return AyuSettings::getInstance().saveDeletedMessages()
-		&& !out()
+	return !out()
 		&& isRegular()
 		&& media
-		&& (media->ttlSeconds() > 0);
+		&& (media->ttlSeconds() > 0)
+		&& FreshExclusions::SavesDeleted(this);
 }
 
 bool HistoryItem::isTtlCoveredMedia() const {
@@ -3188,8 +3189,7 @@ void HistoryItem::clearMediaAsExpired() {
 		return;
 	}
 	unarmMediaDestroy();
-	const auto &settings = AyuSettings::getInstance();
-	if (settings.saveDeletedMessages()) {
+	if (_deleted || FreshExclusions::SavesDeleted(this)) {
 		if (!_deleted) {
 			RemoveComponents(HistoryServiceSelfDestruct::Bit());
 			_freshExpired = true;
@@ -6550,7 +6550,8 @@ void HistoryItem::setMedia(const MTPMessageMedia &media) {
 	if (_media && _media->ttlSeconds() && isRegular()) {
 		const auto session = &_history->session();
 		crl::on_main(session, [session, id = fullId()] {
-			if (const auto item = session->data().message(id)) {
+			const auto item = session->data().message(id);
+			if (item && !FreshExclusions::Excluded(item)) {
 				AyuMessages::saveTtlMedia(item);
 				AyuMessages::cacheDeletedMedia(item);
 			}
