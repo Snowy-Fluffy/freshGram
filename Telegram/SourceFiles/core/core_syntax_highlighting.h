@@ -9,7 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Core {
 
-void SetupSyntaxHighlighting();
+void SetupSyntaxHighlighting(
+	rpl::producer<bool> disabled,
+	rpl::lifetime &lifetime);
 [[nodiscard]] bool IsSyntaxHighlightingExitPrevent(Fn<void()> retry);
 
 } // namespace Core

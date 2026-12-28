@@ -394,7 +394,9 @@ void Application::run() {
 	Ui::StartCachedCorners();
 	Ui::Emoji::Init();
 	Ui::PreloadTextSpoilerMask(_lifetime);
-	SetupSyntaxHighlighting();
+	SetupSyntaxHighlighting(
+		AyuSettings::getInstance().hideCodeHighlightingValue(),
+		_lifetime);
 	startShortcuts();
 	emojiImages().start();
 	startSystemDarkModeViewer();

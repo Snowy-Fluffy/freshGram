@@ -1109,6 +1109,7 @@
 "fresh_HideMarkdownContent" = "Не отображать Markdown";
 "fresh_HideMiniApps" = "Принудительно отключить мини-приложения";
 "fresh_HideInstantView" = "Отключить Instant View";
+"fresh_HideCodeHighlighting" = "Отключить подсветку кода";
 "fresh_HiddenFormatted" = "Сообщение с разметкой скрыто";
 "fresh_HiddenContentBlocked" = "Заблокировано в настройках чатов, раздел «Принудительное отключение функций».";
 "fresh_HiddenContentRestart" = "Уже загруженное содержимое остаётся в памяти, пока freshGram не перезапустится. Перезапустить сейчас?";

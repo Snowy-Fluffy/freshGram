@@ -1214,6 +1214,12 @@ void AyuSettings::setHideInstantView(bool val) {
 	save();
 }
 
+void AyuSettings::setHideCodeHighlighting(bool val) {
+	if (_hideCodeHighlighting.current() == val) return;
+	_hideCodeHighlighting = val;
+	save();
+}
+
 void AyuSettings::setReplaceBottomInfoWithIcons(bool val) {
 	if (_replaceBottomInfoWithIcons.current() == val) return;
 	_replaceBottomInfoWithIcons = val;
@@ -2117,6 +2123,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"hideMarkdownContent", s._hideMarkdownContent.current()},
 		{"hideMiniApps", s._hideMiniApps.current()},
 		{"hideInstantView", s._hideInstantView.current()},
+		{"hideCodeHighlighting", s._hideCodeHighlighting.current()},
 		{"replaceBottomInfoWithIcons", s._replaceBottomInfoWithIcons.current()},
 		{"deletedMark", s._deletedMark.current()},
 		{"editedMark", s._editedMark.current()},
@@ -2327,6 +2334,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._hideMarkdownContent = j.value("hideMarkdownContent", defaults._hideMarkdownContent.current());
 	s._hideMiniApps = j.value("hideMiniApps", defaults._hideMiniApps.current());
 	s._hideInstantView = j.value("hideInstantView", defaults._hideInstantView.current());
+	s._hideCodeHighlighting = j.value("hideCodeHighlighting", defaults._hideCodeHighlighting.current());
 	s._replaceBottomInfoWithIcons = j.value("replaceBottomInfoWithIcons", defaults._replaceBottomInfoWithIcons.current());
 	s._deletedMark = j.value("deletedMark", defaults._deletedMark.current());
 	s._editedMark = j.value("editedMark", defaults._editedMark.current());

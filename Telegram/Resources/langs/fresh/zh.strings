@@ -1070,6 +1070,7 @@
 "fresh_HideMarkdownContent" = "隐藏 Markdown";
 "fresh_HideMiniApps" = "强制禁用小程序";
 "fresh_HideInstantView" = "关闭即时预览";
+"fresh_HideCodeHighlighting" = "关闭代码高亮";
 "fresh_HiddenFormatted" = "带格式的消息已隐藏";
 "fresh_HiddenContentBlocked" = "已在聊天设置的“强制禁用功能”中屏蔽。";
 "fresh_HiddenContentRestart" = "已加载的内容会保留在内存中，直到 freshGram 重启。现在重启吗？";

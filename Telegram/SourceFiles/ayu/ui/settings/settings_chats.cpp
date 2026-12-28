@@ -128,6 +128,11 @@ void BuildHiddenContent(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		tr::fresh_HideInstantView(),
 		&AyuSettings::hideInstantView,
 		&AyuSettings::setHideInstantView);
+	add(
+		u"ayu/hideCodeHighlighting"_q,
+		tr::fresh_HideCodeHighlighting(),
+		&AyuSettings::hideCodeHighlighting,
+		&AyuSettings::setHideCodeHighlighting);
 	builder.addButton({
 		.title = tr::fresh_HiddenContentRestartButton(),
 		.st = &st::settingsButtonNoIcon,

@@ -1091,6 +1091,7 @@
 "fresh_HideMarkdownContent" = "Nascondi Markdown";
 "fresh_HideMiniApps" = "Disattiva forzatamente le mini app";
 "fresh_HideInstantView" = "Disattiva Instant View";
+"fresh_HideCodeHighlighting" = "Disattiva l'evidenziazione del codice";
 "fresh_HiddenFormatted" = "Messaggio formattato nascosto";
 "fresh_HiddenContentBlocked" = "Bloccato nelle impostazioni delle chat, «Disattivazione forzata delle funzioni».";
 "fresh_HiddenContentRestart" = "I contenuti già caricati restano in memoria fino al riavvio di freshGram. Riavviare ora?";

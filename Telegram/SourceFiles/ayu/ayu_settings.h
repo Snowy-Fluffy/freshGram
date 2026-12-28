@@ -428,6 +428,7 @@ public:
 	[[nodiscard]] bool hideMarkdownContent() const { return _hideMarkdownContent.current(); }
 	[[nodiscard]] bool hideMiniApps() const { return _hideMiniApps.current(); }
 	[[nodiscard]] bool hideInstantView() const { return _hideInstantView.current(); }
+	[[nodiscard]] bool hideCodeHighlighting() const { return _hideCodeHighlighting.current(); }
 	[[nodiscard]] bool replaceBottomInfoWithIcons() const { return _replaceBottomInfoWithIcons.current(); }
 	[[nodiscard]] const QString &deletedMark() const { return _deletedMark.current(); }
 	[[nodiscard]] const QString &editedMark() const { return _editedMark.current(); }
@@ -630,6 +631,7 @@ public:
 	void setHideMarkdownContent(bool val);
 	void setHideMiniApps(bool val);
 	void setHideInstantView(bool val);
+	void setHideCodeHighlighting(bool val);
 	void setReplaceBottomInfoWithIcons(bool val);
 	void setDeletedMark(const QString &val);
 	void setEditedMark(const QString &val);
@@ -828,6 +830,7 @@ public:
 	[[nodiscard]] rpl::producer<bool> hideHtmlWidgetsChanges() const { return _hideHtmlWidgets.changes(); }
 	[[nodiscard]] rpl::producer<bool> hideCustomEmojiChanges() const { return _hideCustomEmoji.changes(); }
 	[[nodiscard]] rpl::producer<bool> hideMarkdownContentChanges() const { return _hideMarkdownContent.changes(); }
+	[[nodiscard]] rpl::producer<bool> hideCodeHighlightingValue() const { return _hideCodeHighlighting.value(); }
 	[[nodiscard]] rpl::producer<bool> replaceBottomInfoWithIconsValue() const { return _replaceBottomInfoWithIcons.value(); }
 	[[nodiscard]] rpl::producer<bool> replaceBottomInfoWithIconsChanges() const { return _replaceBottomInfoWithIcons.changes(); }
 	[[nodiscard]] rpl::producer<QString> deletedMarkValue() const { return _deletedMark.value(); }
@@ -1077,6 +1080,7 @@ private:
 	rpl::variable<bool> _hideMarkdownContent = false;
 	rpl::variable<bool> _hideMiniApps = false;
 	rpl::variable<bool> _hideInstantView = false;
+	rpl::variable<bool> _hideCodeHighlighting = false;
 	rpl::variable<bool> _replaceBottomInfoWithIcons = true;
 	rpl::variable<QString> _deletedMark = QString::fromUtf8("🧹");
 	rpl::variable<QString> _editedMark;

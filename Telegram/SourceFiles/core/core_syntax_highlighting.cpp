@@ -64,6 +64,7 @@ private:
 
 auto Instance = (Highlighter*)nullptr;
 auto Stopping = std::atomic<bool>(false);
+auto TurnedOff = std::atomic<bool>(false);
 auto ExitRetry = Fn<void()>();
 
 void AppendSize(QByteArray &to, uint64 size) {
@@ -139,7 +140,7 @@ std::optional<QByteArray> Highlighter::tokenize(
 		const QByteArray &grammars,
 		const QByteArray &language,
 		const QByteArray &code) {
-	if (Stopping) {
+	if (Stopping || TurnedOff) {
 		return std::nullopt;
 	}
 	const auto request = Frame(language, code, kMaxRequestBytes);
@@ -264,17 +265,31 @@ void Stopped() {
 
 } // namespace
 
-void SetupSyntaxHighlighting() {
+void SetupSyntaxHighlighting(
+		rpl::producer<bool> disabled,
+		rpl::lifetime &lifetime) {
 	if (!Platform::WidgetHelper::Enabled()) {
 		return;
 	}
 	Instance = new Highlighter();
-	Spellchecker::SetSyntaxTokenizer([instance = Instance](
-			const QByteArray &grammars,
-			const QByteArray &language,
-			const QByteArray &code) {
-		return instance->tokenize(grammars, language, code);
-	});
+	std::move(disabled) | rpl::on_next([instance = Instance](bool disabled) {
+		if (Stopping) {
+			return;
+		}
+		TurnedOff = disabled;
+		if (!disabled) {
+			Spellchecker::SetSyntaxTokenizer([=](
+					const QByteArray &grammars,
+					const QByteArray &language,
+					const QByteArray &code) {
+				return instance->tokenize(grammars, language, code);
+			});
+		} else if (Spellchecker::StopSyntaxHighlighting([=] {
+			instance->finish();
+		})) {
+			LOG(("Highlighting: Turned off in settings."));
+		}
+	}, lifetime);
 }
 
 bool IsSyntaxHighlightingExitPrevent(Fn<void()> retry) {

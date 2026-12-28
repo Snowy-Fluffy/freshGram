@@ -10863,6 +10863,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "fresh_HideMarkdownContent" = "Hide Markdown";
 "fresh_HideMiniApps" = "Force disable mini apps";
 "fresh_HideInstantView" = "Turn off Instant View";
+"fresh_HideCodeHighlighting" = "Turn off code highlighting";
 "fresh_HiddenFormatted" = "Formatted message hidden";
 "fresh_HiddenContentBlocked" = "Blocked in chat settings, \"Forcefully Disable Features\".";
 "fresh_HiddenContentRestart" = "Content that is already loaded stays in memory until freshGram restarts. Restart now?";
