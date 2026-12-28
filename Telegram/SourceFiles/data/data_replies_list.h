@@ -96,6 +96,7 @@ private:
 		not_null<HistoryItem*> root,
 		not_null<MessagesSlice*> slice);
 	bool processMessagesIsEmpty(const MTPmessages_Messages &result);
+	void mergeDeleted();
 	void loadAround(MsgId id);
 	void loadBefore();
 	void loadAfter();

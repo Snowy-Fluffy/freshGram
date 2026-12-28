@@ -9,6 +9,7 @@
 #include "ayu/utils/telegram_helpers.h"
 #include "base/flat_map.h"
 #include "base/flat_set.h"
+#include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_forum.h"
@@ -81,6 +82,14 @@ struct DialogsEntry {
 
 base::flat_map<ID, DialogsEntry> DialogsWithDeleted;
 base::flat_map<ID, base::flat_set<ID>> NotedDialogs;
+
+[[nodiscard]] MsgId TopicRootOf(const AyuMessageBase &message) {
+	return message.topicId
+		? MsgId(message.topicId)
+		: message.replyForumTopic
+		? MsgId(message.replyTopId)
+		: MsgId(Data::ForumTopic::kGeneralId);
+}
 
 [[nodiscard]] bool Supported(not_null<PeerData*> peer) {
 	return !peer->isMonoforum();
@@ -274,6 +283,9 @@ void State::load(ID userId, ID dialogId) {
 				strong->materializeThread(rootId);
 			}
 			strong->_history->checkLocalMessages();
+			strong->_history->session().changes().historyUpdated(
+				strong->_history,
+				Data::HistoryUpdate::Flag::ClientSideMessages);
 		});
 	});
 }
@@ -364,8 +376,12 @@ MsgId State::originalIdOf(MsgId localId) const {
 }
 
 void State::materializeThread(MsgId rootId) {
+	const auto forum = _history->isForum();
 	for (auto &row : _rows) {
-		if (row.dead || row.message.replyTopId != rootId.bare) {
+		const auto root = forum
+			? TopicRootOf(row.message)
+			: MsgId(row.message.replyTopId);
+		if (row.dead || root != rootId) {
 			continue;
 		}
 		try {
@@ -576,7 +592,7 @@ HistoryItem *State::create(Row &row) {
 	auto flags = MessageFlags(MessageFlag::Local);
 	auto replyTo = FullReplyTo();
 	if (const auto forum = peer->forum()) {
-		const auto root = MsgId(message.topicId);
+		const auto root = TopicRootOf(message);
 		if (root.bare > Data::ForumTopic::kGeneralId) {
 			if (!forum->topicFor(root)) {
 				return nullptr;

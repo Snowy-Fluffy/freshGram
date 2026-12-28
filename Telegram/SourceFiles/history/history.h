@@ -122,6 +122,10 @@ public:
 	void restoreFreshKept();
 	void freshRestoreMarkStale();
 	void freshRestoreThread(MsgId rootId);
+	void freshRestoreRange(TimeId from, TimeId till);
+	void freshApplyMissing(
+		const std::vector<MsgId> &received,
+		Fn<bool(not_null<HistoryItem*>)> filter = nullptr);
 	[[nodiscard]] HistoryItem *freshDeletedItem(const AyuMessageBase &message);
 	[[nodiscard]] HistoryItem *freshRestoredByOriginalId(MsgId id);
 	[[nodiscard]] MsgId freshOriginalId(not_null<const HistoryItem*> item) const;

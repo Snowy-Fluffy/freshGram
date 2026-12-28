@@ -226,9 +226,8 @@ rpl::producer<MessagesSlice> RepliesList::source(
 
 		if (_history->peer->isForum()) {
 			_history->checkLocalMessages();
-		} else {
-			_history->freshRestoreThread(_rootId);
 		}
+		_history->freshRestoreThread(_rootId);
 
 		_instantChanges.events(
 		) | rpl::on_next(pushInstant, lifetime);
@@ -290,6 +289,11 @@ void RepliesList::appendClientSideMessages(MessagesSlice &slice) {
 					|| checkId < item->id) {
 					break;
 				}
+			}
+			if (item->isDeleted()
+				&& (to == dates.size())
+				&& (slice.skippedAfter != 0)) {
+				continue;
 			}
 			dates.insert(dates.begin() + to, date);
 			slice.ids.insert(slice.ids.begin() + to, item->fullId());
@@ -604,6 +608,7 @@ void RepliesList::loadAround(MsgId id) {
 					_skippedBefore = 0;
 				}
 			}
+			mergeDeleted();
 			checkReadTillEnd();
 		}).fail([=] {
 			_beforeId = 0;
@@ -653,6 +658,7 @@ void RepliesList::loadBefore() {
 					_fullCount = _list.size();
 				}
 			}
+			mergeDeleted();
 		}).fail([=] {
 			_beforeId = 0;
 			finish();
@@ -698,6 +704,7 @@ void RepliesList::loadAfter() {
 				}
 				checkReadTillEnd();
 			}
+			mergeDeleted();
 		}).fail([=] {
 			_afterId = 0;
 			finish();
@@ -707,6 +714,35 @@ void RepliesList::loadAfter() {
 		_history,
 		Histories::RequestType::History,
 		send);
+}
+
+void RepliesList::mergeDeleted() {
+	const auto fromStart = (_skippedBefore == 0);
+	const auto tillEnd = (_skippedAfter == 0);
+	if (_list.empty() && (!fromStart || !tillEnd)) {
+		return;
+	}
+	auto added = 0;
+	for (const auto &item : _history->owner().messagesOf(
+			_history->peer->id)) {
+		const auto id = item->id;
+		if (!item->isDeleted()
+			|| !item->isRegular()
+			|| (id == _rootId)
+			|| !item->inThread(_rootId)
+			|| (!tillEnd && id > _list.front())
+			|| (!fromStart && id < _list.back())) {
+			continue;
+		}
+		const auto i = ranges::lower_bound(_list, id, std::greater<>());
+		if (i == end(_list) || *i != id) {
+			_list.insert(i, id);
+			++added;
+		}
+	}
+	if (const auto known = _fullCount.current(); known && added) {
+		_fullCount = *known + added;
+	}
 }
 
 bool RepliesList::processMessagesIsEmpty(const MTPmessages_Messages &result) {
@@ -748,6 +784,24 @@ bool RepliesList::processMessagesIsEmpty(const MTPmessages_Messages &result) {
 
 	if (list.isEmpty()) {
 		return true;
+	}
+
+	const auto inexact = result.match([](
+			const MTPDmessages_messagesSlice &data) {
+		return data.is_inexact();
+	}, [](const MTPDmessages_channelMessages &data) {
+		return data.is_inexact();
+	}, [](const auto &) {
+		return false;
+	});
+	if (!inexact && _rootId != Data::ForumTopic::kGeneralId) {
+		_history->freshApplyMissing(
+			ranges::views::all(list)
+				| ranges::views::transform(IdFromMessage)
+				| ranges::to_vector,
+			[=](not_null<HistoryItem*> item) {
+				return item->inThread(_rootId);
+			});
 	}
 
 	const auto maxId = IdFromMessage(list.front());

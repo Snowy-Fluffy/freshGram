@@ -31,6 +31,7 @@ struct HistoryMessagesViewerState {
 	base::flat_set<FullMsgId> confirmed;
 	base::has_weak_ptr guard;
 	bool scheduled = false;
+	bool restoring = false;
 };
 
 struct HistoryMessagesAround {
@@ -65,7 +66,83 @@ struct HistoryMessagesAround {
 		}
 		result.push_back(item);
 	}
+	if (const auto migrated = history->migrateFrom()) {
+		for (const auto &item : migrated->clientSideMessages()) {
+			if (item->isDeleted()) {
+				result.push_back(item);
+			}
+		}
+	}
 	return result;
+}
+
+void AppendDeletedMessages(
+		not_null<History*> history,
+		not_null<MessagesSlice*> slice) {
+	const auto fromStart = (slice->skippedBefore == 0);
+	const auto tillEnd = (slice->skippedAfter == 0);
+	if (slice->ids.empty() && (!fromStart || !tillEnd)) {
+		return;
+	}
+	const auto migrated = history->migrateFrom();
+	const auto position = [&](FullMsgId id) {
+		return std::pair(id.peer == history->peer->id, id.msg);
+	};
+	auto known = base::flat_set<FullMsgId>(
+		slice->ids.begin(),
+		slice->ids.end());
+	auto added = 0;
+	const auto append = [&](not_null<History*> from) {
+		for (const auto &item : from->owner().messagesOf(from->peer->id)) {
+			const auto id = item->fullId();
+			if (!item->isDeleted()
+				|| !item->isRegular()
+				|| known.contains(id)) {
+				continue;
+			}
+			const auto i = ranges::upper_bound(
+				slice->ids,
+				position(id),
+				ranges::less(),
+				position);
+			if ((i == begin(slice->ids) && !fromStart)
+				|| (i == end(slice->ids) && !tillEnd)) {
+				continue;
+			}
+			slice->ids.insert(i, id);
+			known.emplace(id);
+			++added;
+		}
+	};
+	if (migrated) {
+		append(migrated);
+	}
+	append(history);
+	if (slice->fullCount) {
+		*slice->fullCount += added;
+	}
+}
+
+void RestoreDeletedMessages(
+		not_null<History*> history,
+		const MessagesSlice &slice) {
+	const auto fromStart = (slice.skippedBefore == 0);
+	const auto tillEnd = (slice.skippedAfter == 0);
+	const auto dateOf = [&](FullMsgId id) {
+		const auto item = history->owner().message(id);
+		return item ? item->date() : TimeId();
+	};
+	if (slice.ids.empty() && (!fromStart || !tillEnd)) {
+		return;
+	}
+	const auto from = fromStart ? TimeId() : dateOf(slice.ids.front());
+	const auto till = tillEnd
+		? std::numeric_limits<TimeId>::max()
+		: dateOf(slice.ids.back());
+	if (const auto migrated = history->migrateFrom()) {
+		migrated->freshRestoreRange(from, till);
+	}
+	history->freshRestoreRange(from, till);
 }
 
 [[nodiscard]] std::optional<MessagePosition> ResolveHistoryAroundPosition(
@@ -238,7 +315,7 @@ void AppendHistoryClientSideMessages(
 					break;
 				}
 			}
-			if (item->isSponsored()
+			if ((item->isSponsored() || item->isDeleted())
 				&& (to == dates.size())
 				&& (slice->skippedAfter != 0)) {
 				continue;
@@ -726,6 +803,14 @@ rpl::producer<MessagesSlice> HistoryMessagesViewer(
 					held.get(),
 					&viewer->slice);
 			}
+			AppendDeletedMessages(history, &viewer->slice);
+			if (!viewer->restoring) {
+				viewer->restoring = true;
+				crl::on_main(&viewer->guard, [=] {
+					viewer->restoring = false;
+					RestoreDeletedMessages(history, viewer->slice);
+				});
+			}
 			AppendHistoryClientSideMessages(
 				history,
 				viewer->around,
@@ -797,6 +882,13 @@ rpl::producer<MessagesSlice> HistoryMessagesViewer(
 			history,
 			HistoryUpdate::Flag::ClientSideMessages
 		) | rpl::on_next(pushDelayed, lifetime);
+
+		if (const auto migrated = history->migrateFrom()) {
+			history->session().changes().historyUpdates(
+				migrated,
+				HistoryUpdate::Flag::ClientSideMessages
+			) | rpl::on_next(pushDelayed, lifetime);
+		}
 
 		history->session().data().itemIdChanged(
 		) | rpl::filter([=](const Session::IdChange &event) {

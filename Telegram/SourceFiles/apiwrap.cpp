@@ -4034,6 +4034,17 @@ void ApiWrap::requestHistory(
 					callback(result);
 				}
 			}
+			const auto exact = result.match([](
+					const MTPDmessages_messagesNotModified &) {
+				return false;
+			}, [](const MTPDmessages_messages &) {
+				return true;
+			}, [](const auto &data) {
+				return !data.is_inexact();
+			});
+			if (exact) {
+				history->freshApplyMissing(parsed.messageIds);
+			}
 			history->messages().addReceivedSlice(
 				std::move(parsed.messageIds),
 				parsed.noSkipRange,

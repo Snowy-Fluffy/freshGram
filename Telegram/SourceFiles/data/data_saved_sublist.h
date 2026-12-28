@@ -157,6 +157,7 @@ private:
 	[[nodiscard]] bool applyUpdate(const MessageUpdate &update);
 	void appendClientSideMessages(MessagesSlice &slice);
 	bool processMessagesIsEmpty(const MTPmessages_Messages &result);
+	void mergeDeleted();
 	void loadAround(MsgId id);
 	void loadBefore();
 	void loadAfter();

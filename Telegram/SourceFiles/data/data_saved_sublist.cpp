@@ -394,6 +394,34 @@ bool SavedSublist::applyUpdate(const MessageUpdate &update) {
 	return true;
 }
 
+void SavedSublist::mergeDeleted() {
+	const auto fromStart = (_skippedBefore == 0);
+	const auto tillEnd = (_skippedAfter == 0);
+	if (_list.empty() && (!fromStart || !tillEnd)) {
+		return;
+	}
+	auto added = 0;
+	for (const auto &item : owner().messagesOf(
+			owningHistory()->peer->id)) {
+		const auto id = item->id;
+		if (!item->isDeleted()
+			|| !item->isRegular()
+			|| (item->sublistPeerId() != sublistPeer()->id)
+			|| (!tillEnd && id > _list.front())
+			|| (!fromStart && id < _list.back())) {
+			continue;
+		}
+		const auto i = ranges::lower_bound(_list, id, std::greater<>());
+		if (i == end(_list) || *i != id) {
+			_list.insert(i, id);
+			++added;
+		}
+	}
+	if (const auto known = _fullCount.current(); known && added) {
+		_fullCount = *known + added;
+	}
+}
+
 bool SavedSublist::processMessagesIsEmpty(
 		const MTPmessages_Messages &result) {
 	const auto guard = gsl::finally([&] { _listChanges.fire({}); });
@@ -835,6 +863,11 @@ void SavedSublist::appendClientSideMessages(MessagesSlice &slice) {
 					break;
 				}
 			}
+			if (item->isDeleted()
+				&& (to == dates.size())
+				&& (slice.skippedAfter != 0)) {
+				continue;
+			}
 			dates.insert(dates.begin() + to, date);
 			slice.ids.insert(slice.ids.begin() + to, item->fullId());
 		}
@@ -1152,6 +1185,7 @@ void SavedSublist::loadAround(MsgId id) {
 					owningHistory()->peer,
 					_list.front()));
 			}
+			mergeDeleted();
 			checkReadTillEnd();
 			if (const auto retry = base::take(_loadingAroundRetry)) {
 				loadAround(*retry);
@@ -1213,6 +1247,7 @@ void SavedSublist::loadBefore() {
 					_fullCount = _list.size();
 				}
 			}
+			mergeDeleted();
 		}).fail([=] {
 			_beforeId = 0;
 			finish();
@@ -1261,6 +1296,7 @@ void SavedSublist::loadAfter() {
 				}
 				checkReadTillEnd();
 			}
+			mergeDeleted();
 		}).fail([=] {
 			_afterId = 0;
 			finish();

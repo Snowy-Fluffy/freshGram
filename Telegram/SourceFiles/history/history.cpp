@@ -91,12 +91,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_state.h"
 #include "ayu/data/deleted_restore.h"
+#include "ayu/utils/telegram_helpers.h"
 
 namespace {
 
 constexpr auto kNewBlockEachMessage = 50;
 constexpr auto kSkipCloudDraftsFor = TimeId(2);
 constexpr auto kCountUnreadMessagesLimit = 10000;
+constexpr auto kFreshDifferenceSpan = 5000;
 
 using UpdateFlag = Data::HistoryUpdate::Flag;
 
@@ -4168,7 +4170,23 @@ MsgRange History::rangeForDifferenceRequest() const {
 		}
 		return { fromId, toId + 1 };
 	}
-	return MsgRange();
+	auto ids = std::vector<MsgId>();
+	for (const auto &item : _items) {
+		if (item->isRegular()) {
+			ids.push_back(item->id);
+		}
+	}
+	if (ids.empty()) {
+		return MsgRange();
+	}
+	ranges::sort(ids, std::greater<>());
+	for (const auto id : ids) {
+		if (ids.front() - id > kFreshDifferenceSpan) {
+			break;
+		}
+		fromId = id;
+	}
+	return { fromId, ids.front() + 1 };
 }
 
 Data::HistoryMessages &History::messages() {
@@ -4488,6 +4506,40 @@ void History::freshRestoreThread(MsgId rootId) {
 		_freshRestore = std::make_unique<FreshRestore::State>(this);
 	}
 	_freshRestore->restoreThread(rootId);
+}
+
+void History::freshRestoreRange(TimeId from, TimeId till) {
+	if (!_freshRestore) {
+		_freshRestore = std::make_unique<FreshRestore::State>(this);
+	}
+	_freshRestore->checkLoaded();
+	_freshRestore->dropDuplicates();
+	_freshRestore->materialize(from, till);
+}
+
+void History::freshApplyMissing(
+		const std::vector<MsgId> &received,
+		Fn<bool(not_null<HistoryItem*>)> filter) {
+	if (received.empty() || peer->isMonoforum()) {
+		return;
+	}
+	const auto ids = base::flat_set<MsgId>(received.begin(), received.end());
+	auto missing = QVector<MTPint>();
+	for (const auto &item : owner().messagesOf(peer->id)) {
+		if (item->isRegular()
+			&& !item->isService()
+			&& !item->isDeleted()
+			&& item->id > ids.front()
+			&& item->id < ids.back()
+			&& !ids.contains(item->id)
+			&& (!filter || filter(item))
+			&& isMessageSavable(item)) {
+			missing.push_back(MTP_int(item->id));
+		}
+	}
+	if (!missing.isEmpty()) {
+		owner().processMessagesDeleted(peer->id, missing);
+	}
 }
 
 HistoryItem *History::freshDeletedItem(const AyuMessageBase &message) {
