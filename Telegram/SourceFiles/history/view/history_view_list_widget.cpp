@@ -1830,6 +1830,12 @@ void ListWidget::visibleTopBottomUpdated(
 		_userpicsCache = std::move(_userpics);
 	}
 
+	session().data().unloadHeavyViewParts(
+		this,
+		nullptr,
+		visibleTop,
+		visibleBottom);
+
 	if (initializing) {
 		checkUnreadBarCreation();
 	}
