@@ -412,8 +412,11 @@ EOF
 
 FROM builder AS rnnoise
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b v0.2 --depth=1 https://github.com/xiph/rnnoise.git
+git init rnnoise
 cd rnnoise
+git remote add origin https://github.com/xiph/rnnoise.git
+git fetch --depth=1 origin 372f7b4b76cde4ca1ec4605353dd17898a99de38
+git reset --hard FETCH_HEAD
 ./autogen.sh
 ./configure --enable-static --disable-shared
 make -j$(nproc)
@@ -540,7 +543,10 @@ EOF
 
 FROM builder AS xext
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-curl -fL -o libXext-1.3.6.tar.gz https://www.x.org/releases/individual/lib/libXext-1.3.6.tar.gz
+for i in 1 2 3 4 5; do
+	curl -fL --connect-timeout 30 -o libXext-1.3.6.tar.gz https://www.x.org/releases/individual/lib/libXext-1.3.6.tar.gz && break
+	sleep 30
+done
 echo "1a0ac5cd792a55d5d465ced8dbf403ed016c8e6d14380c0ea3646c4415496e3d  libXext-1.3.6.tar.gz" | sha256sum -c -
 tar -xzf libXext-1.3.6.tar.gz
 cd libXext-1.3.6
