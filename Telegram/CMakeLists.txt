@@ -3442,6 +3442,8 @@ if (WIN32)
     endif()
 
     target_link_options(Telegram PRIVATE /PDBPAGESIZE:8192)
+    # The shared compiler .pdb of a Debug build hits its size limit.
+    set_target_properties(Telegram PROPERTIES MSVC_DEBUG_INFORMATION_FORMAT Embedded)
 elseif (APPLE)
     if (NOT DESKTOP_APP_USE_PACKAGED)
         target_link_libraries(Telegram PRIVATE desktop-app::external_iconv)

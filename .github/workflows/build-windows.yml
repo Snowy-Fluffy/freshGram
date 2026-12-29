@@ -143,6 +143,15 @@ jobs:
         shell: pwsh
         run: Set-Content "$env:RUNNER_TEMP\msvc-shim.h" '#define __has_include_next(x) 0'
 
+      # Meson picks it up for cl and then fails to read /showIncludes.
+      - name: Hide ccache from Meson
+        shell: pwsh
+        run: |
+          Get-Command ccache.exe -All -ErrorAction SilentlyContinue | Sort-Object Source -Unique | ForEach-Object {
+            Write-Host "Hiding $($_.Source)"
+            Rename-Item $_.Source 'ccache.exe.hidden'
+          }
+
       - name: Prepare libraries
         id: prepare
         continue-on-error: true
