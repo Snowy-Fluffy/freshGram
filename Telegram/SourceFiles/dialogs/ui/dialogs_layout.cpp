@@ -1047,6 +1047,7 @@ void PaintRow(
 			const auto muteLeft = rectForName.left()
 				+ nameW
 				+ badgeWidth
+				+ (pluginShown ? pluginSkip : 0)
 				+ st::dialogsMuteIconSkip;
 			const auto muteTop = rectForName.top()
 				+ (st::semiboldFont->height - muteIcon.height()) / 2;
@@ -1054,17 +1055,9 @@ void PaintRow(
 		}
 		auto badgeRects = std::vector<QRect>();
 		if (pluginShown) {
-			const auto muteExtra = drawMuteIcon
-				? (ThreeStateIcon(
-					st::dialogsMuteIcon,
-					context.active,
-					context.selected).width()
-					+ st::dialogsMuteIconSkip)
-				: 0;
 			const auto left = rectForName.left()
 				+ std::min(rowName.maxWidth(), rectForName.width())
 				+ badgeWidth
-				+ muteExtra
 				+ st::dialogsChatTypeSkip;
 			const auto top = rectForName.top();
 			FreshPlugins::PaintBadges(
