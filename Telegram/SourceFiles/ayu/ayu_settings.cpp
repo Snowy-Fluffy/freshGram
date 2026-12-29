@@ -565,6 +565,7 @@ void AyuSettings::attachVault() {
 	auto &settings = getInstance();
 	AccountsAttached = true;
 	const auto path = getAccountsPath();
+	auto failed = false;
 	if (const auto bytes = FreshVault::ReadFile(path, true)) {
 		try {
 			const auto p = json::parse(bytes->constBegin(), bytes->constEnd());
@@ -601,9 +602,17 @@ void AyuSettings::attachVault() {
 			}
 		} catch (...) {
 			LOG(("freshGram settings: failed to parse the sealed accounts data"));
+			failed = true;
 		}
 	} else if (QFile::exists(path)) {
 		LOG(("freshGram settings: could not read the sealed accounts data"));
+		failed = true;
+	}
+	if (failed) {
+		// WHY: save() replaces the file, without a copy it stays untouched.
+		const auto backup = path + u".broken"_q;
+		QFile::remove(backup);
+		AccountsAttached = QFile::copy(path, backup);
 	}
 	applyForcedGhost();
 	save();
