@@ -262,6 +262,8 @@ set(ayugram_files
         ayu/ui/fagram/fagram_top_bar.h
         ayu/utils/debug_logging.cpp
         ayu/utils/debug_logging.h
+        ayu/utils/fresh_profiles.cpp
+        ayu/utils/fresh_profiles.h
         ayu/utils/fresh_storage_migration.cpp
         ayu/utils/fresh_storage_migration.h
         ayu/utils/fresh_tdata_export.cpp

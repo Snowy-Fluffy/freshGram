@@ -32,6 +32,8 @@ public:
 	const QStringList &arguments() const;
 	QString initialWorkingDir() const;
 	bool customWorkingDir() const;
+	const QString &defaultWorkingDir() const;
+	bool relaunchWithWorkingDir() const;
 
 	uint64 installationTag() const;
 	QByteArray instanceHash() const;
@@ -91,6 +93,7 @@ private:
 
 	QString _initialWorkingDir;
 	QString _customWorkingDir;
+	QString _defaultWorkingDir;
 
 };
 
