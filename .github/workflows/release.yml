@@ -1,7 +1,7 @@
 name: Release
 
 # Prepare the full source once, build every platform from that archive, then
-# publish the archive and the binaries together. See .github/RELEASING.md.
+# publish the archive and the binaries together.
 
 on:
   push:

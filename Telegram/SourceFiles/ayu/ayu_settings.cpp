@@ -649,6 +649,55 @@ void AyuSettings::save() {
 	}
 }
 
+bool AyuSettings::copyTo(const QString &tdata) {
+	save();
+
+	const auto read = [](const QString &path) {
+		auto file = QFile(path);
+		return file.open(QIODevice::ReadOnly)
+			? json::parse(file.readAll().toStdString(), nullptr, false)
+			: json();
+	};
+	const auto target = tdata + u"/ayu_settings.json"_q;
+	auto result = read(getSettingsFile());
+	const auto was = read(target);
+	if (!result.is_object()) {
+		return false;
+	}
+	// WHY: these belong to the accounts or can erase the data of the target.
+	for (const auto key : {
+		"accountsVaulted",
+		"ghostModeSettings",
+		"shadowBanIds",
+		"saveExcludedChats",
+		"saveExcludedPeople",
+		"pluginsProxy",
+		"pluginsProxyList",
+		"pluginsEnabled",
+		"pluginPublishers",
+		"passcodeWipeAttempts",
+		"passcodeWipeAction",
+		"keepDeletedDays",
+		"deleteSavedFiles",
+		"backupKeepCount",
+		"backupIntervalHours",
+		"maxEditRevisions",
+		"deletedRestoreLimit",
+		"keptSnapshotLimit",
+		"deletedMediaMaxSizeMb",
+	}) {
+		result.erase(key);
+		if (was.is_object() && was.contains(key)) {
+			result[key] = was[key];
+		}
+	}
+	const auto bytes = QByteArray::fromStdString(result.dump(4));
+	auto file = QSaveFile(target);
+	return file.open(QIODevice::WriteOnly)
+		&& (file.write(bytes) == bytes.size())
+		&& file.commit();
+}
+
 void AyuSettings::reset() {
 	const auto vaulted = getInstance()._accountsVaulted;
 	getInstance() = AyuSettings();

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/launcher.h"
 
+#include "ayu/utils/fresh_profiles.h"
 #include "platform/platform_launcher.h"
 #include "platform/platform_specific.h"
 #include "base/options.h"
@@ -448,15 +449,18 @@ int Launcher::exec() {
 }
 
 bool Launcher::validateCustomWorkingDir() {
-	if (customWorkingDir()) {
-		if (_customWorkingDir == cWorkingDir()) {
-			_customWorkingDir = QString();
-			return false;
-		}
-		cForceWorkingDir(_customWorkingDir);
-		return true;
+	_defaultWorkingDir = cWorkingDir();
+	const auto chosen = FreshProfiles::DefaultPath();
+	const auto &normal = chosen.isEmpty() ? _defaultWorkingDir : chosen;
+	if (_customWorkingDir == normal) {
+		_customWorkingDir = QString();
 	}
-	return false;
+	const auto working = customWorkingDir() ? _customWorkingDir : normal;
+	if (working == cWorkingDir()) {
+		return false;
+	}
+	cForceWorkingDir(working);
+	return true;
 }
 
 void Launcher::workingFolderReady() {
@@ -505,6 +509,16 @@ QString Launcher::initialWorkingDir() const {
 
 bool Launcher::customWorkingDir() const {
 	return !_customWorkingDir.isEmpty();
+}
+
+const QString &Launcher::defaultWorkingDir() const {
+	return _defaultWorkingDir;
+}
+
+bool Launcher::relaunchWithWorkingDir() const {
+	return customWorkingDir()
+		|| (cWorkingDir() != _defaultWorkingDir)
+		|| !FreshProfiles::DefaultPath().isEmpty();
 }
 
 void Launcher::prepareSettings() {

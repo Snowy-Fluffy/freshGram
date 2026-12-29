@@ -198,7 +198,7 @@ bool Launcher::launchUpdater(UpdaterLaunch action) {
 		if (!_updating) {
 			argumentsList.push_back("-tosettings");
 		}
-		if (customWorkingDir()) {
+		if (relaunchWithWorkingDir()) {
 			argumentsList.push_back("-workdir");
 			argumentsList.push_back(cWorkingDir().toStdString());
 		}

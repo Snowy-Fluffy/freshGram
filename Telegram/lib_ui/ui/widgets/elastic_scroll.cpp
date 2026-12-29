@@ -1776,7 +1776,7 @@ void ElasticScroll::scrollTo(int toFrom, int toTill) {
 		scTo += _overscroll;
 	}
 	if (scTo != _state.visibleFrom
-		&& _state.fullSize == _smoothWheelFullSize) {
+		&& (!scTo || _state.fullSize == _smoothWheelFullSize)) {
 		_smoothWheelAnimation.stop(); // a resized content only shifts it
 	}
 	applyScrollTo(scTo);

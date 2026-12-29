@@ -431,6 +431,8 @@ void start() {
 	readLangPack();
 }
 
+void writeSettingsData(FileWriteDescriptor &settings);
+
 void writeSettings() {
 	if (!_settingsWriteAllowed) {
 		_settingsRewriteNeeded = true;
@@ -466,6 +468,10 @@ void writeSettings() {
 		settings.writeEncrypted(data, SettingsKey);
 		return;
 	}
+	writeSettingsData(settings);
+}
+
+void writeSettingsData(FileWriteDescriptor &settings) {
 	const auto configSerialized = LookupFallbackConfig().serialize();
 	const auto applicationSettings = Core::App().settings().serialize();
 
@@ -520,6 +526,54 @@ void writeSettings() {
 	}
 
 	settings.writeEncrypted(data, SettingsKey);
+}
+
+bool copySettingsTo(const QString &tdata) {
+	if (!_settingsWriteAllowed) {
+		return false;
+	}
+	writeSettings();
+	sync();
+
+	const auto base = tdata + '/';
+	const auto keys = {
+		_themeKeyDay,
+		_themeKeyNight,
+		_backgroundKeyDay,
+		_backgroundKeyNight,
+		_langPackKey,
+		_languagesKey,
+	};
+	for (const auto key : keys) {
+		if (!key) {
+			continue;
+		}
+		const auto name = ToFilePart(key) + 's';
+		auto from = QFile(_basePath + name);
+		if (!from.exists()) {
+			continue;
+		}
+		auto to = QSaveFile(base + name);
+		if (!from.open(QIODevice::ReadOnly)
+			|| !to.open(QIODevice::WriteOnly)) {
+			return false;
+		}
+		const auto bytes = from.readAll();
+		if (to.write(bytes) != bytes.size() || !to.commit()) {
+			return false;
+		}
+	}
+
+	auto &application = Core::App().settings();
+	const auto systemUnlock = application.systemUnlockEnabled();
+	application.setSystemUnlockEnabled(false);
+	const auto guard = gsl::finally([&] {
+		application.setSystemUnlockEnabled(systemUnlock);
+	});
+	FileWriteDescriptor settings(u"settings"_q, base, true);
+	settings.writeData(_settingsSalt);
+	writeSettingsData(settings);
+	return settings.finish();
 }
 
 void rewriteSettingsIfNeeded() {

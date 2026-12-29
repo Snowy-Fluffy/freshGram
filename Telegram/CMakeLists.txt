@@ -262,8 +262,12 @@ set(ayugram_files
         ayu/ui/fagram/fagram_top_bar.h
         ayu/utils/debug_logging.cpp
         ayu/utils/debug_logging.h
+        ayu/utils/fresh_profiles.cpp
+        ayu/utils/fresh_profiles.h
         ayu/utils/fresh_storage_migration.cpp
         ayu/utils/fresh_storage_migration.h
+        ayu/utils/fresh_tdata_export.cpp
+        ayu/utils/fresh_tdata_export.h
         ayu/utils/mtp_retry_log.cpp
         ayu/utils/network_privacy.cpp
         ayu/utils/network_privacy.h
@@ -323,6 +327,8 @@ set(ayugram_files
         ayu/ui/settings/settings_main.h
         ayu/ui/settings/settings_other.cpp
         ayu/ui/settings/settings_other.h
+        ayu/ui/settings/settings_profiles.cpp
+        ayu/ui/settings/settings_profiles.h
         ayu/ui/settings/settings_plugins.cpp
         ayu/ui/settings/settings_plugins.h
         ayu/ui/settings/settings_plugins_network.cpp
@@ -3436,6 +3442,8 @@ if (WIN32)
     endif()
 
     target_link_options(Telegram PRIVATE /PDBPAGESIZE:8192)
+    # The shared compiler .pdb of a Debug build hits its size limit.
+    set_target_properties(Telegram PROPERTIES MSVC_DEBUG_INFORMATION_FORMAT Embedded)
 elseif (APPLE)
     if (NOT DESKTOP_APP_USE_PACKAGED)
         target_link_libraries(Telegram PRIVATE desktop-app::external_iconv)

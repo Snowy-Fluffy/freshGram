@@ -77,7 +77,7 @@ bool Launcher::launchUpdater(UpdaterLaunch action) {
 			[args addObject:@"-key"];
 			[args addObject:Q2NSString(cDataFile())];
 		}
-		if (customWorkingDir()) {
+		if (relaunchWithWorkingDir()) {
 			[args addObject:@"-workdir_custom"];
 		}
 

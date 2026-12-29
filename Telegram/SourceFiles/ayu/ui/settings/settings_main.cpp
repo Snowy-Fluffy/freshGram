@@ -17,6 +17,7 @@
 #include "ayu/ui/settings/settings_general.h"
 #include "ayu/ui/settings/settings_other.h"
 #include "ayu/ui/settings/settings_plugins.h"
+#include "ayu/ui/settings/settings_profiles.h"
 #include "core/version.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
@@ -130,6 +131,11 @@ void BuildCategories(SectionBuilder &builder) {
 		.title = tr::fresh_Plugins(),
 		.targetSection = FreshPluginsSection::Id(),
 		.icon = { &st::menuIconCustomize },
+	});
+	builder.addSectionButton({
+		.title = tr::fresh_Profiles(),
+		.targetSection = FreshProfilesSection::Id(),
+		.icon = { &st::menuIconAddAccount },
 	});
 	builder.addSectionButton({
 		.title = tr::ayu_CategoryOther(),
