@@ -288,6 +288,8 @@ private:
 		constexpr auto kUpdateTimeout = crl::time(3600'000);
 		return (last == 0) || (now >= last + kUpdateTimeout);
 	}
+	[[nodiscard]] StickersPack collectLocalFaved(
+		const QVector<MTPDocument> &fromServer);
 	void checkFavedLimit(
 		StickersSet &set,
 		std::shared_ptr<ChatHelpers::Show> show);

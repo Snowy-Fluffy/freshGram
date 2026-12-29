@@ -420,6 +420,12 @@ bool Session::premium() const {
 	return _user->isPremium();
 }
 
+bool Session::localPremiumOnly() const {
+	// WHY: isPremium() is true for the local premium as well.
+	return AyuSettings::getInstance().localPremium()
+		&& !(_user->flags() & UserDataFlag::Premium);
+}
+
 bool Session::premiumPossible() const {
 	const auto &settings = AyuSettings::getInstance();
 	if (settings.localPremium()) {

@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "main/main_session.h"
 
+#include "ayu/ayu_settings.h"
+
 namespace Api {
 namespace {
 
@@ -117,7 +119,23 @@ uint64 CountRecentStickersHash(
 }
 
 uint64 CountFavedStickersHash(not_null<Main::Session*> session) {
-	return CountSpecialStickerSetHash(session, Data::Stickers::FavedSetId);
+	if (!session->localPremiumOnly()) {
+		return CountSpecialStickerSetHash(session, Data::Stickers::FavedSetId);
+	}
+	const auto &sets = session->data().stickers().sets();
+	const auto i = sets.find(Data::Stickers::FavedSetId);
+	if (i == sets.cend()) {
+		return 0;
+	}
+	const auto local = AyuSettings::getInstance().localFavedStickers(
+		session->userId().bare);
+	auto known = QVector<DocumentData*>();
+	for (const auto document : i->second->stickers) {
+		if (!ranges::contains(local, document->id)) {
+			known.push_back(document);
+		}
+	}
+	return known.isEmpty() ? 0 : CountDocumentVectorHash(known);
 }
 
 uint64 CountFeaturedStickersHash(not_null<Main::Session*> session) {

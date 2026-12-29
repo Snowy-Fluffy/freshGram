@@ -35,6 +35,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_chat_helpers.h"
 
+#include "ayu/ayu_settings.h"
+
 namespace Data {
 namespace {
 
@@ -812,6 +814,42 @@ bool Stickers::isFaved(not_null<const DocumentData*> document) const {
 	return false;
 }
 
+StickersPack Stickers::collectLocalFaved(
+		const QVector<MTPDocument> &fromServer) {
+	auto result = StickersPack();
+	const auto i = sets().find(FavedSetId);
+	if (!session().localPremiumOnly() || i == sets().cend()) {
+		return result;
+	}
+	auto &settings = AyuSettings::getInstance();
+	const auto userId = int64(session().userId().bare);
+	const auto was = settings.localFavedStickers(userId);
+	const auto limits = Data::PremiumLimits(&session());
+
+	// A full list pushes the old ones out, otherwise they were removed.
+	const auto full = (fromServer.size() >= limits.stickersFavedDefault());
+	const auto left = limits.stickersFavedCurrent() - int(fromServer.size());
+	auto ids = std::vector<uint64>();
+	for (const auto document : std::as_const(i->second->stickers)) {
+		if (int(result.size()) >= left) {
+			break;
+		}
+		const auto id = document->id;
+		const auto known = ranges::any_of(fromServer, [&](
+				const MTPDocument &item) {
+			return item.match([&](const auto &data) {
+				return data.vid().v == id;
+			});
+		});
+		if (!known && (full || ranges::contains(was, id))) {
+			result.push_back(document);
+			ids.push_back(id);
+		}
+	}
+	settings.setLocalFavedStickers(userId, std::move(ids));
+	return result;
+}
+
 void Stickers::checkFavedLimit(
 		StickersSet &set,
 		std::shared_ptr<ChatHelpers::Show> show) {
@@ -1143,8 +1181,11 @@ void Stickers::specialSetReceived(
 		const QVector<MTPint> &usageDates) {
 	auto &sets = setsRef();
 	auto it = sets.find(setId);
+	const auto local = (setId == FavedSetId)
+		? collectLocalFaved(items)
+		: StickersPack();
 
-	if (items.isEmpty()) {
+	if (items.isEmpty() && local.isEmpty()) {
 		if (it != sets.cend()) {
 			sets.erase(it);
 		}
@@ -1199,6 +1240,7 @@ void Stickers::specialSetReceived(
 			sets.erase(customIt);
 			customIt = sets.end();
 		}
+		pack += local;
 
 		auto writeRecent = false;
 		auto &recent = getRecentPack();
@@ -1214,7 +1256,17 @@ void Stickers::specialSetReceived(
 		if (pack.isEmpty()) {
 			sets.erase(it);
 		} else {
+			const auto emojiWas = local.isEmpty()
+				? decltype(set->emoji)()
+				: set->emoji;
 			setPackAndEmoji(*set, std::move(pack), std::move(dates), packs);
+			for (const auto &[emoji, list] : emojiWas) {
+				for (const auto document : list) {
+					if (local.contains(document)) {
+						set->emoji[emoji].push_back(document);
+					}
+				}
+			}
 		}
 
 		if (writeRecent) {

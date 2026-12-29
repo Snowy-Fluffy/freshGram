@@ -66,9 +66,14 @@ void ToggleFavedSticker(
 	if (faved && !document->sticker()) {
 		return;
 	}
+	const auto local = document->session().localPremiumOnly();
+	if (local && !faved) {
+		// WHY: the server may not have this one.
+		document->owner().stickers().setFaved(show, document, false);
+	}
 	auto done = [=] {
 		document->owner().stickers().setFaved(show, document, faved);
-		if (!faved) {
+		if (!faved || local) {
 			document->session().api().refreshFavedStickers();
 		}
 	};

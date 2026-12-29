@@ -41,16 +41,10 @@ constexpr auto kLoadExceptionsPerRequest = 100;
 		* crl::time(1000);
 }
 
-[[nodiscard]] bool LocalPremiumOnly(not_null<Session*> owner) {
-	// WHY: isPremium() is true for the local premium as well.
-	return AyuSettings::getInstance().localPremium()
-		&& !(owner->session().user()->flags() & UserDataFlag::Premium);
-}
-
 [[nodiscard]] bool ResolveTagsEnabled(
 		not_null<Session*> owner,
 		bool fromServer) {
-	return LocalPremiumOnly(owner)
+	return owner->session().localPremiumOnly()
 		? AyuSettings::getInstance().localFolderTags(
 			owner->session().userId().bare).value_or(fromServer)
 		: fromServer;
@@ -520,7 +514,7 @@ rpl::producer<bool> ChatFilters::tagsEnabledChanges() const {
 void ChatFilters::requestToggleTags(bool value, Fn<void()> fail) {
 	if (_toggleTagsRequestId) {
 		return;
-	} else if (LocalPremiumOnly(_owner)) {
+	} else if (_owner->session().localPremiumOnly()) {
 		AyuSettings::getInstance().setLocalFolderTags(
 			_owner->session().userId().bare,
 			value);

@@ -364,6 +364,8 @@ public:
 	[[nodiscard]] const std::unordered_set<int64> &shadowBanIds() const { return _shadowBanIds; }
 	[[nodiscard]] std::optional<bool> localFolderTags(int64 userId) const;
 	void setLocalFolderTags(int64 userId, bool val);
+	[[nodiscard]] std::vector<uint64> localFavedStickers(int64 userId) const;
+	void setLocalFavedStickers(int64 userId, std::vector<uint64> val);
 
 	[[nodiscard]] const std::vector<int64> &saveExcludedChats() const { return _saveExcludedChats.current(); }
 	[[nodiscard]] rpl::producer<std::vector<int64>> saveExcludedChatsValue() const { return _saveExcludedChats.value(); }
@@ -1049,6 +1051,7 @@ private:
 	rpl::variable<bool> _saveForBots = false;
 	std::unordered_set<int64> _shadowBanIds;
 	std::map<int64, bool> _localFolderTags;
+	std::map<int64, std::vector<uint64>> _localFavedStickers;
 	rpl::variable<std::vector<int64>> _saveExcludedChats;
 	rpl::variable<std::vector<int64>> _saveExcludedPeople;
 	bool _accountsVaulted = false;
