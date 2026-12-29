@@ -679,10 +679,8 @@ void ListScroll::WatchInput(
 		bool pending = false;
 	};
 	scroll->setSmoothWheel([] {
-		const auto &settings = AyuSettings::getInstance();
-		return settings.smoothScroll()
-			? crl::time(settings.smoothScrollDuration())
-			: crl::time(0);
+		return crl::time(
+			AyuSettings::getInstance().activeSmoothScrollDuration());
 	});
 	const auto state = scroll->lifetime().make_state<State>();
 	scroll->setCustomWheelProcess([=](not_null<QWheelEvent*> e) {

@@ -385,6 +385,7 @@ public:
 	[[nodiscard]] bool disableAds() const { return _disableAds.current(); }
 	[[nodiscard]] bool smoothScroll() const { return _smoothScroll.current(); }
 	[[nodiscard]] int smoothScrollDuration() const { return _smoothScrollDuration.current(); }
+	[[nodiscard]] int activeSmoothScrollDuration() const { return smoothScroll() ? smoothScrollDuration() : 0; }
 	[[nodiscard]] bool invertSwipeGestures() const { return _invertSwipeGestures.current(); }
 	[[nodiscard]] bool disableStories() const { return _disableStories.current(); }
 	[[nodiscard]] bool disableCustomBackgrounds() const { return _disableCustomBackgrounds.current(); }
