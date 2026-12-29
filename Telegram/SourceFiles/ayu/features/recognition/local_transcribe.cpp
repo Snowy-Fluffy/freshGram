@@ -12,6 +12,7 @@
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
+#include "storage/file_download.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -31,6 +32,7 @@ struct Job {
 	QString model;
 	QString modelSha256;
 	QString temporary;
+	bool downloaded = false;
 	std::shared_ptr<Data::DocumentMedia> media;
 	std::shared_ptr<std::atomic<bool>> cancel;
 	Fn<void(LocalTranscript)> done;
@@ -51,6 +53,42 @@ bool TemporaryCleared = false;
 	return ModelsPath() + u"/.tmp"_q;
 }
 
+[[nodiscard]] QString TemporaryPath(FullMsgId id) {
+	const auto folder = TemporaryFolder();
+	QDir().mkpath(folder);
+	// WHY: the same document can be in several messages at once.
+	return folder
+		+ '/'
+		+ QString::number(id.peer.value)
+		+ '_'
+		+ QString::number(id.msg.bare)
+		+ u".bin"_q;
+}
+
+void RemoveTemporary(const std::shared_ptr<Job> &job) {
+	const auto path = base::take(job->temporary);
+	if (path.isEmpty()) {
+		return;
+	} else if (job->downloaded) {
+		for (const auto &[id, other] : Jobs) {
+			if (other != job
+				&& other->documentId == job->documentId
+				&& other->session.get() == job->session.get()
+				&& other->temporary.isEmpty()) {
+				other->temporary = path;
+				other->downloaded = true;
+				return;
+			}
+		}
+	}
+	QFile::remove(path);
+	if (const auto session = job->session.get()
+		; session && job->downloaded) {
+		// Forgets the removed file.
+		session->data().document(job->documentId)->location(true);
+	}
+}
+
 void RunNext();
 
 void Finish(
@@ -60,10 +98,7 @@ void Finish(
 		return;
 	}
 	job->finished = true;
-	if (!job->temporary.isEmpty()) {
-		QFile::remove(job->temporary);
-		job->temporary = QString();
-	}
+	RemoveTemporary(job);
 	if (job->running) {
 		job->running = false;
 		Busy = false;
@@ -136,15 +171,7 @@ void Start(const std::shared_ptr<Job> &job) {
 			Finish(job, Failure(RecognitionError::NoData));
 			return;
 		}
-		const auto folder = TemporaryFolder();
-		QDir().mkpath(folder);
-		// WHY: the same document can be in several messages at once.
-		path = folder
-			+ '/'
-			+ QString::number(job->id.peer.value)
-			+ '_'
-			+ QString::number(job->id.msg.bare)
-			+ u".bin"_q;
+		path = TemporaryPath(job->id);
 		auto file = QFile(path);
 		if (!file.open(QIODevice::WriteOnly)
 			|| file.write(bytes) != bytes.size()) {
@@ -249,7 +276,15 @@ void Transcribe(
 		Enqueue(job);
 		return;
 	}
-	document->save(::Data::FileOrigin(id), QString());
+	if (!document->loading() && document->size > Storage::kMaxFileInMemory) {
+		job->temporary = TemporaryPath(id);
+		job->downloaded = true;
+	}
+	document->save(::Data::FileOrigin(id), job->temporary);
+	if (!document->loading()) {
+		Enqueue(job);
+		return;
+	}
 	session->downloaderTaskFinished(
 	) | rpl::filter([=] {
 		const auto session = job->session.get();
