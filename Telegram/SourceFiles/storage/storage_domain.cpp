@@ -272,6 +272,64 @@ void WriteKeyData(
 
 } // namespace
 
+KeyFileAccess OpenKeyFile(
+		const QString &tdata,
+		const QByteArray &passcode) {
+	using Status = KeyFileStatus;
+	const auto name = ComputeKeyName(cDataFile());
+	const auto base = tdata + '/';
+	const auto exists = [&](QChar suffix) {
+		return QFileInfo::exists(base + name + suffix);
+	};
+	if (!exists('s') && !exists('0') && !exists('1')) {
+		return { .status = Status::Absent };
+	}
+	FileReadDescriptor file;
+	auto data = KeyData();
+	auto info = QByteArray();
+	if (!ReadFile(file, name, base)
+		|| (ReadKeyData(file.stream, data, info)
+			!= ReadKeyDataResult::Success)) {
+		return { .status = Status::Unreadable };
+	}
+	const auto opened = [&](
+			const QByteArray &keyEncrypted,
+			const MTP::AuthKeyPtr &wrapKey) {
+		const auto key = UnwrapLocalKey(keyEncrypted, wrapKey);
+		EncryptedDescriptor check;
+		return (key && DecryptLocal(check, info, key)) ? key : nullptr;
+	};
+	if (!data.openKeyEncrypted.isEmpty()) {
+		if (auto key = opened(
+				data.openKeyEncrypted,
+				CreateLocalKey(QByteArray(), data.openSalt))) {
+			return { .status = Status::Opened, .localKey = std::move(key) };
+		}
+	}
+	if (passcode.isEmpty()) {
+		return { .status = Status::PasscodeNeeded };
+	} else if (data.legacy) {
+		if (auto key = opened(
+				data.openKeyEncrypted,
+				CreateLocalKey(passcode, data.openSalt))) {
+			return { .status = Status::Opened, .localKey = std::move(key) };
+		}
+		return { .status = Status::WrongPasscode };
+	}
+	for (const auto &wrap : data.passcodeWraps) {
+		if (wrap.generation != data.committed) {
+			continue;
+		}
+		const auto wrapKey = CreatePasscodeKey(passcode, wrap.salt, wrap.kdf);
+		if (!wrapKey) {
+			return { .status = Status::Unreadable };
+		} else if (auto key = opened(wrap.keyEncrypted, wrapKey)) {
+			return { .status = Status::Opened, .localKey = std::move(key) };
+		}
+	}
+	return { .status = Status::WrongPasscode };
+}
+
 PasscodeVerification::PasscodeVerification(quint64 nonce)
 : _nonce(nonce) {
 }

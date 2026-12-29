@@ -143,6 +143,25 @@ private:
 
 };
 
+enum class KeyFileStatus : uchar {
+	Opened,
+	Absent,
+	Unreadable,
+	PasscodeNeeded,
+	WrongPasscode,
+};
+
+struct KeyFileAccess {
+	KeyFileStatus status = KeyFileStatus::Unreadable;
+	MTP::AuthKeyPtr localKey;
+};
+
+// Opens the accounts key file of a tdata that is not the running one.
+// Derives passcode keys, so it should be called on a worker.
+[[nodiscard]] KeyFileAccess OpenKeyFile(
+	const QString &tdata,
+	const QByteArray &passcode);
+
 class Domain final {
 public:
 	Domain(not_null<Main::Domain*> owner, const QString &dataName);
