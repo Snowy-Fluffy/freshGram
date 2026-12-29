@@ -1161,13 +1161,24 @@ void FillSubPageBox(
 				space(Last::Block);
 				const auto textStyle = TextOf(item, "style");
 				const auto text = content->add(
-					object_ptr<Ui::FlatLabel>(content, TextOf(item, "text"), TextLabelStyle(textStyle)),
+					object_ptr<Ui::FlatLabel>(content, TextLabelStyle(textStyle)),
 					TextPadding(st::settingsButtonNoIcon));
 				text->setSelectable(true);
 				ApplyTextColor(text, textStyle);
-				update = crl::guard(text, [=](const cbor::Value &now) {
-					text->setText(TextOf(now, "text"));
-				});
+				const auto show = [=](const cbor::Value &now) {
+					const auto field = now.find("entities");
+					const auto entities = field
+						? fgpl::ParseTextEntities(*field)
+						: std::nullopt;
+					if (entities) {
+						text->setMarkedText(
+							SafeTextOf(TextOf(now, "text"), *entities));
+					} else {
+						text->setText(TextOf(now, "text"));
+					}
+				};
+				show(item);
+				update = crl::guard(text, show);
 			} else if (type == u"code"_q) {
 				space(Last::Block);
 				const auto text = content->add(
@@ -3824,43 +3835,12 @@ PluginHeader HeaderFor(
 
 namespace {
 
-// Formatting and https links only: no mentions, commands, emoji or numbers.
 [[nodiscard]] TextWithEntities DescriptionText(const QString &description) {
 	auto result = TextWithEntities{ description };
 	TextUtilities::ParseEntities(
 		result,
 		TextParseMarkdown | TextParseLinks | TextParseMultiline);
-	auto kept = EntitiesInText();
-	for (const auto &entity : result.entities) {
-		switch (entity.type()) {
-		case EntityType::Bold:
-		case EntityType::Italic:
-		case EntityType::Underline:
-		case EntityType::StrikeOut:
-		case EntityType::Code:
-		case EntityType::Pre:
-		case EntityType::Blockquote:
-		case EntityType::Spoiler:
-			kept.push_back(entity);
-			break;
-		case EntityType::Url:
-			if (result.text.mid(entity.offset(), entity.length()).startsWith(
-					u"https://"_q,
-					Qt::CaseInsensitive)) {
-				kept.push_back(entity);
-			}
-			break;
-		case EntityType::CustomUrl:
-			if (entity.data().startsWith(u"https://"_q, Qt::CaseInsensitive)) {
-				kept.push_back(entity);
-			}
-			break;
-		default:
-			break;
-		}
-	}
-	result.entities = std::move(kept);
-	return result;
+	return KeepSafeEntities(std::move(result));
 }
 
 } // namespace

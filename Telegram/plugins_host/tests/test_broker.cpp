@@ -2320,6 +2320,15 @@ void TestTemplateTree() {
 		Item({ { "id", Text("one") }, { "label", Text("One") }, { "items", array({}) } }),
 	}) } }))));
 	CHECK(bad(wrap(Item({ { "type", Text("text") }, { "text", Text("x") }, { "style", Text("blink") } }))));
+	received.clear();
+	CHECK(IsOk(call(wrap(Item({ { "type", Text("text") }, { "text", Text("a **b**") }, { "format", Text("markdown") } })))));
+	const auto &marked = received.back().find("items")->asArray()->at(0);
+	CHECK(*marked.find("text")->asText() == "a b");
+	CHECK(marked.find("entities")->asArray()->size() == 1);
+	CHECK(!marked.find("format"));
+	CHECK(bad(wrap(Item({ { "type", Text("text") }, { "text", Text("a&#x202E;b") }, { "format", Text("html") } }))));
+	CHECK(bad(wrap(Item({ { "type", Text("text") }, { "text", Text("x") }, { "format", Text("rtf") } }))));
+	CHECK(bad(wrap(Item({ { "type", Text("header") }, { "text", Text("x") }, { "format", Text("markdown") } }))));
 	CHECK(bad(wrap(Item({ { "type", Text("image") }, { "data", Png(4096, 4) } }))));
 	CHECK(bad(wrap(Item({ { "type", Text("image") }, { "data", Png(0, 4) } }))));
 	CHECK(bad(wrap(Item({ { "type", Text("image") }, { "data", cbor::Value::FromBytes({ '<', 's', 'v', 'g', '>' }) } }))));
@@ -2593,6 +2602,18 @@ void TestToastActions() {
 	CHECK(call({ { "action", action("a", "A") }, { "duration", Int(9) } }) == "invalid");
 	CHECK(call({ { "action", action("a", "A") }, { "duration", Int(0) } }) == "invalid");
 	CHECK(call({ { "action", action("a", "A") } }) == "");
+
+	auto marked = Fixture({ "ui.toast" });
+	auto markedBroker = marked.make();
+	CHECK(IsOk(markedBroker.call(Request("ui.toast", {
+		{ "text", Text("**Hi** [site](https://example.org)") }, { "format", Text("markdown") } }))));
+	CHECK(marked.data.toasts.empty() && marked.data.toastActions.size() == 1);
+	const auto &rich = marked.data.toastActions.back();
+	CHECK(rich.formatted && rich.text == "com.example.test: Hi site" && rich.entities.size() == 2);
+	CHECK(rich.entities[0].type == "bold" && rich.entities[0].offset == 18 && rich.entities[0].length == 2);
+	CHECK(rich.entities[1].url == "https://example.org" && rich.entities[1].offset == 21);
+	CHECK(call({ { "format", Text("rtf") } }) == "invalid");
+	CHECK(call({ { "entities", Text("bold") } }) == "invalid");
 
 	auto plain = Fixture({ "ui.toast" });
 	auto plainBroker = plain.make();

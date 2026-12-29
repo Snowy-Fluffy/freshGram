@@ -201,27 +201,6 @@ constexpr auto kMaxTranslatedTotal = size_t(96) << 10;
 	return text ? TextFormatNamed(*text) : std::nullopt;
 }
 
-// Turns markup into plain text and entities, so that the app only ever sees those.
-[[nodiscard]] std::string FormatText(
-		TextFormat format,
-		std::string &text,
-		std::vector<TextEntity> &entities) {
-	if (format == TextFormat::Plain) {
-		return {};
-	} else if (!entities.empty()) {
-		return "entities cannot be combined with a format";
-	}
-	auto parsed = ParseMarkup(format, text);
-	if (!parsed.ok()) {
-		return parsed.error();
-	} else if (parsed.value().text.empty()) {
-		return "the text is empty without its markup";
-	}
-	text = std::move(parsed.value().text);
-	entities = std::move(parsed.value().entities);
-	return {};
-}
-
 [[nodiscard]] cbor::Value Done(const std::string &error, std::string_view what) {
 	return error.empty() ? api::Ok() : api::Fail(error, what);
 }
@@ -2744,10 +2723,20 @@ cbor::Value Broker::dataAnswer(const std::string &op, const cbor::Value *args) {
 		if (const auto refused = need("ui.toast")) {
 			return *refused;
 		}
-		const auto text = TextArg(args, "text", kMaxToast);
+		auto text = TextArg(args, "text", kMaxToast);
 		if (!text) {
 			return api::Fail(api::error::kInvalid, "text");
 		}
+		const auto format = FormatArg(args);
+		auto entities = Arg(args, "entities")
+			? ParseTextEntities(*Arg(args, "entities"))
+			: std::optional<std::vector<TextEntity>>(std::vector<TextEntity>());
+		if (!format || !entities) {
+			return api::Fail(api::error::kInvalid, "format or entities");
+		} else if (const auto problem = FormatText(*format, *text, *entities); !problem.empty()) {
+			return api::Fail(api::error::kInvalid, problem);
+		}
+		const auto formatted = (*format != TextFormat::Plain) || !entities->empty();
 		const auto action = Arg(args, "action");
 		const auto title = Arg(args, "title")
 			? TextArg(args, "title", kMaxToastTitle)
@@ -2760,16 +2749,22 @@ cbor::Value Broker::dataAnswer(const std::string &op, const cbor::Value *args) {
 			return api::Fail(api::error::kInvalid, "duration");
 		} else if (!title || (!title->empty() && title->find('\n') != std::string::npos)) {
 			return api::Fail(api::error::kInvalid, "title");
-		} else if (!action && style == "default" && !Arg(args, "duration") && title->empty()) {
+		} else if (!action && !formatted && style == "default" && !Arg(args, "duration") && title->empty()) {
 			data->toast(_grants.pluginId + ": " + *text);
 			return api::Ok();
+		}
+		const auto prefix = title->empty() ? _grants.pluginId + ": " : std::string();
+		for (auto &entity : *entities) {
+			entity.offset += Utf16Length(prefix);
 		}
 		auto toast = ToastAction{
 			.plugin = _grants.pluginId,
 			.title = title->empty() ? std::string() : _grants.pluginId + ": " + *title,
-			.text = title->empty() ? _grants.pluginId + ": " + *text : *text,
+			.text = prefix + *text,
 			.undo = (style == "undo"),
 			.seconds = int(*seconds),
+			.formatted = formatted,
+			.entities = std::move(*entities),
 		};
 		if (action) {
 			const auto id = action->asMap() ? TextArg(action, "id", 32) : std::nullopt;

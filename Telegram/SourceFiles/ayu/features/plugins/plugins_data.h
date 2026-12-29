@@ -58,6 +58,11 @@ void ReleasePendingHidden();
 	const QString &text,
 	const std::vector<fgpl::TextEntity> &entities);
 [[nodiscard]] std::vector<fgpl::TextEntity> EntitiesOf(const TextWithTags &text);
+// Formatting and https links only: no mentions, commands, emoji or numbers.
+[[nodiscard]] TextWithEntities KeepSafeEntities(TextWithEntities text);
+[[nodiscard]] TextWithEntities SafeTextOf(
+	const QString &text,
+	const std::vector<fgpl::TextEntity> &entities);
 [[nodiscard]] TextWithTags TextWithEntitiesOf(
 	Main::Session *session,
 	const QString &text,

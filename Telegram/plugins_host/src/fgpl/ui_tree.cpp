@@ -1,6 +1,7 @@
 #include "fgpl/ui_tree.h"
 
 #include "fgpl/json.h"
+#include "fgpl/text_markup.h"
 
 #include <algorithm>
 #include <functional>
@@ -584,13 +585,39 @@ Result<cbor::Value, std::string> ValidatePage(const cbor::Value &page) {
 			entry.push_back({ "type", Text(*type) });
 			if (*type == "text" || *type == "header" || *type == "code") {
 				const auto styled = (*type == "text");
-				const auto text = (styled
-					? check.keys(item, { "type", "text", "style" })
+				auto text = (styled
+					? check.keys(item, { "type", "text", "style", "format", "entities" })
 					: check.keys(item, { "type", "text" }))
 					? check.text(item, "text", (*type == "header") ? kMaxLabel : kMaxText, true, *type != "header")
 					: std::nullopt;
 				if (!text) {
 					return check.error();
+				}
+				const auto formatField = item.find("format");
+				const auto entitiesField = item.find("entities");
+				if (formatField || entitiesField) {
+					const auto name = formatField ? formatField->asText() : nullptr;
+					const auto format = !formatField
+						? TextFormat::Plain
+						: name
+						? TextFormatNamed(*name)
+						: std::nullopt;
+					auto entities = entitiesField
+						? ParseTextEntities(*entitiesField)
+						: std::vector<TextEntity>();
+					if (!format) {
+						return std::string("format must be plain, markdown or html");
+					} else if (!entities) {
+						return std::string("entities are not valid");
+					}
+					const auto problem = FormatText(*format, *text, *entities);
+					if (!problem.empty()) {
+						return problem;
+					} else if (!SafeText(*text, kMaxText, true)) {
+						return std::string("text is not valid text");
+					} else if (*format != TextFormat::Plain || !entities->empty()) {
+						entry.push_back({ "entities", TextEntitiesValue(*entities) });
+					}
 				}
 				entry.push_back({ "text", Text(*text) });
 				if (styled) {

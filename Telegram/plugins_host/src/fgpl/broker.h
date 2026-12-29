@@ -276,6 +276,8 @@ struct ToastAction {
 	std::string label;
 	bool undo = false;
 	int seconds = 5;
+	bool formatted = false;
+	std::vector<TextEntity> entities;
 };
 
 struct SendResult {

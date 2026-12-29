@@ -3196,7 +3196,9 @@ public:
 			};
 			auto config = Ui::Toast::Config{
 				.title = QString::fromStdString(toast.title),
-				.text = TextWithEntities{ QString::fromStdString(toast.text) },
+				.text = toast.formatted
+					? SafeTextOf(QString::fromStdString(toast.text), toast.entities)
+					: TextWithEntities{ QString::fromStdString(toast.text) },
 				.adaptive = true,
 				.duration = crl::time(toast.seconds) * 1000,
 			};
@@ -4133,6 +4135,52 @@ fgpl::IncomingInfo IncomingInfoOf(not_null<HistoryItem*> item, bool edited) {
 		result.message = *map;
 	}
 	return result;
+}
+
+TextWithEntities KeepSafeEntities(TextWithEntities result) {
+	auto kept = EntitiesInText();
+	for (const auto &entity : result.entities) {
+		switch (entity.type()) {
+		case EntityType::Bold:
+		case EntityType::Italic:
+		case EntityType::Underline:
+		case EntityType::StrikeOut:
+		case EntityType::Code:
+		case EntityType::Pre:
+		case EntityType::Blockquote:
+		case EntityType::Spoiler:
+			kept.push_back(entity);
+			break;
+		case EntityType::Url:
+			if (result.text.mid(entity.offset(), entity.length()).startsWith(
+					u"https://"_q,
+					Qt::CaseInsensitive)) {
+				kept.push_back(entity);
+			}
+			break;
+		case EntityType::CustomUrl:
+			if (entity.data().startsWith(u"https://"_q, Qt::CaseInsensitive)) {
+				kept.push_back(entity);
+			}
+			break;
+		default:
+			break;
+		}
+	}
+	result.entities = std::move(kept);
+	return result;
+}
+
+TextWithEntities SafeTextOf(
+		const QString &text,
+		const std::vector<fgpl::TextEntity> &entities) {
+	auto result = KeepSafeEntities({
+		text,
+		EntitiesToApp(nullptr, text, entities),
+	});
+	ranges::stable_sort(result.entities, ranges::less(), &EntityInText::offset);
+	TextUtilities::ParseEntities(result, TextParseLinks | TextParseMultiline);
+	return KeepSafeEntities(std::move(result));
 }
 
 TextWithEntities DisplayTextOf(

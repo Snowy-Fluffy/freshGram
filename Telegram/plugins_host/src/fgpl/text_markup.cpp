@@ -702,4 +702,24 @@ Result<MarkedText, std::string> ParseMarkup(TextFormat format, std::string_view 
 	return MarkedText{ std::move(out.text), std::move(out.entities) };
 }
 
+std::string FormatText(
+		TextFormat format,
+		std::string &text,
+		std::vector<TextEntity> &entities) {
+	if (format == TextFormat::Plain) {
+		return {};
+	} else if (!entities.empty()) {
+		return "entities cannot be combined with a format";
+	}
+	auto parsed = ParseMarkup(format, text);
+	if (!parsed.ok()) {
+		return parsed.error();
+	} else if (parsed.value().text.empty()) {
+		return "the text is empty without its markup";
+	}
+	text = std::move(parsed.value().text);
+	entities = std::move(parsed.value().entities);
+	return {};
+}
+
 } // namespace fgpl

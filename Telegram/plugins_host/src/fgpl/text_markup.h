@@ -30,6 +30,12 @@ struct MarkedText {
 	TextFormat format,
 	std::string_view source);
 
+// Turns markup into plain text and entities, so that the app only ever sees those.
+[[nodiscard]] std::string FormatText(
+	TextFormat format,
+	std::string &text,
+	std::vector<TextEntity> &entities);
+
 // The number of UTF-16 units of a UTF-8 text, as entity offsets count.
 [[nodiscard]] int64_t Utf16Length(std::string_view text);
 

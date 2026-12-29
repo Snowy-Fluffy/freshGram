@@ -19,6 +19,12 @@ void ShowToastWithAction(
 	config.st = st.get();
 	config.acceptinput = true;
 
+	const auto links = ranges::any_of(config.text.entities, [](
+			const EntityInText &entity) {
+		return entity.type() == EntityType::Url
+			|| entity.type() == EntityType::CustomUrl
+			|| entity.type() == EntityType::Spoiler;
+	});
 	const auto weak = parent
 		? ::Ui::Toast::Show(parent, std::move(config))
 		: ::Ui::Toast::Show(std::move(config));
@@ -41,6 +47,9 @@ void ShowToastWithAction(
 		widget.get());
 	clickableBackground->setPointerCursor(false);
 	clickableBackground->setAcceptBoth();
+	if (links) {
+		clickableBackground->lower();
+	}
 	clickableBackground->show();
 	clickableBackground->addClickHandler([=](Qt::MouseButton button) {
 		if (button == Qt::RightButton) {
