@@ -326,7 +326,17 @@ private:
 	template <typename Request>
 	[[nodiscard]] auto splitRequest(int index, Request &&request);
 
-	[[nodiscard]] auto fileRequest(
+	template <typename Request>
+	mtpRequestId sendChatRequest(
+		std::optional<int> split,
+		Request &&request,
+		FnMut<void(typename Request::ResponseType &&)> done,
+		Fn<bool(const MTP::Error&)> fail = nullptr);
+	void checkProtectedContent(
+		const MTPInputPeer &peer,
+		FnMut<void()> done);
+
+	[[nodiscard]] mtpRequestId fileRequest(
 		const Data::FileLocation &location,
 		int64 offset);
 
@@ -336,6 +346,7 @@ private:
 
 	MTP::ConcurrentSender _mtp;
 	std::optional<uint64> _takeoutId;
+	bool _directRequests = false;
 	std::optional<UserId> _selfId;
 	Output::Stats *_stats = nullptr;
 
