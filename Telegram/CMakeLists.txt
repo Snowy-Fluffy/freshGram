@@ -327,6 +327,8 @@ set(ayugram_files
         ayu/ui/settings/settings_main.h
         ayu/ui/settings/settings_other.cpp
         ayu/ui/settings/settings_other.h
+        ayu/ui/settings/settings_profiles.cpp
+        ayu/ui/settings/settings_profiles.h
         ayu/ui/settings/settings_plugins.cpp
         ayu/ui/settings/settings_plugins.h
         ayu/ui/settings/settings_plugins_network.cpp
