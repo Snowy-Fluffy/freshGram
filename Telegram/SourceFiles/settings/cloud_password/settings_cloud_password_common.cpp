@@ -118,7 +118,7 @@ BottomButton CreateBottomDisableButton(
 			0,
 			top,
 			r.width(),
-			parentRect.height() - top - bottomRect.height());
+			std::max(parentRect.height() - top - bottomRect.height(), 0));
 	}, divider->lifetime());
 	divider->show();
 
