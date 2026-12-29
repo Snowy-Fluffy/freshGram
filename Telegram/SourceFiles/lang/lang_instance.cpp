@@ -804,11 +804,10 @@ bool Instance::applyBuiltin() {
 	auto applied = false;
 	for (const auto &[key, value] : *strings) {
 		ParseKeyValue(key, value, [&](ushort index, QString &&parsed) {
-			if (!_nonDefaultSet[index]) {
-				_nonDefaultSet[index] = 1;
-				_values[index] = std::move(parsed);
-				applied = true;
-			}
+			const auto changed = (_values[index] != parsed);
+			_nonDefaultSet[index] = 1;
+			_values[index] = std::move(parsed);
+			applied = applied || changed;
 		});
 	}
 	return applied;
