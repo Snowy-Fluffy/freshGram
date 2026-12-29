@@ -30,6 +30,12 @@ struct NestedEntry
 	Fn<void(bool)> lockSetter;
 };
 
+// Decides instead of the nested checkboxes, if it is set.
+struct CollapsibleMaster {
+	rpl::producer<bool> active;
+	Fn<void(bool)> toggle;
+};
+
 void AddBetaBadge(not_null<Button*> parent);
 
 void SetupCopyLinkMenus(
@@ -46,7 +52,8 @@ not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 									   rpl::producer<QString> buttonLabel,
 									   bool toggledWhenAll,
 									   std::vector<Fn<bool()>> lockChecks = {},
-									   rpl::event_stream<> *lockChanges = nullptr);
+									   rpl::event_stream<> *lockChanges = nullptr,
+									   CollapsibleMaster master = {});
 
 struct CollapsibleToggleResult {
 	Fn<void()> refresh;
@@ -57,7 +64,8 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 						  rpl::producer<QString> title,
 						  std::vector<NestedEntry> checkboxes,
 						  bool toggledWhenAll,
-						  QString description = QString());
+						  QString description = QString(),
+						  CollapsibleMaster master = {});
 
 not_null<Button*> AddChooseButtonWithIconAndRightTextInner(not_null<Ui::VerticalLayout*> container,
 											  not_null<Window::SessionController*> controller,

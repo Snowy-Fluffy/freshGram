@@ -171,6 +171,10 @@ public:
 	void setSuggestGhostModeBeforeViewingStory(bool val);
 	void setGhostModeEnabled(bool val);
 
+	[[nodiscard]] int ghostModeOptions() const { return _ghostModeOptions; }
+	[[nodiscard]] bool ghostModeHidesStories() const;
+	void setGhostModeOptions(int val);
+
 	void setSendReadMessagesLocked(bool val);
 	void setSendReadStoriesLocked(bool val);
 	void setSendOnlinePacketsLocked(bool val);
@@ -231,6 +235,7 @@ private:
 	rpl::variable<SendWithoutSoundOption> _sendWithoutSound = SendWithoutSoundOption::Never;
 	rpl::variable<bool> _suggestGhostModeBeforeViewingStory = true;
 	rpl::variable<bool> _ghostModeActive = false;
+	int _ghostModeOptions = 0x7F;
 
 	rpl::variable<bool> _sendReadMessagesLocked = false;
 	rpl::variable<bool> _sendReadStoriesLocked = false;
