@@ -669,8 +669,7 @@ void Controller::openInMediaView(Media::View::OpenRequest &&request) {
 		const auto suggestGhostMode = ghost.suggestGhostModeBeforeViewingStory()
 			&& ghost.sendReadStories()
 			&& !ghost.sendReadStoriesLocked()
-			&& !ghost.isGhostModeActive()
-			&& ghost.ghostModeHidesStories();
+			&& !ghost.isGhostModeActive();
 		if (suggestGhostMode) {
 			const auto controller = request.controller();
 			const auto context = request.storiesContext();

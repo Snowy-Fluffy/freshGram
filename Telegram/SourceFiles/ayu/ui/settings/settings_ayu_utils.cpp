@@ -127,8 +127,7 @@ not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 									   rpl::producer<QString> buttonLabel,
 									   bool toggledWhenAll,
 									   std::vector<Fn<bool()>> lockChecks,
-									   rpl::event_stream<> *lockChanges,
-									   CollapsibleMaster master) {
+									   rpl::event_stream<> *lockChanges) {
 	const auto button = container->add(object_ptr<Ui::SettingsButton>(
 		container,
 		nullptr,
@@ -257,26 +256,20 @@ not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 
 	const auto totalInnerChecks = state->innerChecks.size();
 
-	if (master.active) {
-		std::move(master.active) | on_next([=](bool active) {
-			checkView->setChecked(active, anim::type::normal);
-		}, toggleButton->lifetime());
-	} else {
-		state->anyChanges.events_starting_with(
-			rpl::empty_value()
-		) | rpl::map(countUnlockedChecked) | on_next([=](int count)
-													 {
-														 const auto total = countTotal();
-														 if (toggledWhenAll) {
-															 checkView->setChecked(total > 0 && count == total,
-																				   anim::type::normal);
-														 } else {
-															 checkView->setChecked(count != 0,
-																				   anim::type::normal);
-														 }
-													 },
-													 toggleButton->lifetime());
-	}
+	state->anyChanges.events_starting_with(
+		rpl::empty_value()
+	) | rpl::map(countUnlockedChecked) | on_next([=](int count)
+												 {
+													 const auto total = countTotal();
+													 if (toggledWhenAll) {
+														 checkView->setChecked(total > 0 && count == total,
+																			   anim::type::normal);
+													 } else {
+														 checkView->setChecked(count != 0,
+																			   anim::type::normal);
+													 }
+												 },
+												 toggleButton->lifetime());
 	checkView->setLocked(false);
 	checkView->finishAnimating();
 
@@ -362,13 +355,9 @@ not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 						button->lifetime());
 
 	toggleButton->clicks(
-	) | on_next([=, toggle = std::move(master.toggle)]
+	) | on_next([=]
 						{
 							const auto checked = !checkView->checked();
-							if (toggle) {
-								toggle(checked);
-								return;
-							}
 							for (auto i = 0u; i < state->innerChecks.size(); ++i) {
 								if (i < state->lockChecks.size() && state->lockChecks[i] && state->lockChecks[i]()) {
 									continue;
@@ -385,8 +374,7 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 						  rpl::producer<QString> title,
 						  std::vector<NestedEntry> checkboxes,
 						  bool toggledWhenAll,
-						  QString description,
-						  CollapsibleMaster master) {
+						  QString description) {
 	struct CheckboxEntry {
 		not_null<Ui::AbstractCheckView*> checkView;
 		Ui::Checkbox *checkbox = nullptr;
@@ -520,8 +508,7 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 		std::move(title),
 		toggledWhenAll,
 		std::move(lockChecks),
-		&cState->lockChanges,
-		std::move(master));
+		&cState->lockChanges);
 	container->add(std::move(wrap));
 	container->widthValue(
 	) | on_next([=](int w)

@@ -336,7 +336,6 @@ void BuildGhostEssentials(SectionBuilder &builder) {
 				dst.setSendOfflinePacketAfterOnlineLocked(src.sendOfflinePacketAfterOnlineLocked());
 				dst.setUseScheduledMessagesLocked(src.useScheduledMessagesLocked());
 				dst.setMarkReadAfterActionLocked(src.markReadAfterActionLocked());
-				dst.setGhostModeOptions(src.ghostModeOptions());
 				AyuSettings::getInstance().setUseGlobalGhostMode(true);
 			}
 
@@ -453,25 +452,12 @@ void BuildGhostEssentials(SectionBuilder &builder) {
 				},
 			};
 
-			auto ghostActive = state->selectedUserId.value(
-			) | rpl::map([](uint64 id) {
-				return AyuSettings::ghost(id).ghostModeActiveValue();
-			}) | rpl::flatten_latest();
 			auto collapsible = AddCollapsibleToggle(
 				container,
 				tr::ayu_GhostModeToggle(),
 				std::move(checkboxes),
 				true,
-				tr::ayu_GhostModeOptionShiftDescription(tr::now),
-				{
-					.active = std::move(ghostActive),
-					.toggle = [=](bool enabled) {
-						AyuSettings::ghost(
-							state->selectedUserId.current()
-						).setGhostModeEnabled(enabled);
-						state->refreshCheckboxes();
-					},
-				});
+				tr::ayu_GhostModeOptionShiftDescription(tr::now));
 			state->refreshCheckboxes = std::move(collapsible.refresh);
 			if (wctx.highlights && collapsible.widget) {
 				wctx.highlights->push_back(std::make_pair(

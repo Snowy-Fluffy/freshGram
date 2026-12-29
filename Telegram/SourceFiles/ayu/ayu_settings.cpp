@@ -68,17 +68,6 @@ void repaintApp() {
 	}
 }
 
-enum GhostOption {
-	GhostReadMessages = 0x01,
-	GhostReadStories = 0x02,
-	GhostOnline = 0x04,
-	GhostUpload = 0x08,
-	GhostOffline = 0x10,
-	GhostScheduled = 0x20,
-	GhostInteract = 0x40,
-	GhostAll = 0x7F,
-};
-
 rpl::lifetime lifetime; // idk reactivity dies when placed in `GhostModeAccountSettings` as field
 
 } // namespace
@@ -104,21 +93,12 @@ GhostModeAccountSettings::GhostModeAccountSettings() {
 			bool upload, bool uploadLocked,
 			bool offline, bool offlineLocked,
 			bool scheduled, bool scheduledLocked) {
-		const auto allLocked = readMsgLocked
-			&& readStoriesLocked
-			&& onlineLocked
-			&& uploadLocked
-			&& offlineLocked
-			&& scheduledLocked;
-		const auto enabled = [&](bool on, bool locked) {
-			return on && (allLocked || !locked);
-		};
-		_ghostModeActive = enabled(!readMsg, readMsgLocked)
-			|| enabled(!readStories, readStoriesLocked)
-			|| enabled(!online, onlineLocked)
-			|| enabled(!upload, uploadLocked)
-			|| enabled(offline, offlineLocked)
-			|| enabled(scheduled, scheduledLocked);
+		_ghostModeActive = (readMsgLocked || !readMsg)
+			&& (readStoriesLocked || !readStories)
+			&& (onlineLocked || !online)
+			&& (uploadLocked || !upload)
+			&& (offlineLocked || offline)
+			&& (scheduledLocked || scheduled);
 	}, lifetime);
 }
 
@@ -189,53 +169,20 @@ void GhostModeAccountSettings::setSuggestGhostModeBeforeViewingStory(bool val) {
 	AyuSettings::save();
 }
 
-bool GhostModeAccountSettings::ghostModeHidesStories() const {
-	return _ghostModeOptions & GhostReadStories;
-}
-
-void GhostModeAccountSettings::setGhostModeOptions(int val) {
-	if (_ghostModeOptions == val) return;
-	_ghostModeOptions = val;
-	AyuSettings::save();
-}
-
 void GhostModeAccountSettings::setGhostModeEnabled(bool val) {
-	if (_ghostModeActive.current() == val) return;
-
-	const auto locked = (_sendReadMessagesLocked.current() ? GhostReadMessages : 0)
-		| (_sendReadStoriesLocked.current() ? GhostReadStories : 0)
-		| (_sendOnlinePacketsLocked.current() ? GhostOnline : 0)
-		| (_sendUploadProgressLocked.current() ? GhostUpload : 0)
-		| (_sendOfflinePacketAfterOnlineLocked.current() ? GhostOffline : 0)
-		| (_useScheduledMessagesLocked.current() ? GhostScheduled : 0)
-		| (_markReadAfterActionLocked.current() ? GhostInteract : 0);
-	if (!val) {
-		_ghostModeOptions = locked
-			| (!_sendReadMessages.current() ? GhostReadMessages : 0)
-			| (!_sendReadStories.current() ? GhostReadStories : 0)
-			| (!_sendOnlinePackets.current() ? GhostOnline : 0)
-			| (!_sendUploadProgress.current() ? GhostUpload : 0)
-			| (_sendOfflinePacketAfterOnline.current() ? GhostOffline : 0)
-			| (_useScheduledMessages.current() ? GhostScheduled : 0)
-			| (!_markReadAfterAction.current() ? GhostInteract : 0);
-	} else if (!(_ghostModeOptions & ~locked & ~GhostInteract)) {
-		_ghostModeOptions = GhostAll;
-	}
-	const auto enable = [&](int option) {
-		return val && (_ghostModeOptions & option);
-	};
-	if (!_sendReadMessagesLocked.current()) _sendReadMessages = !enable(GhostReadMessages);
-	if (!_sendReadStoriesLocked.current()) _sendReadStories = !enable(GhostReadStories);
-	if (!_sendOnlinePacketsLocked.current()) _sendOnlinePackets = !enable(GhostOnline);
-	if (!_sendUploadProgressLocked.current()) _sendUploadProgress = !enable(GhostUpload);
-	if (!_sendOfflinePacketAfterOnlineLocked.current()) _sendOfflinePacketAfterOnline = enable(GhostOffline);
+	if (!_sendReadMessagesLocked.current()) _sendReadMessages = !val;
+	if (!_sendReadStoriesLocked.current()) _sendReadStories = !val;
+	if (!_sendOnlinePacketsLocked.current()) _sendOnlinePackets = !val;
+	if (!_sendUploadProgressLocked.current()) _sendUploadProgress = !val;
+	if (!_sendOfflinePacketAfterOnlineLocked.current()) _sendOfflinePacketAfterOnline = val;
 	if (!_useScheduledMessagesLocked.current()) {
-		_useScheduledMessages = enable(GhostScheduled);
-		if (_useScheduledMessages.current()) _markReadAfterAction = false;
+		_useScheduledMessages = val;
+		if (val) _markReadAfterAction = false;
 	}
 	if (!_markReadAfterActionLocked.current()) {
-		// Never together with the scheduled messages.
-		_markReadAfterAction = !enable(GhostInteract) && !_useScheduledMessages.current();
+		// Read on interact is off in the ghost mode and on otherwise,
+		// but never together with the scheduled messages.
+		_markReadAfterAction = !val && !_useScheduledMessages.current();
 	}
 	AyuSettings::save();
 
@@ -307,8 +254,7 @@ void to_json(nlohmann::json &j, const GhostModeAccountSettings &s) {
 		{"sendUploadProgressLocked", s._sendUploadProgressLocked.current()},
 		{"sendOfflinePacketAfterOnlineLocked", s._sendOfflinePacketAfterOnlineLocked.current()},
 		{"useScheduledMessagesLocked", s._useScheduledMessagesLocked.current()},
-		{"markReadAfterActionLocked", s._markReadAfterActionLocked.current()},
-		{"ghostModeOptions", s._ghostModeOptions}
+		{"markReadAfterActionLocked", s._markReadAfterActionLocked.current()}
 	};
 }
 
@@ -336,7 +282,6 @@ void from_json(const nlohmann::json &j, GhostModeAccountSettings &s) {
 	s._sendOfflinePacketAfterOnlineLocked = j.value("sendOfflinePacketAfterOnlineLocked", false);
 	s._useScheduledMessagesLocked = j.value("useScheduledMessagesLocked", true);
 	s._markReadAfterActionLocked = j.value("markReadAfterActionLocked", false);
-	s._ghostModeOptions = j.value("ghostModeOptions", int(GhostAll));
 }
 
 void MessageShotSettings::setBackground(Background val) {
