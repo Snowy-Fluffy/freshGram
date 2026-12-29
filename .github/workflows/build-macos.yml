@@ -1,11 +1,12 @@
 name: Build macOS
 
+# Test builds clone the repository. Releases are started by release.yml, which
+# passes the full-source archive to build from.
+
 on:
   push:
     branches-ignore:
       - 'dependabot/**'
-    tags:
-      - 'v*'
     paths-ignore:
       - 'docs/**'
       - '**.md'
@@ -14,27 +15,36 @@ on:
       - 'LICENSE'
       - 'Telegram/build/docker/centos_env/**'
       - '.github/workflows/build-env.yml'
-      - '.github/workflows/build.yml'
+      - '.github/workflows/build-linux.yml'
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: Publish a GitHub release with this tag (for example v7.2.18), leave empty to only build
-        type: string
-        required: false
+      config:
+        description: Build configuration of this test build
+        type: choice
+        options: [Debug, Release]
+        default: Debug
       source_ref:
-        description: Tag, branch or commit to build instead of the one the workflow is started on
+        description: Tag, branch or commit to build instead of the one of the run
         type: string
         required: false
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+      source_artifact:
+        type: string
+        required: true
 
 concurrency:
-  group: build-macos-${{ github.ref }}-${{ github.event_name }}-${{ github.event.inputs.release_tag }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') }}
+  group: build-macos-${{ inputs.release_tag || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ inputs.release_tag == '' && github.event_name != 'workflow_dispatch' }}
 
 permissions:
-  contents: write
+  contents: read
 
 env:
-  BUILD_CONFIG: ${{ (github.ref_type == 'tag' || github.event.inputs.release_tag != '') && 'Release' || 'Debug' }}
+  BUILD_CONFIG: ${{ inputs.release_tag && 'Release' || inputs.config || 'Debug' }}
 
 jobs:
   libraries:
@@ -43,26 +53,20 @@ jobs:
     timeout-minutes: 360
 
     steps:
-      - name: Free up disk space
-        run: |
-          df -h /
-          keep=$(readlink -f /Applications/Xcode.app || true)
-          for xcode in /Applications/Xcode_*.app; do
-            if [ "$(readlink -f "$xcode")" != "$keep" ]; then
-              sudo rm -rf "$xcode"
-            fi
-          done
-          sudo rm -rf /Library/Developer/CoreSimulator ~/Library/Developer/CoreSimulator || true
-          sudo rm -rf ~/Library/Android /Users/runner/Library/Android ~/.dotnet /usr/local/share/dotnet || true
-          sudo rm -rf ~/hostedtoolcache /Users/runner/hostedtoolcache || true
-          df -h /
-
-      - name: Clone
-        uses: actions/checkout@v4
+      - name: Get the CI scripts
+        uses: actions/checkout@v7
         with:
-          path: freshGram
-          ref: ${{ github.event.inputs.source_ref || github.ref }}
-          submodules: recursive
+          path: ci
+          sparse-checkout: .github
+
+      - name: Free up disk space
+        uses: ./ci/.github/actions/free-disk-macos
+
+      - name: Get the source
+        uses: ./ci/.github/actions/get-source
+        with:
+          artifact: ${{ inputs.source_artifact }}
+          ref: ${{ inputs.source_ref }}
 
       - name: Install tools
         run: |
@@ -91,11 +95,12 @@ jobs:
           ls -la libraries.tar.zst
 
       - name: Upload libraries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
+          overwrite: true
           name: macos-libraries
           path: libraries.tar.zst
-          retention-days: 1
+          retention-days: 3
           compression-level: 0
 
   app:
@@ -113,36 +118,26 @@ jobs:
             suffix: x64
 
     steps:
+      - name: Get the CI scripts
+        uses: actions/checkout@v7
+        with:
+          path: ci
+          sparse-checkout: .github
+
       - name: Check API credentials
-        env:
-          API_ID: ${{ secrets.API_ID }}
-          API_HASH: ${{ secrets.API_HASH }}
-        run: |
-          if [ -z "$API_ID" ] || [ -z "$API_HASH" ]; then
-            echo "::error::Repository secrets API_ID and API_HASH are required, see docs/api_credentials.md."
-            exit 1
-          fi
+        uses: ./ci/.github/actions/check-secrets
+        with:
+          api-id: ${{ secrets.API_ID }}
+          api-hash: ${{ secrets.API_HASH }}
 
       - name: Free up disk space
-        run: |
-          df -h /
-          keep=$(readlink -f /Applications/Xcode.app || true)
-          for xcode in /Applications/Xcode_*.app; do
-            if [ "$(readlink -f "$xcode")" != "$keep" ]; then
-              sudo rm -rf "$xcode"
-            fi
-          done
-          sudo rm -rf /Library/Developer/CoreSimulator ~/Library/Developer/CoreSimulator || true
-          sudo rm -rf ~/Library/Android /Users/runner/Library/Android ~/.dotnet /usr/local/share/dotnet || true
-          sudo rm -rf ~/hostedtoolcache /Users/runner/hostedtoolcache || true
-          df -h /
+        uses: ./ci/.github/actions/free-disk-macos
 
-      - name: Clone
-        uses: actions/checkout@v4
+      - name: Get the source
+        uses: ./ci/.github/actions/get-source
         with:
-          path: freshGram
-          ref: ${{ github.event.inputs.source_ref || github.ref }}
-          submodules: recursive
+          artifact: ${{ inputs.source_artifact }}
+          ref: ${{ inputs.source_ref }}
 
       - name: Install tools
         run: |
@@ -150,7 +145,7 @@ jobs:
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
       - name: Download libraries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: macos-libraries
 
@@ -190,23 +185,9 @@ jobs:
           done
           exit 1
 
-      - name: Resolve release tag
-        id: release
-        run: |
-          tag=""
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            tag="${{ github.ref_name }}"
-          elif [ -n "${{ github.event.inputs.release_tag }}" ]; then
-            tag="${{ github.event.inputs.release_tag }}"
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          pre=false
-          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+ || "$tag" == *beta* ]]; then
-            pre=true
-          fi
-          echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
-
       - name: Package
+        env:
+          TAG: ${{ inputs.release_tag }}
         run: |
           set -e
           app=$(find "freshGram/out/$BUILD_CONFIG" -maxdepth 1 -name '*.app' | head -1)
@@ -217,9 +198,9 @@ jobs:
             exit 1
           fi
           mkdir -p dist dmg
-          if [ -n "${{ steps.release.outputs.tag }}" ]; then
+          if [ -n "$TAG" ]; then
             mkdir -p debug-input
-            echo "${{ steps.release.outputs.tag }}" > debug-input/release-tag.txt
+            echo "$TAG" > debug-input/release-tag.txt
             ditto -c -k --sequesterRsrc --keepParent "$app" "debug-input/freshGram-${{ matrix.suffix }}.app.zip"
           fi
           rm -rf dmg/freshGram.app
@@ -236,29 +217,20 @@ jobs:
           (cd dist && shasum -a 256 freshGram-${{ matrix.suffix }}.dmg > SHA256SUMS-macos-${{ matrix.suffix }})
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
+          overwrite: true
           name: freshGram-macos-${{ matrix.suffix }}
           path: dist/
-          retention-days: 7
+          retention-days: 14
+          if-no-files-found: error
 
       - name: Upload the debug input
-        if: steps.release.outputs.tag != ''
-        uses: actions/upload-artifact@v4
+        if: inputs.release_tag
+        uses: actions/upload-artifact@v7
         with:
+          overwrite: true
           name: macos-debug-input-${{ matrix.suffix }}
           path: debug-input/
           retention-days: 14
           compression-level: 0
-
-      - name: Publish release
-        if: steps.release.outputs.tag != ''
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.release.outputs.tag }}
-          name: freshGram ${{ steps.release.outputs.tag }}
-          prerelease: ${{ steps.release.outputs.prerelease }}
-          generate_release_notes: true
-          files: |
-            dist/freshGram-${{ matrix.suffix }}.dmg
-            dist/SHA256SUMS-macos-${{ matrix.suffix }}

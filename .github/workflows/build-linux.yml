@@ -1,0 +1,290 @@
+name: Build Linux
+
+# Test builds clone the repository. Releases are started by release.yml, which
+# passes the full-source archive to build from.
+
+on:
+  push:
+    branches-ignore:
+      - 'dependabot/**'
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'changelog.txt'
+      - 'LEGAL'
+      - 'LICENSE'
+      - 'Telegram/build/docker/centos_env/**'
+      - '.github/workflows/build-env.yml'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'changelog.txt'
+      - 'LEGAL'
+      - 'LICENSE'
+  workflow_dispatch:
+    inputs:
+      config:
+        description: Build configuration of this test build
+        type: choice
+        options: [Debug, Release]
+        default: Debug
+      source_ref:
+        description: Tag, branch or commit to build instead of the one of the run
+        type: string
+        required: false
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+      source_artifact:
+        type: string
+        required: true
+
+concurrency:
+  group: build-linux-${{ inputs.release_tag || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ inputs.release_tag == '' && github.event_name != 'workflow_dispatch' }}
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  BUILD_CONFIG: ${{ inputs.release_tag && 'Release' || inputs.config || 'Debug' }}
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+            suffix: ''
+            sums: SHA256SUMS
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            suffix: '-aarch64'
+            sums: SHA256SUMS-linux-aarch64
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+
+    steps:
+      - name: Get the CI scripts
+        uses: actions/checkout@v7
+        with:
+          path: ci
+          sparse-checkout: .github
+
+      - name: Check API credentials
+        uses: ./ci/.github/actions/check-secrets
+        with:
+          api-id: ${{ secrets.API_ID }}
+          api-hash: ${{ secrets.API_HASH }}
+
+      - name: Get the source
+        uses: ./ci/.github/actions/get-source
+        with:
+          artifact: ${{ inputs.source_artifact }}
+          ref: ${{ inputs.source_ref }}
+
+      - name: Free up disk space
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
+        with:
+          tool-cache: true
+
+      - name: Add swap
+        run: |
+          sudo swapoff -a || true
+          sudo fallocate -l 8G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -m
+
+      - name: Log in to registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull build environment
+        env:
+          IMAGE_REVISION: ${{ hashFiles('freshGram/Telegram/build/docker/centos_env/Dockerfile', 'freshGram/Telegram/build/docker/centos_env/gen_dockerfile.py') }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          image="ghcr.io/$owner/freshgram-build-env:deps-$IMAGE_REVISION${{ matrix.suffix }}"
+          if ! docker pull "$image"; then
+            echo "::error::Build environment deps-$IMAGE_REVISION is missing; run 'Build environment' for this ref."
+            exit 1
+          fi
+          # The image keeps the old expat of the Rocky base image, while its
+          # Python 3.12 needs a newer one. Upgrade it on top of the image.
+          docker build -t freshgram-build-env:local - <<EOF
+          FROM $image
+          USER root
+          RUN dnf -y upgrade expat && python3.12 -c 'import xml.parsers.expat'
+          EOF
+          echo "IMAGE=freshgram-build-env:local" >> "$GITHUB_ENV"
+
+      - name: Restore compiler cache
+        id: ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-${{ matrix.arch }}-${{ github.run_id }}
+          restore-keys: ccache-linux-${{ matrix.arch }}-
+
+      - name: Build, part 1
+        env:
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+          RUNTIME_KEY: ${{ vars.FRESHGRAM_RUNTIME_KEY }}
+          BUILD_TIMEOUT: 55m
+        run: ci/.github/scripts/linux-build.sh || true
+
+      - name: Save compiler cache, part 1
+        if: always() && steps.ccache.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-${{ matrix.arch }}-${{ github.run_id }}-part1
+
+      - name: Build, part 2
+        env:
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+          RUNTIME_KEY: ${{ vars.FRESHGRAM_RUNTIME_KEY }}
+          BUILD_TIMEOUT: 55m
+        run: ci/.github/scripts/linux-build.sh || true
+
+      - name: Save compiler cache, part 2
+        if: always() && steps.ccache.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-${{ matrix.arch }}-${{ github.run_id }}-part2
+
+      - name: Build, part 3
+        env:
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+          RUNTIME_KEY: ${{ vars.FRESHGRAM_RUNTIME_KEY }}
+          BUILD_TIMEOUT: 55m
+        run: ci/.github/scripts/linux-build.sh || true
+
+      - name: Save compiler cache, part 3
+        if: always() && steps.ccache.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-${{ matrix.arch }}-${{ github.run_id }}-part3
+
+      - name: Build, part 4
+        env:
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+          RUNTIME_KEY: ${{ vars.FRESHGRAM_RUNTIME_KEY }}
+          BUILD_TIMEOUT: 55m
+        run: ci/.github/scripts/linux-build.sh || true
+
+      - name: Save compiler cache, part 4
+        if: always() && steps.ccache.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-${{ matrix.arch }}-${{ github.run_id }}-part4
+
+      - name: Build, part 5
+        env:
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+          RUNTIME_KEY: ${{ vars.FRESHGRAM_RUNTIME_KEY }}
+          BUILD_TIMEOUT: 55m
+        run: ci/.github/scripts/linux-build.sh || true
+
+      - name: Save compiler cache, part 5
+        if: always() && steps.ccache.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-${{ matrix.arch }}-${{ github.run_id }}-part5
+
+      - name: Build
+        env:
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+          RUNTIME_KEY: ${{ vars.FRESHGRAM_RUNTIME_KEY }}
+        run: ci/.github/scripts/linux-build.sh
+
+      - name: Show build errors
+        if: failure()
+        run: |
+          grep -n -E "FAILED:|error:|Error [0-9]|undefined reference" build.log | head -100 || true
+          grep -n -A12 "FAILED:" build.log | head -300 || true
+
+      - name: Save compiler cache
+        if: always() && steps.ccache.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-${{ matrix.arch }}-${{ github.run_id }}
+
+      - name: Keep the unstripped build and strip the packages
+        env:
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -e
+          binary=$(find freshGram/out/install/usr/bin -maxdepth 1 -type f -perm -u+x | head -1)
+          test -n "$binary"
+          if [ -n "$TAG" ]; then
+            mkdir -p debug-input
+            printf '%s\n' "$TAG" > debug-input/release-tag.txt
+            tar -C freshGram/out/install -cf - usr | zstd -T0 -3 -o debug-input/linux-install.tar.zst
+          fi
+          before=$(stat -c %s "$binary")
+          strip --strip-unneeded "$binary"
+          echo "Stripped $binary: $before -> $(stat -c %s "$binary") bytes"
+
+      - name: Upload the unstripped build
+        if: inputs.release_tag && matrix.arch == 'x86_64'
+        uses: actions/upload-artifact@v7
+        with:
+          overwrite: true
+          name: linux-debug-input
+          path: debug-input/
+          retention-days: 14
+          compression-level: 0
+
+      - name: Package
+        env:
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -e
+          binary=$(find "freshGram/out/$BUILD_CONFIG" -maxdepth 1 -type f -perm -u+x \( -iname 'freshgram' -o -iname 'telegram' \) | head -1)
+          test -n "$binary"
+          echo "Built $binary ($(stat -c %s "$binary") bytes)"
+          version=$(awk '/^AppVersionStr /{print $2}' freshGram/Telegram/build/version)
+          if [ -n "$TAG" ]; then
+            version="${TAG#v}"
+          fi
+          freshGram/Telegram/build/package_linux.sh freshGram/out/install/usr dist "" "$version"
+
+      - name: Checksums
+        run: |
+          cd dist
+          find . -maxdepth 1 -type f ! -name '${{ matrix.sums }}' -printf '%P\0' | sort -z | xargs -0 sha256sum > ${{ matrix.sums }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          overwrite: true
+          name: freshGram-linux-${{ matrix.arch }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error

@@ -1,11 +1,12 @@
 name: Build Windows
 
+# Test builds clone the repository. Releases are started by release.yml, which
+# passes the full-source archive to build from.
+
 on:
   push:
     branches-ignore:
       - 'dependabot/**'
-    tags:
-      - 'v*'
     paths-ignore:
       - 'docs/**'
       - '**.md'
@@ -14,27 +15,36 @@ on:
       - 'LICENSE'
       - 'Telegram/build/docker/centos_env/**'
       - '.github/workflows/build-env.yml'
-      - '.github/workflows/build.yml'
+      - '.github/workflows/build-linux.yml'
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: Publish a GitHub release with this tag (for example v7.2.18), leave empty to only build
-        type: string
-        required: false
+      config:
+        description: Build configuration of this test build
+        type: choice
+        options: [Debug, Release]
+        default: Debug
       source_ref:
-        description: Tag, branch or commit to build instead of the one the workflow is started on
+        description: Tag, branch or commit to build instead of the one of the run
         type: string
         required: false
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+      source_artifact:
+        type: string
+        required: true
 
 concurrency:
-  group: build-windows-${{ github.ref }}-${{ github.event_name }}-${{ github.event.inputs.release_tag }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') }}
+  group: build-windows-${{ inputs.release_tag || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ inputs.release_tag == '' && github.event_name != 'workflow_dispatch' }}
 
 permissions:
-  contents: write
+  contents: read
 
 env:
-  BUILD_CONFIG: ${{ (github.ref_type == 'tag' || github.event.inputs.release_tag != '') && 'Release' || 'Debug' }}
+  BUILD_CONFIG: ${{ inputs.release_tag && 'Release' || inputs.config || 'Debug' }}
 
 jobs:
   windows:
@@ -63,39 +73,32 @@ jobs:
             suffix: '-arm64'
 
     steps:
-      - name: Check API credentials
-        shell: pwsh
-        env:
-          API_ID: ${{ secrets.API_ID }}
-          API_HASH: ${{ secrets.API_HASH }}
-        run: |
-          if (-not $env:API_ID -or -not $env:API_HASH) {
-            Write-Host "::error::Repository secrets API_ID and API_HASH are required, see docs/api_credentials.md."
-            exit 1
-          }
-
-      - name: Clone
-        uses: actions/checkout@v4
-        with:
-          path: freshGram
-          ref: ${{ github.event.inputs.source_ref || github.ref }}
-          submodules: recursive
-
       - name: Get the CI scripts
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.repository.default_branch }}
           path: ci
-          sparse-checkout: .github/scripts
+          sparse-checkout: .github
+
+      - name: Check API credentials
+        uses: ./ci/.github/actions/check-secrets
+        with:
+          api-id: ${{ secrets.API_ID }}
+          api-hash: ${{ secrets.API_HASH }}
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
 
+      - name: Get the source
+        uses: ./ci/.github/actions/get-source
+        with:
+          artifact: ${{ inputs.source_artifact }}
+          ref: ${{ inputs.source_ref }}
+
       - name: Restore libraries
         id: libraries
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             Libraries
@@ -132,7 +135,7 @@ jobs:
           }
 
       - name: Set up the Visual Studio environment
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@v1.13.0
         with:
           arch: ${{ matrix.arch }}
           toolset: ${{ matrix.toolset }}
@@ -142,15 +145,6 @@ jobs:
         if: matrix.arch == 'arm64'
         shell: pwsh
         run: Set-Content "$env:RUNNER_TEMP\msvc-shim.h" '#define __has_include_next(x) 0'
-
-      # Meson picks it up for cl and then fails to read /showIncludes.
-      - name: Hide ccache from Meson
-        shell: pwsh
-        run: |
-          Get-Command ccache.exe -All -ErrorAction SilentlyContinue | Sort-Object Source -Unique | ForEach-Object {
-            Write-Host "Hiding $($_.Source)"
-            Rename-Item $_.Source 'ccache.exe.hidden'
-          }
 
       - name: Prepare libraries
         id: prepare
@@ -163,11 +157,15 @@ jobs:
           GIT_COMMITTER_NAME: github-actions
           GIT_COMMITTER_EMAIL: github-actions@users.noreply.github.com
           CL: ${{ matrix.arch == 'arm64' && format('/FI{0}\msvc-shim.h', runner.temp) || '' }}
-        run: freshGram\Telegram\build\prepare\win.bat silent
+        # Meson wraps cl in the ccache of Strawberry Perl when it is on PATH,
+        # which breaks its header dependency check (liblcms2).
+        run: |
+          set "PATH=%PATH:C:\Strawberry\c\bin;=%"
+          freshGram\Telegram\build\prepare\win.bat silent
 
       - name: Save libraries
         if: always() && steps.libraries.outcome == 'success'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             Libraries
@@ -196,7 +194,7 @@ jobs:
         id: build
         continue-on-error: true
         shell: pwsh
-        run: ./freshGram/.github/scripts/windows-build.ps1 -Configuration $env:BUILD_CONFIG
+        run: ./ci/.github/scripts/windows-build.ps1 -Configuration $env:BUILD_CONFIG
 
       - name: Add paging space for the link
         id: pagefile
@@ -210,7 +208,7 @@ jobs:
         if: steps.build.outcome == 'failure' && steps.pagefile.outcome == 'success'
         continue-on-error: true
         shell: pwsh
-        run: ./freshGram/.github/scripts/windows-build.ps1 -Configuration $env:BUILD_CONFIG
+        run: ./ci/.github/scripts/windows-build.ps1 -Configuration $env:BUILD_CONFIG
 
       - name: Link again with lld-link
         id: lld
@@ -220,7 +218,7 @@ jobs:
         run: |
           $llvm = if ($env:llvmX64 -and '${{ matrix.arch }}' -eq 'x64') { $env:llvmX64 } else { Join-Path $env:VCINSTALLDIR 'Tools\Llvm\${{ matrix.llvm }}\bin' }
           Write-Host "lld-link: $(Test-Path (Join-Path $llvm 'lld-link.exe')) in $llvm"
-          ./freshGram/.github/scripts/windows-build.ps1 -Configuration $env:BUILD_CONFIG -ExtraArguments @("/p:LinkToolPath=$llvm", '/p:LinkToolExe=lld-link.exe')
+          ./ci/.github/scripts/windows-build.ps1 -Configuration $env:BUILD_CONFIG -ExtraArguments @("/p:LinkToolPath=$llvm", '/p:LinkToolExe=lld-link.exe')
 
       - name: Stop when the build failed
         if: steps.build.outcome == 'failure' && steps.relink.outcome != 'success' && steps.lld.outcome != 'success'
@@ -245,14 +243,16 @@ jobs:
           $hashes = Get-ChildItem dist -File | Where-Object { $_.Name -ne $sums } | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
           }
-          $hashes | Set-Content "dist/$sums"
+          ($hashes -join "`n") + "`n" | Set-Content -NoNewline "dist/$sums"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
+          overwrite: true
           name: freshGram-windows-${{ matrix.arch }}
           path: dist/
-          retention-days: 7
+          retention-days: 14
+          if-no-files-found: error
 
       - name: Collect symbols
         continue-on-error: true
@@ -269,58 +269,32 @@ jobs:
       - name: Upload symbols
         if: hashFiles('symbols/*.7z') != ''
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: freshGram-windows-${{ matrix.arch }}-symbols
+          overwrite: true
+          name: symbols-windows-${{ matrix.arch }}
           path: symbols/
           retention-days: 30
 
-      - name: Resolve release tag
-        id: release
-        shell: bash
-        run: |
-          tag=""
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            tag="${{ github.ref_name }}"
-          elif [ -n "${{ github.event.inputs.release_tag }}" ]; then
-            tag="${{ github.event.inputs.release_tag }}"
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          pre=false
-          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+ || "$tag" == *beta* ]]; then
-            pre=true
-          fi
-          echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
-
       - name: Prepare the debug input
-        if: steps.release.outputs.tag != '' && matrix.arch == 'x64'
+        if: inputs.release_tag && matrix.arch == 'x64'
         shell: pwsh
+        env:
+          TAG: ${{ inputs.release_tag }}
         run: |
           New-Item -ItemType Directory -Force debug-input | Out-Null
           Copy-Item dist/freshGram.exe debug-input/freshGram.exe
           if (Test-Path symbols/freshGram-pdb.7z) {
             Copy-Item symbols/freshGram-pdb.7z debug-input/freshGram-pdb.7z
           }
-          Set-Content debug-input/release-tag.txt "${{ steps.release.outputs.tag }}"
+          Set-Content debug-input/release-tag.txt $env:TAG
 
       - name: Upload the debug input
-        if: steps.release.outputs.tag != '' && matrix.arch == 'x64'
-        uses: actions/upload-artifact@v4
+        if: inputs.release_tag && matrix.arch == 'x64'
+        uses: actions/upload-artifact@v7
         with:
+          overwrite: true
           name: windows-debug-input
           path: debug-input/
           retention-days: 14
           compression-level: 0
-
-      - name: Publish release
-        if: steps.release.outputs.tag != ''
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.release.outputs.tag }}
-          name: freshGram ${{ steps.release.outputs.tag }}
-          prerelease: ${{ steps.release.outputs.prerelease }}
-          generate_release_notes: true
-          files: |
-            dist/freshGram${{ matrix.suffix }}.exe
-            dist/freshGram-windows${{ matrix.suffix }}-portable.zip
-            dist/SHA256SUMS-windows${{ matrix.suffix }}

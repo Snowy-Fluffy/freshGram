@@ -1,0 +1,42 @@
+name: Get the source
+description: Unpack the full-source artifact of a release, or clone the repository when there is none.
+
+inputs:
+  artifact:
+    description: Name of the full-source artifact of this run, empty to clone
+    default: ''
+  ref:
+    description: Ref to clone when no artifact is given, empty for the ref of the run
+    default: ''
+  path:
+    description: Directory that receives the source
+    default: freshGram
+
+runs:
+  using: composite
+  steps:
+    - name: Clone
+      if: inputs.artifact == ''
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.ref }}
+        path: ${{ inputs.path }}
+        submodules: recursive
+
+    - name: Download the full source
+      if: inputs.artifact != ''
+      uses: actions/download-artifact@v8
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}/full-source
+
+    - name: Verify and unpack the full source
+      if: inputs.artifact != ''
+      shell: bash
+      env:
+        ARCHIVE_DIR: ${{ runner.temp }}/full-source
+        DESTINATION: ${{ inputs.path }}
+      run: |
+        python=python3
+        if [ "$RUNNER_OS" = Windows ]; then python=python; fi
+        "$python" "$GITHUB_ACTION_PATH/../../scripts/source_archive.py" extract "$ARCHIVE_DIR" "$DESTINATION"

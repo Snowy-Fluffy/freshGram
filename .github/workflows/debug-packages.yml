@@ -1,0 +1,177 @@
+name: Debug packages
+
+# Packs the unstripped builds of a release run into freshGram.debug.7z and adds
+# it to the release. release.yml calls it after publishing.
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+      ref:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release that receives the archive
+        type: string
+        required: true
+      run_id:
+        description: ID of the Release run that built it (artifacts are kept 14 days)
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+env:
+  TAG: ${{ inputs.release_tag }}
+  RUN_ID: ${{ inputs.run_id || github.run_id }}
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || inputs.release_tag }}
+
+      - name: Download the unstripped build
+        uses: actions/download-artifact@v8
+        with:
+          name: linux-debug-input
+          path: input
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Build the debug packages
+        run: |
+          set -e
+          mkdir -p tree dist
+          zstd -d -c input/linux-install.tar.zst | tar -x -C tree
+          Telegram/build/package_linux.sh tree/usr dist "-debug" "${TAG#v}"
+
+      - name: Upload the debug packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-linux
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          overwrite: true
+
+  windows:
+    name: Windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download the debug input
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-debug-input
+          path: input
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Build the debug packages
+        run: |
+          set -e
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full zip
+          mkdir -p portable/TelegramForcePortable dist
+          cp input/freshGram.exe portable/freshGram.exe
+          if [ -f input/freshGram-pdb.7z ]; then
+            7z x -y -oportable input/freshGram-pdb.7z
+            cp input/freshGram-pdb.7z dist/freshGram-pdb.7z
+          else
+            echo "::warning::The build has no .pdb files"
+          fi
+          (cd portable && zip -r ../dist/freshGram-windows-portable-debug.zip .)
+
+      - name: Upload the debug packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          overwrite: true
+
+  macos:
+    name: macOS ${{ matrix.suffix }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        suffix: [arm64, x64]
+    steps:
+      - name: Download the unstripped app
+        uses: actions/download-artifact@v8
+        with:
+          name: macos-debug-input-${{ matrix.suffix }}
+          path: input
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Build the debug package
+        env:
+          SUFFIX: ${{ matrix.suffix }}
+        run: |
+          set -e
+          mkdir -p dist dmg
+          ditto -x -k "input/freshGram-$SUFFIX.app.zip" dmg
+          app=$(find dmg -maxdepth 1 -name '*.app' | head -1)
+          test -n "$app"
+          if [ "$app" != "dmg/freshGram.app" ]; then
+            mv "$app" dmg/freshGram.app
+          fi
+          codesign --force --deep --sign - dmg/freshGram.app
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname freshGram -srcfolder dmg -ov -format UDZO "dist/freshGram-$SUFFIX-debug.dmg"
+
+      - name: Upload the debug package
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-macos-${{ matrix.suffix }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    name: freshGram.debug.7z
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Download the debug sets
+        uses: actions/download-artifact@v8
+        with:
+          pattern: debug-*
+          path: parts
+
+      - name: Pack and attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full
+          mkdir -p debug out
+          find parts -type f -exec cp {} debug/ \;
+          (cd debug && 7z a -mx=1 -v1900m ../out/freshGram.debug.7z .)
+          if [ ! -e out/freshGram.debug.7z.002 ]; then
+            mv out/freshGram.debug.7z.001 out/freshGram.debug.7z
+          fi
+          (cd out && sha256sum ./* | sed 's# \./# #' > SHA256SUMS-debug)
+          gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber

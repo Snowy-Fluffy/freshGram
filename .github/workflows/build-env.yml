@@ -1,11 +1,25 @@
 name: Build environment
 
+# Builds the Docker images the Linux build runs in. release.yml calls it and
+# nothing is rebuilt when the images for the sources already exist.
+
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even when the images exist
+        type: boolean
+        default: false
   push:
+    branches: ['**']
     paths:
       - 'Telegram/build/docker/centos_env/**'
       - '.github/workflows/build-env.yml'
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -15,7 +29,46 @@ env:
   DOCKER_DIR: Telegram/build/docker/centos_env
 
 jobs:
+  check:
+    name: Look for the images
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      needed: ${{ steps.images.outputs.needed }}
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Log in to registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check the images
+        id: images
+        env:
+          IMAGE_REVISION: ${{ hashFiles('Telegram/build/docker/centos_env/Dockerfile', 'Telegram/build/docker/centos_env/gen_dockerfile.py') }}
+          FORCE: ${{ inputs.force || (github.event_name == 'push' && github.ref_type == 'branch' && !inputs.ref) }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          needed=false
+          for suffix in "" -aarch64; do
+            image="ghcr.io/$owner/freshgram-build-env:deps-$IMAGE_REVISION$suffix"
+            if ! docker manifest inspect "$image" > /dev/null 2>&1; then
+              echo "Missing: $image"
+              needed=true
+            fi
+          done
+          if [ "$FORCE" = true ]; then needed=true; fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+
   libs:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
     name: ${{ matrix.group }} ${{ matrix.arch }}
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 355
@@ -42,7 +95,9 @@ jobs:
 
     steps:
       - name: Clone
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Free up disk space
         uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
@@ -50,10 +105,10 @@ jobs:
           tool-cache: true
 
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Log in to registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -63,7 +118,7 @@ jobs:
         run: |
           pip install jinja2
           cd "$DOCKER_DIR"
-          DEBUG= LTO= python3 gen_dockerfile.py > Dockerfile.generated
+          DEBUG='' LTO='' python3 gen_dockerfile.py > Dockerfile.generated
 
       - name: Build stages
         run: |
@@ -98,7 +153,9 @@ jobs:
 
     steps:
       - name: Clone
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Free up disk space
         uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
@@ -106,10 +163,10 @@ jobs:
           tool-cache: true
 
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Log in to registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -119,7 +176,7 @@ jobs:
         run: |
           pip install jinja2
           cd "$DOCKER_DIR"
-          DEBUG= LTO= python3 gen_dockerfile.py > Dockerfile.generated
+          DEBUG='' LTO='' python3 gen_dockerfile.py > Dockerfile.generated
 
       - name: Build and push image
         env:
@@ -127,14 +184,14 @@ jobs:
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           cache="ghcr.io/$owner/freshgram-build-cache"
-          cache_from=""
+          cache_from=()
           for target in qt webrtc ffmpeg zlib xz lcms2 brotli highway mozjpeg opus dav1d openh264 vpx webp avif heif jxl rnnoise xcb xcb-wm xcb-util xcb-image xcb-keysyms xcb-render-util xcb-cursor xext xfixes xv xtst xrandr xrender xdamage xcomposite openal openssl xkbcommon boost breakpad tde2e tdesktop_rust; do
-            cache_from="$cache_from --cache-from type=registry,ref=$cache:$target${{ matrix.suffix }}"
+            cache_from+=(--cache-from "type=registry,ref=$cache:${target}${{ matrix.suffix }}")
           done
           cd "$DOCKER_DIR"
           docker buildx build \
             --file Dockerfile.generated \
-            $cache_from \
+            "${cache_from[@]}" \
             --tag "ghcr.io/$owner/freshgram-build-env:deps-$IMAGE_REVISION${{ matrix.suffix }}" \
             --tag "ghcr.io/$owner/freshgram-build-env:latest${{ matrix.suffix }}" \
             --push \
