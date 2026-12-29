@@ -338,6 +338,7 @@ public:
 
 	static void load();
 	static void save();
+	[[nodiscard]] static bool copyTo(const QString &tdata);
 	static void attachVault();
 	static void reset();
 

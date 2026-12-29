@@ -54,6 +54,7 @@ void finish();
 
 void writeSettings();
 void rewriteSettingsIfNeeded();
+[[nodiscard]] bool copySettingsTo(const QString &tdata);
 
 void writeAutoupdatePrefix(const QString &prefix);
 QString readAutoupdatePrefix();
