@@ -1,0 +1,10 @@
+# These come from Telegram Desktop, fixing them would only add merge conflicts.
+paths:
+  .github/workflows/mac-gate.yml:
+    ignore: ['.*']
+  .github/workflows/pr-evidence-check.yml:
+    ignore: ['.*']
+  .github/workflows/private-ci.yml:
+    ignore: ['.*']
+  .github/workflows/win7-gate.yml:
+    ignore: ['.*']
