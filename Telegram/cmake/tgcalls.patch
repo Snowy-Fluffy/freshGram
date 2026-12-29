@@ -1,0 +1,12 @@
+--- a/tgcalls/desktop_capturer/DesktopCaptureSourceHelper.cpp
++++ b/tgcalls/desktop_capturer/DesktopCaptureSourceHelper.cpp
+@@ -140,7 +140,8 @@
+ 
+     const auto failed = (result != webrtc::DesktopCapturer::Result::SUCCESS)
+         || !frame
+-        || frame->size().equals({ 1, 1 });
++        || frame->size().width() < 8
++        || frame->size().height() < 8;
+     if (failed) {
+         if (result == webrtc::DesktopCapturer::Result::ERROR_PERMANENT) {
+             if (_onFatalError) {
