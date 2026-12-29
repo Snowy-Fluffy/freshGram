@@ -264,6 +264,8 @@ set(ayugram_files
         ayu/utils/debug_logging.h
         ayu/utils/fresh_storage_migration.cpp
         ayu/utils/fresh_storage_migration.h
+        ayu/utils/fresh_tdata_export.cpp
+        ayu/utils/fresh_tdata_export.h
         ayu/utils/mtp_retry_log.cpp
         ayu/utils/network_privacy.cpp
         ayu/utils/network_privacy.h
