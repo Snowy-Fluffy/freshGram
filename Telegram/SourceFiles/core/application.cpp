@@ -1475,6 +1475,7 @@ void Application::updateWindowTitles() {
 void Application::lockByPasscode() {
 	FreshFakePasscode::OnLock();
 	AyuMessages::releaseOpenedMedia();
+	Media::Player::instance()->pause(AudioMsgId::Type::Voice);
 	_passcodeLock = true;
 	// After the lock observers: closing windows may run queued callbacks.
 	closeAdditionalWindows();
