@@ -583,6 +583,10 @@ void AyuSettings::attachVault() {
 				settings._shadowBanIds = p["shadowBanIds"].get<
 					std::unordered_set<int64>>();
 			}
+			if (p.contains("localFolderTags")) {
+				settings._localFolderTags = p["localFolderTags"].get<
+					std::map<int64, bool>>();
+			}
 			if (p.contains("saveExcludedChats")) {
 				settings._saveExcludedChats = p["saveExcludedChats"].get<
 					std::vector<int64>>();
@@ -627,6 +631,7 @@ void AyuSettings::save() {
 		const auto sealed = json{
 			{ "ghostModeSettings", p["ghostModeSettings"] },
 			{ "shadowBanIds", p["shadowBanIds"] },
+			{ "localFolderTags", p["localFolderTags"] },
 			{ "saveExcludedChats", p["saveExcludedChats"] },
 			{ "saveExcludedPeople", p["saveExcludedPeople"] },
 			{ "pluginsProxy", p["pluginsProxy"] },
@@ -642,6 +647,7 @@ void AyuSettings::save() {
 	if (strip) {
 		p.erase("ghostModeSettings");
 		p.erase("shadowBanIds");
+		p.erase("localFolderTags");
 		p.erase("saveExcludedChats");
 		p.erase("saveExcludedPeople");
 		p.erase("pluginsProxy");
@@ -678,6 +684,7 @@ bool AyuSettings::copyTo(const QString &tdata) {
 		"accountsVaulted",
 		"ghostModeSettings",
 		"shadowBanIds",
+		"localFolderTags",
 		"saveExcludedChats",
 		"saveExcludedPeople",
 		"pluginsProxy",
@@ -743,6 +750,18 @@ GhostModeAccountSettings &AyuSettings::ghost() {
 void AyuSettings::setUseGlobalGhostMode(bool val) {
 	if (_useGlobalGhostMode.current() == val) return;
 	_useGlobalGhostMode = val;
+	save();
+}
+
+std::optional<bool> AyuSettings::localFolderTags(int64 userId) const {
+	const auto i = _localFolderTags.find(userId);
+	return (i != end(_localFolderTags))
+		? std::make_optional(i->second)
+		: std::nullopt;
+}
+
+void AyuSettings::setLocalFolderTags(int64 userId, bool val) {
+	_localFolderTags[userId] = val;
 	save();
 }
 
@@ -2171,6 +2190,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"saveEditedOwn", s._saveEditedOwn.current()},
 		{"saveForBots", s._saveForBots.current()},
 		{"shadowBanIds", s._shadowBanIds},
+		{"localFolderTags", s._localFolderTags},
 		{"saveExcludedChats", s._saveExcludedChats.current()},
 		{"saveExcludedPeople", s._saveExcludedPeople.current()},
 		{"filtersEnabled", s._filtersEnabled.current()},
@@ -2384,6 +2404,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._saveEditedOwn = j.value("saveEditedOwn", defaults._saveEditedOwn.current());
 	s._saveForBots = j.value("saveForBots", defaults._saveForBots.current());
 	s._shadowBanIds = j.value("shadowBanIds", defaults._shadowBanIds);
+	s._localFolderTags = j.value("localFolderTags", defaults._localFolderTags);
 	s._saveExcludedChats = j.value("saveExcludedChats", defaults._saveExcludedChats.current());
 	s._saveExcludedPeople = j.value("saveExcludedPeople", defaults._saveExcludedPeople.current());
 	s._filtersEnabled = j.value("filtersEnabled", defaults._filtersEnabled.current());

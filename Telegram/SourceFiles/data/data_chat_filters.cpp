@@ -41,6 +41,21 @@ constexpr auto kLoadExceptionsPerRequest = 100;
 		* crl::time(1000);
 }
 
+[[nodiscard]] bool LocalPremiumOnly(not_null<Session*> owner) {
+	// WHY: isPremium() is true for the local premium as well.
+	return AyuSettings::getInstance().localPremium()
+		&& !(owner->session().user()->flags() & UserDataFlag::Premium);
+}
+
+[[nodiscard]] bool ResolveTagsEnabled(
+		not_null<Session*> owner,
+		bool fromServer) {
+	return LocalPremiumOnly(owner)
+		? AyuSettings::getInstance().localFolderTags(
+			owner->session().userId().bare).value_or(fromServer)
+		: fromServer;
+}
+
 } // namespace
 
 TextWithEntities ForceCustomEmojiStatic(TextWithEntities text) {
@@ -450,7 +465,7 @@ void ChatFilters::setPreloaded(
 		const QVector<MTPDialogFilter> &result,
 		bool tagsEnabled) {
 	_loadRequestId = -1;
-	_tagsEnabled = tagsEnabled;
+	_tagsEnabled = ResolveTagsEnabled(_owner, tagsEnabled);
 	received(result);
 	crl::on_main(&_owner->session(), [=] {
 		if (_loadRequestId == -1) {
@@ -476,7 +491,9 @@ void ChatFilters::load(bool force) {
 	api.request(_loadRequestId).cancel();
 	_loadRequestId = api.request(MTPmessages_GetDialogFilters(
 	)).done([=](const MTPmessages_DialogFilters &result) {
-		_tagsEnabled = result.data().is_tags_enabled();
+		_tagsEnabled = ResolveTagsEnabled(
+			_owner,
+			result.data().is_tags_enabled());
 		received(result.data().vfilters().v);
 		_loadRequestId = 0;
 	}).fail([=] {
@@ -502,6 +519,12 @@ rpl::producer<bool> ChatFilters::tagsEnabledChanges() const {
 
 void ChatFilters::requestToggleTags(bool value, Fn<void()> fail) {
 	if (_toggleTagsRequestId) {
+		return;
+	} else if (LocalPremiumOnly(_owner)) {
+		AyuSettings::getInstance().setLocalFolderTags(
+			_owner->session().userId().bare,
+			value);
+		_tagsEnabled = value;
 		return;
 	}
 	_toggleTagsRequestId = _owner->session().api().request(
