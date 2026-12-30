@@ -91,6 +91,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang_auto.h"
 #include "ayu/ui/settings/settings_main.h"
 #include "ayu/ui/settings/settings_plugins.h"
+#include "ayu/ui/settings/settings_profiles.h"
 #include "styles/style_info.h"
 
 
@@ -653,6 +654,14 @@ void MainMenu::setupAccounts() {
 
 	inner->add(object_ptr<Ui::FixedHeightWidget>(inner, st::mainMenuSkip));
 	auto events = Settings::SetupAccounts(inner, _controller);
+	FA::Ui::AddMainMenuButton(
+		inner,
+		tr::fresh_Profiles(),
+		st::mainMenuButton,
+		{ &st::menuIconStorage }
+	)->setClickedCallback([controller = _controller] {
+		controller->showSettings(Settings::FreshProfilesSection::Id());
+	});
 	inner->add(object_ptr<Ui::FixedHeightWidget>(inner, st::mainMenuSkip));
 
 	std::move(
