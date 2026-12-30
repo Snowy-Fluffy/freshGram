@@ -1102,8 +1102,8 @@
 "fresh_HiddenContentBlocked" = "已在聊天设置的“强制禁用功能”中屏蔽。";
 "fresh_HiddenContentRestart" = "已加载的内容会保留在内存中，直到 freshGram 重启。现在重启吗？";
 "fresh_HiddenContentRestartButton" = "重启以应用";
-"fresh_SaveExcludedChats" = "不在这些聊天中保存";
-"fresh_SaveExcludedPeople" = "不保存这些人的消息";
+"fresh_SaveExcludedChats" = "忽略聊天";
+"fresh_SaveExcludedPeople" = "忽略用户";
 "fresh_SaveExcludedAbout" = "所选聊天中已删除和已编辑的消息不会被保存。所选用户的消息在任何聊天中都不会被保存。已保存的内容会保留。";
 "fresh_SaveExcludedClear" = "移除此列表中的所有例外？";
 "fresh_SaveExcludeChat" = "不保存此处已删除和已编辑的消息";

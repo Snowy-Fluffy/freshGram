@@ -686,19 +686,23 @@ void BuildSpyEssentials(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.setter = &AyuSettings::setSaveForBots,
 	});
 
+	ayu.addSectionDivider();
+
 	const auto controller = builder.controller();
 	const auto addExclusions = [&](
 			QString id,
 			rpl::producer<QString> title,
+			const style::icon *icon,
 			FreshExclusions::Kind kind) {
 		builder.addButton({
 			.id = id,
 			.title = std::move(title),
-			.st = &st::settingsButtonNoIcon,
-			.label = FreshExclusions::CountValue(
-				kind
-			) | rpl::map([](int count) {
-				return count ? QString::number(count) : QString();
+			.icon = { icon },
+			.label = rpl::combine(
+				FreshExclusions::CountValue(kind),
+				tr::lng_filters_recommended_add()
+			) | rpl::map([](int count, const QString &add) {
+				return count ? QString::number(count) : add;
 			}),
 			.onClick = [=] {
 				AyuUi::ShowSaveExclusionsBox(controller, kind);
@@ -708,10 +712,12 @@ void BuildSpyEssentials(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	addExclusions(
 		u"ayu/saveExcludedChats"_q,
 		tr::fresh_SaveExcludedChats(),
+		&st::menuIconChatBubble,
 		FreshExclusions::Kind::Chats);
 	addExclusions(
 		u"ayu/saveExcludedPeople"_q,
 		tr::fresh_SaveExcludedPeople(),
+		&st::menuIconProfile,
 		FreshExclusions::Kind::People);
 	builder.addSkip();
 	builder.addDividerText(tr::fresh_SaveExcludedAbout());

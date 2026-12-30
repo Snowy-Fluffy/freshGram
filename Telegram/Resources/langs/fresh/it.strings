@@ -1123,8 +1123,8 @@
 "fresh_HiddenContentBlocked" = "Bloccato nelle impostazioni delle chat, «Disattivazione forzata delle funzioni».";
 "fresh_HiddenContentRestart" = "I contenuti già caricati restano in memoria fino al riavvio di freshGram. Riavviare ora?";
 "fresh_HiddenContentRestartButton" = "Riavvia per applicare";
-"fresh_SaveExcludedChats" = "Non salvare nelle chat";
-"fresh_SaveExcludedPeople" = "Non salvare i messaggi di persone";
+"fresh_SaveExcludedChats" = "Ignora chat";
+"fresh_SaveExcludedPeople" = "Ignora persone";
 "fresh_SaveExcludedAbout" = "Nelle chat scelte i messaggi eliminati e modificati non vengono salvati. I messaggi delle persone scelte non vengono salvati in nessuna chat. Ciò che è già salvato rimane.";
 "fresh_SaveExcludedClear" = "Rimuovere tutte le eccezioni da questo elenco?";
 "fresh_SaveExcludeChat" = "Non salvare eliminati e modificati qui";
