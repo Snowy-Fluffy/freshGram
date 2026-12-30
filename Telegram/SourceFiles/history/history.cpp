@@ -192,7 +192,9 @@ History::History(not_null<Data::Session*> owner, PeerId peerId)
 	updateCommunityRegistration();
 }
 
-History::~History() = default;
+History::~History() {
+	blocks.clear();
+}
 
 void History::clearLastKeyboard() {
 	if (lastKeyboardId) {
