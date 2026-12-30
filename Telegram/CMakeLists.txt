@@ -3446,7 +3446,8 @@ if (WIN32)
         target_link_options(Telegram PRIVATE /SUBSYSTEM:WINDOWS,6.01)
     endif()
 
-    target_link_options(Telegram PRIVATE /PDBPAGESIZE:8192)
+    # The full .pdb of an ARM64 Debug build does not fit into smaller pages.
+    target_link_options(Telegram PRIVATE /PDBPAGESIZE:$<IF:$<AND:$<CONFIG:Debug>,$<BOOL:${build_winarm}>>,32768,8192>)
     # The shared compiler .pdb of a Debug build hits its size limit.
     set_target_properties(Telegram PROPERTIES MSVC_DEBUG_INFORMATION_FORMAT Embedded)
 elseif (APPLE)

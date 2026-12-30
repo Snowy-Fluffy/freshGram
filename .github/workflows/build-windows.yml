@@ -218,7 +218,7 @@ jobs:
         run: |
           $llvm = if ($env:llvmX64 -and '${{ matrix.arch }}' -eq 'x64') { $env:llvmX64 } else { Join-Path $env:VCINSTALLDIR 'Tools\Llvm\${{ matrix.llvm }}\bin' }
           Write-Host "lld-link: $(Test-Path (Join-Path $llvm 'lld-link.exe')) in $llvm"
-          ./ci/.github/scripts/windows-build.ps1 -Configuration $env:BUILD_CONFIG -ExtraArguments @("/p:LinkToolPath=$llvm", '/p:LinkToolExe=lld-link.exe')
+          ./ci/.github/scripts/windows-build.ps1 -Configuration $env:BUILD_CONFIG -ExtraArguments @("`"/p:LinkToolPath=$llvm`"", '/p:LinkToolExe=lld-link.exe')
 
       - name: Stop when the build failed
         if: steps.build.outcome == 'failure' && steps.relink.outcome != 'success' && steps.lld.outcome != 'success'
