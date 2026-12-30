@@ -3475,7 +3475,11 @@ Element *Element::previousInBlocks() const {
 Element *Element::previousDisplayedInBlocks() const {
 	auto result = previousInBlocks();
 	while (result && ((result->data()->isEmpty() || result->isHidden()) && !isMessageHidden(data()))) {
-		result = result->previousInBlocks();
+		const auto previous = result->previousInBlocks();
+		if (previous == result || previous == this) {
+			return nullptr;
+		}
+		result = previous;
 	}
 	return result == this ? nullptr : result;
 }
@@ -3497,7 +3501,11 @@ Element *Element::nextDisplayedInBlocks() const {
 	auto result = nextInBlocks();
 	if (result && !isMessageHidden(data())) {
 		while (result && (result->data()->isEmpty() || result->isHidden())) {
-			result = result->nextInBlocks();
+			const auto next = result->nextInBlocks();
+			if (next == result || next == this) {
+				return nullptr;
+			}
+			result = next;
 		}
 	}
 	return result == this ? nullptr : result;
