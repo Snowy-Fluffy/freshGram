@@ -9,6 +9,28 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #ifdef _DEBUG
 
+#include <AvailabilityMacros.h>
+
+// The probe names kernel objects with a type that came with the macOS 26 SDK.
+#if MAC_OS_X_VERSION_MAX_ALLOWED < 260000
+
+namespace Test {
+
+std::string RefuseWidgetHelperMode(const std::string &mode) {
+	return "unknown widget helper mode \"" + mode.substr(0, 64) + "\"";
+}
+
+std::string RunWidgetHelperProbe(
+		bool,
+		const std::vector<std::string> &,
+		const std::function<std::string()> &) {
+	return "the probe needs a build with the macOS 26 SDK";
+}
+
+} // namespace Test
+
+#else // MAC_OS_X_VERSION_MAX_ALLOWED < 260000
+
 #include "_other/widget_helper_thread_mac.h"
 #include "platform/posix/widget_channel_posix.h"
 
@@ -3940,5 +3962,7 @@ std::string RunWidgetHelperProbe(
 }
 
 } // namespace Test
+
+#endif // MAC_OS_X_VERSION_MAX_ALLOWED < 260000
 
 #endif // _DEBUG
