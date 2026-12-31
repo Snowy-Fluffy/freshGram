@@ -2549,7 +2549,6 @@ void TopBar::updateStatusPosition(float64 progressCurrent) {
 	_status->moveToLeft(
 		scrolling ? -(fullWidth + st::boxRowPadding.left()) : statusLeft + statusShift,
 		statusTop);
-	_status->moveToLeft(statusLeft + statusShift, statusTop);
 	if (_pills && !_hasActions) {
 		_pills->place(
 			statusTop - swapShift + st::infoProfileTopBarBalanceSkip,
