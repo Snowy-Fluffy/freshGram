@@ -6521,6 +6521,10 @@ Ui::ChatPaintContext ChatWidget::listPreparePaintContext(
 	return context;
 }
 
+bool ChatWidget::listMarkingReactionsRead() {
+	return WindowListDelegate::listMarkingContentRead();
+}
+
 bool ChatWidget::listMarkingContentRead() {
 	return WindowListDelegate::listMarkingContentRead()
 		&& !_peer->keepIncomingUnread();

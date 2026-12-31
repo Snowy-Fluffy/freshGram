@@ -1548,6 +1548,7 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 	}
 	auto readTill = (HistoryItem*)nullptr;
 	auto readContents = base::flat_set<not_null<HistoryItem*>>();
+	auto readReactions = base::flat_set<not_null<HistoryItem*>>();
 	auto startEffects = base::flat_set<not_null<const Element*>>();
 	auto startInteractions = base::flat_set<not_null<const Element*>>();
 	const auto markingAsViewed = _widget->markingContentsRead();
@@ -1576,6 +1577,9 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 		if (markingAsViewed && !readContents.empty()) {
 			session().api().markContentsRead(readContents);
 		}
+		if (!readReactions.empty() && _widget->markingReactionsRead()) {
+			session().api().markContentsRead(readReactions);
+		}
 		_userpicsCache.clear();
 	});
 
@@ -1593,6 +1597,10 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 			&& item->unread(_history)
 			&& (item->history() == _history);
 		const auto withReaction = item->hasUnreadReaction();
+		// Hidden album parts are not drawn and have no reaction position.
+		const auto reactionTop = (withReaction && !view->isHidden())
+			? context.reactionInfo->position.y()
+			: 0;
 		const auto yShown = [&](int y) {
 			return (_visibleAreaBottom >= y && _visibleAreaTop <= y);
 		};
@@ -1605,7 +1613,7 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 		const auto markShown = isSponsored
 			? view->markSponsoredViewed(_visibleAreaBottom - top)
 			: withReaction
-			? yShown(top + context.reactionInfo->position.y())
+			? yShown(top + reactionTop)
 			: isUnread
 			? unreadShown()
 			: yShown(top + height / 2);
@@ -1639,7 +1647,8 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 				session().api().views().scheduleIncrement(item);
 			}
 			if (withReaction) {
-				readContents.insert(item);
+				// Reactions to own messages are read under the spam bar too.
+				(item->out() ? readReactions : readContents).insert(item);
 			} else if (item->isUnreadMention()
 				&& !item->isUnreadMedia()) {
 				readContents.insert(item);

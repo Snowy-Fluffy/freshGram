@@ -241,6 +241,9 @@ public:
 	virtual Ui::ChatPaintContext listPreparePaintContext(
 		Ui::ChatPaintContextArgs &&args) = 0;
 	virtual bool listMarkingContentRead() = 0;
+	virtual bool listMarkingReactionsRead() {
+		return listMarkingContentRead();
+	}
 	virtual bool listIgnorePaintEvent(QWidget *w, QPaintEvent *e) = 0;
 	virtual bool listShowReactPremiumError(
 		not_null<HistoryItem*> item,
@@ -457,6 +460,7 @@ public:
 	[[nodiscard]] bool isEmpty() const;
 
 	[[nodiscard]] bool markingContentsRead() const;
+	[[nodiscard]] bool markingReactionsRead() const;
 	[[nodiscard]] bool markingMessagesRead() const;
 	[[nodiscard]] bool countingReads() const;
 	void showFinished();

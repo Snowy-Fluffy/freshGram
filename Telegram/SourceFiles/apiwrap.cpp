@@ -1638,7 +1638,7 @@ void ApiWrap::markContentsRead(
 		if (item->isUnreadMedia() && item->keepsUnburnt()) {
 			continue;
 		}
-		const auto passthrough = (item->isUnreadMention() || item->hasUnreadReaction()) && !item->isUnreadMedia();
+		const auto passthrough = (item->isUnreadMention() || item->hasUnreadReaction()) && !item->isIncomingUnreadMedia();
 
 		if (!item->markContentsRead(true) || !item->isRegular()) {
 			continue;
@@ -1673,7 +1673,7 @@ void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
 	if (item->isUnreadMedia() && item->keepsUnburnt()) {
 		return;
 	}
-	const auto passthrough = (item->isUnreadMention() || item->hasUnreadReaction()) && !item->isUnreadMedia();
+	const auto passthrough = (item->isUnreadMention() || item->hasUnreadReaction()) && !item->isIncomingUnreadMedia();
 
 	if (!item->markContentsRead(true) || !item->isRegular()) {
 		return;

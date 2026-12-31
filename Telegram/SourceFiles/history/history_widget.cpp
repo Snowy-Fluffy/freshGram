@@ -5256,7 +5256,7 @@ void HistoryWidget::maybeMarkReactionsRead(not_null<HistoryItem*> item) {
 	}
 	const auto view = item->mainView();
 	const auto itemTop = _list->itemTop(view);
-	if (itemTop <= 0 || !markingContentsRead()) {
+	if (itemTop <= 0 || !markingReactionsRead()) {
 		return;
 	}
 	const auto reactionCenter
@@ -5569,13 +5569,20 @@ bool HistoryWidget::markingContentsRead() const {
 	return historyShown() && controller()->widget()->markingAsRead();
 }
 
+bool HistoryWidget::markingReactionsRead() const {
+	return historyVisible() && controller()->widget()->markingAsRead();
+}
+
 bool HistoryWidget::countingReads() const {
 	return historyShown() && controller()->widget()->countingReads();
 }
 
 bool HistoryWidget::historyShown() const {
+	return historyVisible() && !_history->peer->keepIncomingUnread();
+}
+
+bool HistoryWidget::historyVisible() const {
 	return _history
-		&& !_history->peer->keepIncomingUnread()
 		&& _list
 		&& _historyInited
 		&& !_firstLoadRequest

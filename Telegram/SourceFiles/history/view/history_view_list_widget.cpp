@@ -3510,6 +3510,12 @@ bool ListWidget::markingContentsRead() const {
 		&& _delegate->listMarkingContentRead();
 }
 
+bool ListWidget::markingReactionsRead() const {
+	return _showFinished
+		&& !_refreshingViewer
+		&& _delegate->listMarkingReactionsRead();
+}
+
 bool ListWidget::countingReads() const {
 	return _showFinished
 		&& !_refreshingViewer
@@ -3563,6 +3569,7 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 	}
 	auto readTill = (HistoryItem*)nullptr;
 	auto readContents = base::flat_set<not_null<HistoryItem*>>();
+	auto readReactions = base::flat_set<not_null<HistoryItem*>>();
 	auto startEffects = base::flat_set<not_null<const Element*>>();
 	auto startInteractions = base::flat_set<not_null<const Element*>>();
 	const auto markingAsViewed = markingMessagesRead();
@@ -3592,6 +3599,9 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 		}
 		if (!readContents.empty() && markingContentRead) {
 			_delegate->listMarkContentsRead(readContents);
+		}
+		if (!readReactions.empty() && markingReactionsRead()) {
+			_delegate->listMarkContentsRead(readReactions);
 		}
 		_userpicsCache.clear();
 	});
@@ -3716,6 +3726,9 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 			&& item->isRegular();
 		const auto withReaction = context.reactionInfo
 			&& item->hasUnreadReaction();
+		const auto reactionTop = (withReaction && !view->isHidden())
+			? context.reactionInfo->position.y()
+			: 0;
 		const auto yShown = [&](int y) {
 			return (_visibleBottom >= y && _visibleTop <= y);
 		};
@@ -3728,7 +3741,7 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 			&& (isSponsored
 				? view->markSponsoredViewed(_visibleBottom - top)
 				: withReaction
-				? yShown(top + context.reactionInfo->position.y())
+				? yShown(top + reactionTop)
 				: isUnread
 				? unreadShown()
 				: yShown(top + height / 2));
@@ -3756,7 +3769,7 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 				session->api().views().scheduleIncrement(item);
 			}
 			if (withReaction) {
-				readContents.insert(item);
+				(item->out() ? readReactions : readContents).insert(item);
 			} else if (item->isUnreadMention()
 				&& !item->isUnreadMedia()) {
 				readContents.insert(item);
@@ -4015,7 +4028,7 @@ void ListWidget::paintForumThreadBars(
 
 void ListWidget::maybeMarkReactionsRead(not_null<HistoryItem*> item) {
 	const auto view = viewForItem(item);
-	if (!view || !markingContentsRead()) {
+	if (!view || !markingReactionsRead()) {
 		return;
 	}
 	const auto top = itemTop(view);

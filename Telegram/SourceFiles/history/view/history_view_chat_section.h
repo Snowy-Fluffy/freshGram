@@ -259,6 +259,7 @@ public:
 	Ui::ChatPaintContext listPreparePaintContext(
 		Ui::ChatPaintContextArgs &&args) override;
 	bool listMarkingContentRead() override;
+	bool listMarkingReactionsRead() override;
 	base::unique_qptr<Ui::PopupMenu> listFillSenderUserpicMenu(
 		PeerId userpicPeerId) override;
 	PreviewDestination listSendDestination() override;
